@@ -1,0 +1,210 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.entity.LogWaste
+import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.repository.PosRepository
+import com.example.util.CurrencyFormatter
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
+
+enum class BerandaActivityType {
+    PENJUALAN,
+    PENGELUARAN,
+    WASTE
+}
+
+data class BerandaActivityItem(
+    val id: String,
+    val type: BerandaActivityType,
+    val title: String,
+    val subtitle: String,
+    val amount: Long,
+    val isInflow: Boolean,
+    val timestamp: Long
+)
+
+data class BerandaUiState(
+    val pengaturanToko: PengaturanToko = PengaturanToko(),
+    val tanggalHariIniMillis: Long = System.currentTimeMillis(),
+    val penjualanHariIni: Long = 0L,
+    val omzetTunaiHariIni: Long = 0L,
+    val omzetQrisHariIni: Long = 0L,
+    val jumlahTransaksiHariIni: Int = 0,
+    val hppTerpakaiHariIni: Long = 0L,
+    val nilaiWasteHariIni: Long = 0L,
+    val totalHppGabunganHariIni: Long = 0L,
+    val pengeluaranHariIni: Long = 0L,
+    val labaKotorHariIni: Long = 0L,
+    val labaBersihHariIni: Long = 0L,
+    val arusKasBersihHariIni: Long = 0L,
+    val estimasiTunaiDiLaci: Long = 0L,
+    val totalNilaiStok: Long = 0L,
+    val totalBahan: Int = 0,
+    val lowStockCount: Int = 0,
+    val totalMenuCount: Int = 0,
+    val aktivitasTerakhir: List<BerandaActivityItem> = emptyList(),
+    val feedbackMessage: String? = null
+)
+
+class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
+
+    private val feedbackMessage = MutableStateFlow<String?>(null)
+    private val todayRange = CurrencyFormatter.getTodayRange()
+
+    val uiState: StateFlow<BerandaUiState> = combine(
+        repository.pengaturanToko,
+        repository.getTransaksiByPeriod(todayRange.first, todayRange.second),
+        repository.getPengeluaranKasByPeriod(todayRange.first, todayRange.second),
+        repository.getLogWasteByPeriod(todayRange.first, todayRange.second),
+        repository.allTransaksi,
+        repository.allPengeluaranKas,
+        repository.allLogWaste,
+        repository.allBahan,
+        repository.allMenuWithResep,
+        feedbackMessage
+    ) { values ->
+        val pengaturanToko = values[0] as PengaturanToko
+        @Suppress("UNCHECKED_CAST")
+        val transaksiToday = values[1] as List<TransaksiWithDetails>
+        @Suppress("UNCHECKED_CAST")
+        val pengeluaranToday = values[2] as List<PengeluaranKas>
+        @Suppress("UNCHECKED_CAST")
+        val wasteToday = values[3] as List<LogWaste>
+        @Suppress("UNCHECKED_CAST")
+        val allTransaksi = values[4] as List<TransaksiWithDetails>
+        @Suppress("UNCHECKED_CAST")
+        val allPengeluaran = values[5] as List<PengeluaranKas>
+        @Suppress("UNCHECKED_CAST")
+        val allWaste = values[6] as List<LogWaste>
+        @Suppress("UNCHECKED_CAST")
+        val allBahan = values[7] as List<com.example.data.local.entity.BahanBaku>
+        @Suppress("UNCHECKED_CAST")
+        val allMenu = values[8] as List<com.example.data.local.entity.MenuWithResep>
+        val feedback = values[9] as String?
+
+        val omzetTunai = transaksiToday
+            .filter { it.transaksi.metodePembayaran == "Tunai" }
+            .sumOf { it.transaksi.totalBayar }
+        val omzetQris = transaksiToday
+            .filter { it.transaksi.metodePembayaran != "Tunai" }
+            .sumOf { it.transaksi.totalBayar }
+        val penjualanHariIni = omzetTunai + omzetQris
+
+        val hppTerpakai = transaksiToday.sumOf { it.transaksi.totalHpp }
+        val nilaiWaste = wasteToday.sumOf { it.nilaiKerugianHpp }
+        val totalHppGabungan = hppTerpakai + nilaiWaste
+        val pengeluaranHariIni = pengeluaranToday.sumOf { it.nominal }
+
+        val labaKotor = penjualanHariIni - hppTerpakai
+        val labaBersih = penjualanHariIni - totalHppGabungan - pengeluaranHariIni
+        val arusKasBersih = penjualanHariIni - pengeluaranHariIni
+        val estimasiTunaiDiLaci = omzetTunai - pengeluaranHariIni
+
+        val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() }
+        val lowStockCount = allBahan.count { it.stok <= it.batasMinimum }
+
+        val recentSales = allTransaksi.take(5).map { tw ->
+            val firstMenu = tw.details.firstOrNull()?.namaMenu ?: "Pesanan"
+            val extraCount = (tw.details.size - 1).coerceAtLeast(0)
+            val summaryDesc = if (extraCount > 0) {
+                "$firstMenu +$extraCount item (${tw.transaksi.metodePembayaran})"
+            } else {
+                "$firstMenu (${tw.transaksi.metodePembayaran})"
+            }
+            BerandaActivityItem(
+                id = "sale_${tw.transaksi.id}",
+                type = BerandaActivityType.PENJUALAN,
+                title = "Penjualan ${tw.transaksi.nomorStruk}",
+                subtitle = summaryDesc,
+                amount = tw.transaksi.totalBayar,
+                isInflow = true,
+                timestamp = tw.transaksi.waktuTransaksi
+            )
+        }
+
+        val recentExpenses = allPengeluaran.take(5).map { exp ->
+            BerandaActivityItem(
+                id = "exp_${exp.id}",
+                type = BerandaActivityType.PENGELUARAN,
+                title = "Pengeluaran",
+                subtitle = exp.keterangan,
+                amount = exp.nominal,
+                isInflow = false,
+                timestamp = exp.waktu
+            )
+        }
+
+        val recentWaste = allWaste.take(5).map { w ->
+            BerandaActivityItem(
+                id = "waste_${w.id}",
+                type = BerandaActivityType.WASTE,
+                title = "Waste Bahan",
+                subtitle = "${w.namaBahan} (${CurrencyFormatter.formatStok(w.jumlahRusak, w.satuan)})",
+                amount = w.nilaiKerugianHpp,
+                isInflow = false,
+                timestamp = w.waktu
+            )
+        }
+
+        val aktivitasTerakhir = (recentSales + recentExpenses + recentWaste)
+            .sortedByDescending { it.timestamp }
+            .take(5)
+
+        BerandaUiState(
+            pengaturanToko = pengaturanToko,
+            tanggalHariIniMillis = System.currentTimeMillis(),
+            penjualanHariIni = penjualanHariIni,
+            omzetTunaiHariIni = omzetTunai,
+            omzetQrisHariIni = omzetQris,
+            jumlahTransaksiHariIni = transaksiToday.size,
+            hppTerpakaiHariIni = hppTerpakai,
+            nilaiWasteHariIni = nilaiWaste,
+            totalHppGabunganHariIni = totalHppGabungan,
+            pengeluaranHariIni = pengeluaranHariIni,
+            labaKotorHariIni = labaKotor,
+            labaBersihHariIni = labaBersih,
+            arusKasBersihHariIni = arusKasBersih,
+            estimasiTunaiDiLaci = estimasiTunaiDiLaci,
+            totalNilaiStok = totalNilaiStok,
+            totalBahan = allBahan.size,
+            lowStockCount = lowStockCount,
+            totalMenuCount = allMenu.size,
+            aktivitasTerakhir = aktivitasTerakhir,
+            feedbackMessage = feedback
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = BerandaUiState()
+    )
+
+    fun tambahPengeluaranKas(keterangan: String, nominal: Long) {
+        val cleanKet = keterangan.trim()
+        if (cleanKet.isBlank() || nominal <= 0L) {
+            feedbackMessage.value = "Isi keterangan dan nominal pengeluaran (> 0)."
+            return
+        }
+        viewModelScope.launch {
+            repository.insertPengeluaranKas(
+                PengeluaranKas(
+                    keterangan = cleanKet,
+                    nominal = nominal
+                )
+            )
+            feedbackMessage.value = "Pengeluaran '$cleanKet' berhasil dicatat."
+        }
+    }
+
+    fun clearFeedback() {
+        feedbackMessage.value = null
+    }
+}

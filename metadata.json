@@ -1,0 +1,6 @@
+{
+  "name": "KopiKasir",
+  "description": "Aplikasi kasir POS offline Coffee Shop dengan Room Database, manajemen resep, stok bahan baku, dan laporan keuangan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

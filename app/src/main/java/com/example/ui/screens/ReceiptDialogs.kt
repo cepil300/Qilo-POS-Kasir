@@ -1,0 +1,751 @@
+package com.example.ui.screens
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.PotonganBahanItem
+import com.example.data.local.entity.TransaksiWithDetails
+import com.example.ui.theme.CaramelAccent
+import com.example.ui.theme.CaramelContainer
+import com.example.ui.theme.CardSurfaceElevated
+import com.example.ui.theme.EspressoDark
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.OutlineWarm
+import com.example.ui.theme.SageGreen
+import com.example.ui.theme.SageGreenContainer
+import com.example.ui.theme.TerracottaRed
+import com.example.ui.theme.TextSecondaryMocha
+import com.example.ui.theme.WarmCreamSurface
+import com.example.util.BluetoothPrinterHelper
+import com.example.util.CurrencyFormatter
+import com.example.util.PairedPrinterDevice
+import com.example.util.PdfReceiptGenerator
+import kotlinx.coroutines.launch
+import java.io.File
+
+@Composable
+fun ReceiptPreviewCard(
+    transaksiWithDetails: TransaksiWithDetails,
+    showIngredientsBreakdown: Boolean,
+    pengaturanToko: PengaturanToko = PengaturanToko(),
+    modifier: Modifier = Modifier
+) {
+    val t = transaksiWithDetails.transaksi
+    val logoBitmap = remember(pengaturanToko.logoPath, pengaturanToko.tampilkanLogo) {
+        if (pengaturanToko.tampilkanLogo && pengaturanToko.logoPath.isNotBlank()) {
+            val file = File(pengaturanToko.logoPath)
+            if (file.exists()) {
+                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+            } else null
+        } else null
+    }
+
+    val aggregatedIngredients = remember(transaksiWithDetails) {
+        val map = linkedMapOf<Long, PotonganBahanItem>()
+        transaksiWithDetails.details.forEach { detail ->
+            PotonganBahanItem.fromJson(detail.rincianPotongBahan).forEach { item ->
+                val existing = map[item.bahanId]
+                map[item.bahanId] = if (existing == null) {
+                    item
+                } else {
+                    existing.copy(
+                        jumlahTerpotong = existing.jumlahTerpotong + item.jumlahTerpotong,
+                        nilaiHpp = existing.nilaiHpp + item.nilaiHpp
+                    )
+                }
+            }
+        }
+        map.values.toList()
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
+        border = BorderStroke(1.dp, OutlineWarm),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (logoBitmap != null) {
+                    Image(
+                        bitmap = logoBitmap,
+                        contentDescription = "Logo Toko",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .heightIn(max = 64.dp)
+                            .widthIn(max = 140.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                Text(
+                    text = pengaturanToko.namaToko.ifBlank { "KOPI KASIR" },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = EspressoDark,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                if (pengaturanToko.alamatDanTelepon.isNotBlank()) {
+                    Text(
+                        text = pengaturanToko.alamatDanTelepon,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryMocha,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                if (pengaturanToko.headerTambahan.isNotBlank()) {
+                    Text(
+                        text = pengaturanToko.headerTambahan,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryMocha,
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    color = WarmCreamSurface,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = t.nomorStruk,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = EspressoDark,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = OutlineWarm)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ReceiptMetaRow("Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi))
+            ReceiptMetaRow("Metode", t.metodePembayaran)
+            if (t.namaPelanggan.isNotBlank()) {
+                ReceiptMetaRow("Pelanggan", t.namaPelanggan)
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = OutlineWarm)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            transaksiWithDetails.details.forEach { d ->
+                val unitPrice = d.hargaSatuanMenu + d.hargaTambahanAddOn
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${d.qty}x ${d.namaMenu}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EspressoDark
+                        )
+                        if (d.addOnsSummary.isNotBlank()) {
+                            Text(
+                                text = "  + ${d.addOnsSummary}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondaryMocha
+                            )
+                        }
+                        if (d.catatan.isNotBlank()) {
+                            Text(
+                                text = "  Catatan: ${d.catatan}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondaryMocha
+                            )
+                        }
+                        Text(
+                            text = "  @ ${CurrencyFormatter.formatRupiah(unitPrice)}",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.sp,
+                            color = TextSecondaryMocha
+                        )
+                    }
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(d.subtotalItem),
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = EspressoDark
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+
+            HorizontalDivider(color = OutlineWarm)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ReceiptMoneyRow("Subtotal", CurrencyFormatter.formatRupiah(t.subtotal), false)
+            if (t.diskonRupiah > 0L) {
+                ReceiptMoneyRow("Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", false, valueColor = TerracottaRed)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            ReceiptMoneyRow("TOTAL BAYAR", CurrencyFormatter.formatRupiah(t.totalBayar), true)
+            Spacer(modifier = Modifier.height(4.dp))
+            ReceiptMoneyRow("Diterima (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), false)
+            if (t.metodePembayaran == "Tunai") {
+                ReceiptMoneyRow("Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), true, valueColor = SageGreen)
+            }
+
+            if (pengaturanToko.footerStruk.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                HorizontalDivider(color = OutlineWarm)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = pengaturanToko.footerStruk,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryMocha,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (showIngredientsBreakdown) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = OutlineWarm)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "Rincian Pemotongan Bahan Baku & HPP",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = EspressoDark,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                if (aggregatedIngredients.isEmpty()) {
+                    Text(
+                        text = "Tidak ada bahan baku terhubung ke resep.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryMocha
+                    )
+                } else {
+                    Surface(
+                        color = WarmCreamSurface,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            aggregatedIngredients.forEach { ing ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${ing.namaBahan} (-${CurrencyFormatter.formatStok(ing.jumlahTerpotong, ing.satuan)})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = EspressoDark,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = CurrencyFormatter.formatRupiah(ing.nilaiHpp),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 12.sp,
+                                        color = TextSecondaryMocha
+                                    )
+                                }
+                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 6.dp),
+                                color = OutlineWarm
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Total HPP Transaksi",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EspressoDark
+                                )
+                                Text(
+                                    text = CurrencyFormatter.formatRupiah(t.totalHpp),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = EspressoDark
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Laba Kotor Transaksi",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SageGreen
+                                )
+                                Text(
+                                    text = CurrencyFormatter.formatRupiah(t.totalBayar - t.totalHpp),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    color = SageGreen
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReceiptMetaRow(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(text = label, style = MaterialTheme.typography.bodySmall, color = TextSecondaryMocha)
+        Text(text = value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = EspressoDark)
+    }
+}
+
+@Composable
+private fun ReceiptMoneyRow(
+    label: String,
+    value: String,
+    bold: Boolean,
+    valueColor: Color = EspressoDark
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = if (bold) EspressoDark else TextSecondaryMocha
+        )
+        Text(
+            text = value,
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+            fontSize = if (bold) 14.sp else 12.sp,
+            color = valueColor
+        )
+    }
+}
+
+@Composable
+fun ReceiptSuccessDialog(
+    transaksiWithDetails: TransaksiWithDetails,
+    pengaturanToko: PengaturanToko = PengaturanToko(),
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var showPrinterPicker by remember { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .widthIn(max = 560.dp)
+                .heightIn(max = 640.dp),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.background,
+            tonalElevation = 6.dp
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .background(SageGreenContainer, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = "Pembayaran berhasil",
+                            tint = SageGreen
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Pembayaran Berhasil!",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = EspressoDark
+                        )
+                        Text(
+                            text = "Stok bahan baku telah diperbarui otomatis.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondaryMocha
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    ReceiptPreviewCard(
+                        transaksiWithDetails = transaksiWithDetails,
+                        showIngredientsBreakdown = false,
+                        pengaturanToko = pengaturanToko
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            PdfReceiptGenerator.generateAndShareReceiptPdf(
+                                context = context,
+                                transaksiWithDetails = transaksiWithDetails,
+                                pengaturan = pengaturanToko
+                            ).onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    "Gagal membagikan struk PDF: ${err.localizedMessage}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("share_receipt_button")
+                    ) {
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = "Bagikan Struk PDF", modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Bagikan Struk", maxLines = 1)
+                    }
+
+                    Button(
+                        onClick = { showPrinterPicker = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("print_bluetooth_button")
+                    ) {
+                        Icon(Icons.Filled.Print, contentDescription = "Cetak Thermal", modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cetak 58mm", maxLines = 1)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("close_receipt_dialog_button")
+                ) {
+                    Text("Selesai / Transaksi Baru")
+                }
+            }
+        }
+    }
+
+    if (showPrinterPicker) {
+        BluetoothPrinterPickerDialog(
+            transaksiWithDetails = transaksiWithDetails,
+            pengaturanToko = pengaturanToko,
+            onDismiss = { showPrinterPicker = false }
+        )
+    }
+}
+
+@Composable
+fun BluetoothPrinterPickerDialog(
+    transaksiWithDetails: TransaksiWithDetails,
+    pengaturanToko: PengaturanToko = PengaturanToko(),
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var hasPermission by remember { mutableStateOf(BluetoothPrinterHelper.hasBluetoothPermission(context)) }
+    var printers by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var isPrinting by remember { mutableStateOf(false) }
+
+    fun loadDevices(ctx: Context) {
+        BluetoothPrinterHelper.getPairedPrinters(ctx)
+            .onSuccess { list ->
+                printers = list.sortedByDescending { it.address == pengaturanToko.defaultPrinterAddress }
+                statusText = if (list.isEmpty()) {
+                    "Belum ada printer Bluetooth yang ter-pairing di Pengaturan Android."
+                } else null
+            }
+            .onFailure { err ->
+                statusText = err.message
+            }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
+        hasPermission = granted
+        if (granted) {
+            loadDevices(context)
+        } else {
+            statusText = "Izin Bluetooth ditolak. Aktifkan izin perangkat terdekat di Pengaturan."
+        }
+    }
+
+    LaunchedEffect(hasPermission) {
+        if (hasPermission) {
+            loadDevices(context)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isPrinting) onDismiss() },
+        icon = { Icon(Icons.Filled.Bluetooth, contentDescription = "Printer Bluetooth") },
+        title = { Text("Pilih Printer Thermal 58mm") },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (!hasPermission) {
+                    Text(
+                        text = "Aplikasi memerlukan izin Bluetooth untuk terhubung ke printer thermal 58mm.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Izinkan Akses Bluetooth")
+                    }
+                } else {
+                    if (isPrinting) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text("Mengirim data struk ESC/POS...")
+                        }
+                    } else if (statusText != null && printers.isEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.ReceiptLong,
+                                contentDescription = null,
+                                tint = TextSecondaryMocha,
+                                modifier = Modifier.size(36.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = statusText.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center,
+                                color = TextSecondaryMocha
+                            )
+                        }
+                    } else {
+                        if (statusText != null) {
+                            Text(
+                                text = statusText.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TerracottaRed,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+                        LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
+                            items(printers, key = { it.address }) { device ->
+                                val isDefault = device.address == pengaturanToko.defaultPrinterAddress
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 4.dp)
+                                        .clickable {
+                                            isPrinting = true
+                                            statusText = null
+                                            scope.launch {
+                                                val res = BluetoothPrinterHelper.printReceipt58mm(
+                                                    context = context,
+                                                    printer = device,
+                                                    transaksiWithDetails = transaksiWithDetails,
+                                                    pengaturan = pengaturanToko
+                                                )
+                                                isPrinting = false
+                                                res.onSuccess {
+                                                    Toast
+                                                        .makeText(
+                                                            context,
+                                                            "Struk berhasil dicetak ke ${device.name}",
+                                                            Toast.LENGTH_SHORT
+                                                        )
+                                                        .show()
+                                                    onDismiss()
+                                                }.onFailure { e ->
+                                                    statusText = e.message
+                                                }
+                                            }
+                                        },
+                                    shape = MaterialTheme.shapes.small,
+                                    color = if (isDefault) CaramelContainer.copy(alpha = 0.5f) else WarmCreamSurface,
+                                    border = BorderStroke(1.dp, if (isDefault) CaramelAccent else OutlineWarm)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Print,
+                                            contentDescription = null,
+                                            tint = EspressoDark
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = device.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = EspressoDark
+                                            )
+                                            Text(
+                                                text = device.address,
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 11.sp,
+                                                color = TextSecondaryMocha
+                                            )
+                                        }
+                                        if (isDefault) {
+                                            Surface(
+                                                color = SageGreen,
+                                                shape = RoundedCornerShape(50)
+                                            ) {
+                                                Text(
+                                                    text = "Default",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (hasPermission && !isPrinting) {
+                TextButton(onClick = { loadDevices(context) }) {
+                    Text("Refresh")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isPrinting
+            ) {
+                Text("Tutup")
+            }
+        }
+    )
+}

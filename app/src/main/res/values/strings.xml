@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">KopiKasir</string>
+    <string name="nav_beranda">Beranda</string>
+    <string name="nav_kasir">Kasir</string>
+    <string name="nav_menu">Menu</string>
+    <string name="nav_stok">Stok</string>
+    <string name="nav_histori">Histori</string>
+    <string name="nav_pengaturan">Pengaturan</string>
+    <string name="kasir_search_hint">Cari menu kopi, minuman, atau makanan...</string>
+    <string name="status_tersedia">Tersedia</string>
+    <string name="status_stok_habis">Stok Habis</string>
+    <string name="checkout_button">Checkout / Bayar</string>
+    <string name="hold_order_button">Hold Order</string>
+    <string name="export_csv_button">Ekspor CSV</string>
+    <string name="catat_kas_kecil_button">Catat Kas Kecil</string>
+</resources>

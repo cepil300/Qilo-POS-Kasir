@@ -1,0 +1,291 @@
+package com.example.data.local.dao
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.DetailTransaksi
+import com.example.data.local.entity.HoldOrder
+import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.PotonganBahanItem
+import com.example.data.local.entity.Transaksi
+import com.example.data.local.entity.TransaksiWithDetails
+import kotlinx.coroutines.flow.Flow
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToLong
+
+class InsufficientStockException(message: String) : Exception(message)
+
+data class CheckoutLineRequest(
+    val menuId: Long,
+    val namaMenu: String,
+    val hargaMenu: Long,
+    val addOnIds: List<Long>,
+    val addOnsSummary: String,
+    val hargaTambahanAddOn: Long,
+    val catatan: String,
+    val qty: Int
+)
+
+@Dao
+interface TransaksiDao {
+
+    @Transaction
+    @Query("SELECT * FROM transaksi ORDER BY waktuTransaksi DESC")
+    fun getAllTransaksiWithDetails(): Flow<List<TransaksiWithDetails>>
+
+    @Transaction
+    @Query("SELECT * FROM transaksi WHERE waktuTransaksi >= :startTime AND waktuTransaksi <= :endTime ORDER BY waktuTransaksi DESC")
+    fun getTransaksiByPeriod(startTime: Long, endTime: Long): Flow<List<TransaksiWithDetails>>
+
+    @Transaction
+    @Query("SELECT * FROM transaksi WHERE id = :id")
+    suspend fun getTransaksiWithDetailsById(id: Long): TransaksiWithDetails?
+
+    @Query("SELECT COUNT(*) FROM transaksi WHERE waktuTransaksi >= :dayStart AND waktuTransaksi <= :dayEnd")
+    suspend fun getTodayTransactionCount(dayStart: Long, dayEnd: Long): Int
+
+    @Insert
+    suspend fun insertTransaksi(transaksi: Transaksi): Long
+
+    @Insert
+    suspend fun insertDetails(details: List<DetailTransaksi>)
+
+    // Hold Order
+    @Query("SELECT * FROM hold_order ORDER BY waktuHold DESC")
+    fun getAllHoldOrders(): Flow<List<HoldOrder>>
+
+    @Insert
+    suspend fun insertHoldOrder(holdOrder: HoldOrder): Long
+
+    @Delete
+    suspend fun deleteHoldOrder(holdOrder: HoldOrder)
+
+    @Query("DELETE FROM hold_order WHERE id = :id")
+    suspend fun deleteHoldOrderById(id: Long)
+
+    // Kas Kecil
+    @Query("SELECT * FROM pengeluaran_kas ORDER BY waktu DESC")
+    fun getAllPengeluaranKas(): Flow<List<PengeluaranKas>>
+
+    @Query("SELECT * FROM pengeluaran_kas WHERE waktu >= :startTime AND waktu <= :endTime ORDER BY waktu DESC")
+    fun getPengeluaranKasByPeriod(startTime: Long, endTime: Long): Flow<List<PengeluaranKas>>
+
+    @Insert
+    suspend fun insertPengeluaranKas(pengeluaran: PengeluaranKas): Long
+
+    @Delete
+    suspend fun deletePengeluaranKas(pengeluaran: PengeluaranKas)
+
+    // Internal helpers for Checkout Transaction
+    @Query("SELECT * FROM bahan_baku WHERE id = :bahanId")
+    suspend fun findBahanById(bahanId: Long): BahanBaku?
+
+    @Query("UPDATE bahan_baku SET stok = :stokBaru, updatedAt = :updatedAt WHERE id = :bahanId")
+    suspend fun updateStokBahan(bahanId: Long, stokBaru: Double, updatedAt: Long)
+
+    @Query("SELECT bahanId, jumlahPakai FROM resep_menu WHERE menuId = :menuId")
+    suspend fun getResepMenuRaw(menuId: Long): List<ResepBahanPair>
+
+    @Query("SELECT bahanId, jumlahPakai FROM resep_add_on WHERE addOnId = :addOnId")
+    suspend fun getResepAddOnRaw(addOnId: Long): List<ResepBahanPair>
+
+    /**
+     * Transaksi Checkout atomik:
+     * 1. Hitung total kebutuhan bahan baku dari seluruh item (menu + add-on) * qty.
+     * 2. Validasi sisa stok bahan baku; lempar InsufficientStockException jika kurang.
+     * 3. Kurangi stok bahan baku di database.
+     * 4. Hitung HPP akurat dan simpan Transaksi + DetailTransaksi + rincian pemotongan bahan.
+     * 5. Hapus HoldOrder jika checkout berasal dari pesanan yang di-hold.
+     */
+    @Transaction
+    suspend fun prosesCheckout(
+        items: List<CheckoutLineRequest>,
+        tipeDiskon: String,
+        nilaiDiskon: Long,
+        metodePembayaran: String,
+        uangDiterimaInput: Long,
+        namaPelanggan: String,
+        holdOrderId: Long?
+    ): TransaksiWithDetails {
+        require(items.isNotEmpty()) { "Keranjang belanja kosong" }
+
+        // 1. Akumulasi kebutuhan seluruh bahan baku & hitung rincian per item
+        val totalKebutuhanBahan = mutableMapOf<Long, Double>()
+        val itemKebutuhanList = mutableListOf<Map<Long, Double>>()
+
+        for (line in items) {
+            val perUnitKebutuhan = mutableMapOf<Long, Double>()
+            for (resep in getResepMenuRaw(line.menuId)) {
+                perUnitKebutuhan[resep.bahanId] =
+                    (perUnitKebutuhan[resep.bahanId] ?: 0.0) + resep.jumlahPakai
+            }
+            for (addOnId in line.addOnIds) {
+                for (resep in getResepAddOnRaw(addOnId)) {
+                    perUnitKebutuhan[resep.bahanId] =
+                        (perUnitKebutuhan[resep.bahanId] ?: 0.0) + resep.jumlahPakai
+                }
+            }
+
+            val lineKebutuhan = mutableMapOf<Long, Double>()
+            for ((bahanId, perUnitQty) in perUnitKebutuhan) {
+                val totalLineQty = perUnitQty * line.qty
+                lineKebutuhan[bahanId] = totalLineQty
+                totalKebutuhanBahan[bahanId] = (totalKebutuhanBahan[bahanId] ?: 0.0) + totalLineQty
+            }
+            itemKebutuhanList.add(lineKebutuhan)
+        }
+
+        // 2. Validasi seluruh stok bahan baku di database
+        val bahanSnapshotMap = mutableMapOf<Long, BahanBaku>()
+        for ((bahanId, dibutuhkan) in totalKebutuhanBahan) {
+            val bahan = findBahanById(bahanId)
+                ?: throw InsufficientStockException("Bahan baku dengan ID $bahanId tidak ditemukan")
+            if (bahan.stok + 1e-6 < dibutuhkan) {
+                val sisaFormatted = if (bahan.stok % 1.0 == 0.0) bahan.stok.toInt().toString() else String.format(Locale.US, "%.1f", bahan.stok)
+                val butuhFormatted = if (dibutuhkan % 1.0 == 0.0) dibutuhkan.toInt().toString() else String.format(Locale.US, "%.1f", dibutuhkan)
+                throw InsufficientStockException(
+                    "Stok ${bahan.nama} tidak cukup! Butuh $butuhFormatted ${bahan.satuan}, tersisa $sisaFormatted ${bahan.satuan}."
+                )
+            }
+            bahanSnapshotMap[bahanId] = bahan
+        }
+
+        // 3. Kurangi stok bahan baku
+        val now = System.currentTimeMillis()
+        for ((bahanId, dibutuhkan) in totalKebutuhanBahan) {
+            val bahan = bahanSnapshotMap.getValue(bahanId)
+            val stokBaru = (bahan.stok - dibutuhkan).coerceAtLeast(0.0)
+            updateStokBahan(bahanId, stokBaru, now)
+        }
+
+        // 4. Hitung total penjualan, diskon, dan HPP
+        var subtotal = 0L
+        var totalHpp = 0L
+        val detailEntities = mutableListOf<DetailTransaksi>()
+
+        items.forEachIndexed { index, line ->
+            val unitPrice = line.hargaMenu + line.hargaTambahanAddOn
+            val lineSubtotal = unitPrice * line.qty
+            subtotal += lineSubtotal
+
+            val lineKebutuhan = itemKebutuhanList[index]
+            val potonganList = mutableListOf<PotonganBahanItem>()
+            var lineHpp = 0L
+
+            for ((bahanId, qtyTerpotong) in lineKebutuhan) {
+                val bahan = bahanSnapshotMap.getValue(bahanId)
+                val hppBahan = (qtyTerpotong * bahan.hargaModalPerSatuan).roundToLong()
+                lineHpp += hppBahan
+                potonganList.add(
+                    PotonganBahanItem(
+                        bahanId = bahanId,
+                        namaBahan = bahan.nama,
+                        satuan = bahan.satuan,
+                        jumlahTerpotong = qtyTerpotong,
+                        nilaiHpp = hppBahan
+                    )
+                )
+            }
+
+            val hppPerUnit = if (line.qty > 0) (lineHpp.toDouble() / line.qty).roundToLong() else 0L
+            totalHpp += lineHpp
+
+            detailEntities.add(
+                DetailTransaksi(
+                    transaksiId = 0L, // diisi setelah insertTransaksi
+                    menuId = line.menuId,
+                    namaMenu = line.namaMenu,
+                    qty = line.qty,
+                    hargaSatuanMenu = line.hargaMenu,
+                    addOnsSummary = line.addOnsSummary,
+                    hargaTambahanAddOn = line.hargaTambahanAddOn,
+                    catatan = line.catatan,
+                    subtotalItem = lineSubtotal,
+                    hppPerUnit = hppPerUnit,
+                    totalHppItem = lineHpp,
+                    rincianPotongBahan = PotonganBahanItem.toJson(potonganList)
+                )
+            )
+        }
+
+        val diskonRupiah = when (tipeDiskon) {
+            "PERSEN" -> ((subtotal * nilaiDiskon.coerceIn(0L, 100L)) / 100.0).roundToLong()
+            else -> nilaiDiskon.coerceIn(0L, subtotal)
+        }
+        val totalBayar = (subtotal - diskonRupiah).coerceAtLeast(0L)
+
+        val uangDiterima = if (metodePembayaran == "Tunai") {
+            require(uangDiterimaInput >= totalBayar) {
+                "Uang diterima kurang dari total bayar"
+            }
+            uangDiterimaInput
+        } else {
+            totalBayar
+        }
+        val kembalian = (uangDiterima - totalBayar).coerceAtLeast(0L)
+
+        val datePart = SimpleDateFormat("yyMMdd", Locale.getDefault()).format(Date(now))
+        val timePart = SimpleDateFormat("HHmmss", Locale.getDefault()).format(Date(now))
+        val nomorStruk = "KK-$datePart-$timePart"
+
+        val transaksi = Transaksi(
+            nomorStruk = nomorStruk,
+            waktuTransaksi = now,
+            subtotal = subtotal,
+            tipeDiskon = tipeDiskon,
+            nilaiDiskon = nilaiDiskon,
+            diskonRupiah = diskonRupiah,
+            totalBayar = totalBayar,
+            totalHpp = totalHpp,
+            metodePembayaran = metodePembayaran,
+            uangDiterima = uangDiterima,
+            kembalian = kembalian,
+            namaPelanggan = namaPelanggan.trim()
+        )
+
+        val transaksiId = insertTransaksi(transaksi)
+        val savedDetails = detailEntities.map { it.copy(transaksiId = transaksiId) }
+        insertDetails(savedDetails)
+
+        if (holdOrderId != null) {
+            deleteHoldOrderById(holdOrderId)
+        }
+
+        return getTransaksiWithDetailsById(transaksiId)
+            ?: TransaksiWithDetails(transaksi.copy(id = transaksiId), savedDetails)
+    }
+
+    @Query("DELETE FROM detail_transaksi")
+    suspend fun deleteAllDetailTransaksi()
+
+    @Query("DELETE FROM transaksi")
+    suspend fun deleteAllTransaksi()
+
+    @Query("DELETE FROM hold_order")
+    suspend fun deleteAllHoldOrders()
+
+    @Query("DELETE FROM pengeluaran_kas")
+    suspend fun deleteAllPengeluaranKas()
+
+    @Query("DELETE FROM log_waste")
+    suspend fun deleteAllLogWaste()
+
+    @Transaction
+    suspend fun clearAllTransaksiData() {
+        deleteAllDetailTransaksi()
+        deleteAllTransaksi()
+        deleteAllHoldOrders()
+        deleteAllPengeluaranKas()
+        deleteAllLogWaste()
+    }
+}
+
+data class ResepBahanPair(
+    val bahanId: Long,
+    val jumlahPakai: Double
+)

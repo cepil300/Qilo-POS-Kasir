@@ -1,0 +1,425 @@
+package com.example.util
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.pdf.PdfDocument
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
+import androidx.core.content.FileProvider
+import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.TransaksiWithDetails
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.roundToInt
+
+/**
+ * Menghasilkan file PDF struk transaksi bergaya kertas thermal 58mm/80mm
+ * dan membagikannya melalui Android ShareSheet (application/pdf).
+ */
+object PdfReceiptGenerator {
+
+    private const val PAGE_WIDTH = 300
+    private const val MARGIN_X = 18f
+    private const val CONTENT_WIDTH = PAGE_WIDTH - (MARGIN_X * 2f)
+
+    fun generateAndShareReceiptPdf(
+        context: Context,
+        transaksiWithDetails: TransaksiWithDetails,
+        pengaturan: PengaturanToko
+    ): Result<File> {
+        return try {
+            val pdfFile = generateReceiptPdfFile(context, transaksiWithDetails, pengaturan)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                pdfFile
+            )
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "Struk ${transaksiWithDetails.transaksi.nomorStruk}")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, "Bagikan Struk PDF").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(chooser)
+            Result.success(pdfFile)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    fun generateReceiptPdfFile(
+        context: Context,
+        twd: TransaksiWithDetails,
+        pengaturan: PengaturanToko
+    ): File {
+        val receiptsDir = File(context.cacheDir, "receipts").apply {
+            if (!exists()) mkdirs()
+        }
+        val safeNomor = twd.transaksi.nomorStruk.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val outputFile = File(receiptsDir, "Struk_$safeNomor.pdf")
+
+        val logoBitmap = if (pengaturan.tampilkanLogo && pengaturan.logoPath.isNotBlank()) {
+            decodeScaledLogo(pengaturan.logoPath, maxWidthPx = 220, maxHeightPx = 140)
+        } else {
+            null
+        }
+
+        val pageHeight = measureReceiptHeight(twd, pengaturan, logoBitmap)
+        val document = PdfDocument()
+        try {
+            val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, pageHeight, 1).create()
+            val page = document.startPage(pageInfo)
+            drawReceipt(page.canvas, twd, pengaturan, logoBitmap)
+            document.finishPage(page)
+
+            FileOutputStream(outputFile).use { fos ->
+                document.writeTo(fos)
+            }
+        } finally {
+            document.close()
+            logoBitmap?.recycle()
+        }
+        return outputFile
+    }
+
+    private fun measureReceiptHeight(
+        twd: TransaksiWithDetails,
+        pengaturan: PengaturanToko,
+        logoBitmap: Bitmap?
+    ): Int {
+        var y = 20f
+        if (logoBitmap != null) {
+            val (_, scaledH) = scaledLogoSize(logoBitmap)
+            y += scaledH + 8f
+        }
+        y += layoutHeight(pengaturan.namaToko.ifBlank { "KOPI KASIR" }, titlePaint(), CONTENT_WIDTH) + 3f
+        if (pengaturan.alamatDanTelepon.isNotBlank()) {
+            y += layoutHeight(pengaturan.alamatDanTelepon, subCenterPaint(), CONTENT_WIDTH) + 2f
+        }
+        if (pengaturan.headerTambahan.isNotBlank()) {
+            y += layoutHeight(pengaturan.headerTambahan, subCenterPaint(), CONTENT_WIDTH) + 2f
+        }
+        y += 14f // divider
+
+        val t = twd.transaksi
+        y += 15f // nomor struk
+        y += 15f // waktu
+        if (t.namaPelanggan.isNotBlank()) y += 15f
+        y += 15f // metode bayar
+        y += 14f // divider
+
+        val itemLeftWidth = CONTENT_WIDTH - 76f
+        twd.details.forEach { d ->
+            y += layoutHeight("${d.qty}x ${d.namaMenu}", itemTitlePaint(), itemLeftWidth) + 2f
+            if (d.addOnsSummary.isNotBlank()) {
+                y += layoutHeight("+ ${d.addOnsSummary}", smallGrayPaint(), CONTENT_WIDTH - 10f) + 2f
+            }
+            if (d.catatan.isNotBlank()) {
+                y += layoutHeight("Catatan: ${d.catatan}", smallGrayPaint(), CONTENT_WIDTH - 10f) + 2f
+            }
+            y += 12f // @ unitPrice
+            y += 6f
+        }
+
+        y += 14f // divider
+        y += 15f // subtotal
+        if (t.diskonRupiah > 0L) y += 15f
+        y += 20f // TOTAL
+        y += 15f // bayar
+        if (t.metodePembayaran == "Tunai") y += 15f
+        y += 16f // divider
+
+        if (pengaturan.footerStruk.isNotBlank()) {
+            y += layoutHeight(pengaturan.footerStruk, subCenterPaint(), CONTENT_WIDTH) + 6f
+        }
+        y += 22f
+        return y.roundToInt().coerceAtLeast(320)
+    }
+
+    private fun drawReceipt(
+        canvas: Canvas,
+        twd: TransaksiWithDetails,
+        pengaturan: PengaturanToko,
+        logoBitmap: Bitmap?
+    ) {
+        canvas.drawColor(Color.WHITE)
+        var y = 20f
+
+        if (logoBitmap != null) {
+            val (w, h) = scaledLogoSize(logoBitmap)
+            val left = (PAGE_WIDTH - w) / 2f
+            canvas.drawBitmap(logoBitmap, null, RectF(left, y, left + w, y + h), Paint(Paint.FILTER_BITMAP_FLAG))
+            y += h + 8f
+        }
+
+        y += drawWrappedText(
+            canvas,
+            pengaturan.namaToko.ifBlank { "KOPI KASIR" },
+            titlePaint(),
+            MARGIN_X,
+            y,
+            CONTENT_WIDTH,
+            Layout.Alignment.ALIGN_CENTER
+        ) + 3f
+
+        if (pengaturan.alamatDanTelepon.isNotBlank()) {
+            y += drawWrappedText(
+                canvas,
+                pengaturan.alamatDanTelepon,
+                subCenterPaint(),
+                MARGIN_X,
+                y,
+                CONTENT_WIDTH,
+                Layout.Alignment.ALIGN_CENTER
+            ) + 2f
+        }
+
+        if (pengaturan.headerTambahan.isNotBlank()) {
+            y += drawWrappedText(
+                canvas,
+                pengaturan.headerTambahan,
+                subCenterPaint(),
+                MARGIN_X,
+                y,
+                CONTENT_WIDTH,
+                Layout.Alignment.ALIGN_CENTER
+            ) + 2f
+        }
+
+        y += 6f
+        drawDashedDivider(canvas, y)
+        y += 12f
+
+        val t = twd.transaksi
+        y += drawKeyValueRow(canvas, "No. Struk", t.nomorStruk, y, bold = true)
+        y += drawKeyValueRow(canvas, "Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi), y)
+        if (t.namaPelanggan.isNotBlank()) {
+            y += drawKeyValueRow(canvas, "Pelanggan", t.namaPelanggan, y)
+        }
+        y += drawKeyValueRow(canvas, "Metode", t.metodePembayaran, y)
+
+        y += 4f
+        drawDashedDivider(canvas, y)
+        y += 10f
+
+        val itemLeftWidth = CONTENT_WIDTH - 76f
+        val rightPaint = monoRightPaint(bold = true)
+        twd.details.forEach { d ->
+            val unitPrice = d.hargaSatuanMenu + d.hargaTambahanAddOn
+            val titleHeight = drawWrappedText(
+                canvas,
+                "${d.qty}x ${d.namaMenu}",
+                itemTitlePaint(),
+                MARGIN_X,
+                y,
+                itemLeftWidth,
+                Layout.Alignment.ALIGN_NORMAL
+            )
+            canvas.drawText(
+                CurrencyFormatter.formatRupiah(d.subtotalItem),
+                PAGE_WIDTH - MARGIN_X,
+                y + 10f,
+                rightPaint
+            )
+            y += titleHeight + 2f
+
+            if (d.addOnsSummary.isNotBlank()) {
+                y += drawWrappedText(
+                    canvas,
+                    "+ ${d.addOnsSummary}",
+                    smallGrayPaint(),
+                    MARGIN_X + 8f,
+                    y,
+                    CONTENT_WIDTH - 10f,
+                    Layout.Alignment.ALIGN_NORMAL
+                ) + 2f
+            }
+            if (d.catatan.isNotBlank()) {
+                y += drawWrappedText(
+                    canvas,
+                    "Catatan: ${d.catatan}",
+                    smallGrayPaint(),
+                    MARGIN_X + 8f,
+                    y,
+                    CONTENT_WIDTH - 10f,
+                    Layout.Alignment.ALIGN_NORMAL
+                ) + 2f
+            }
+            canvas.drawText(
+                "@ ${CurrencyFormatter.formatRupiah(unitPrice)}",
+                MARGIN_X + 8f,
+                y + 8f,
+                smallGrayPaint()
+            )
+            y += 16f
+        }
+
+        drawDashedDivider(canvas, y)
+        y += 12f
+
+        y += drawKeyValueRow(canvas, "Subtotal", CurrencyFormatter.formatRupiah(t.subtotal), y)
+        if (t.diskonRupiah > 0L) {
+            y += drawKeyValueRow(canvas, "Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", y)
+        }
+        y += 3f
+        y += drawTotalRow(canvas, "TOTAL AKHIR", CurrencyFormatter.formatRupiah(t.totalBayar), y)
+        y += 2f
+        y += drawKeyValueRow(canvas, "Bayar (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), y)
+        if (t.metodePembayaran == "Tunai") {
+            y += drawKeyValueRow(canvas, "Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), y, bold = true)
+        }
+
+        y += 6f
+        drawDashedDivider(canvas, y)
+        y += 12f
+
+        if (pengaturan.footerStruk.isNotBlank()) {
+            drawWrappedText(
+                canvas,
+                pengaturan.footerStruk,
+                subCenterPaint(),
+                MARGIN_X,
+                y,
+                CONTENT_WIDTH,
+                Layout.Alignment.ALIGN_CENTER
+            )
+        }
+    }
+
+    private fun drawDashedDivider(canvas: Canvas, y: Float) {
+        val paint = Paint().apply {
+            color = Color.parseColor("#8C7B70")
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
+            pathEffect = DashPathEffect(floatArrayOf(4f, 3f), 0f)
+        }
+        canvas.drawLine(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, paint)
+    }
+
+    private fun drawKeyValueRow(
+        canvas: Canvas,
+        label: String,
+        value: String,
+        y: Float,
+        bold: Boolean = false
+    ): Float {
+        val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#3E2723")
+            textSize = 9f
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        val rightPaint = monoRightPaint(bold = bold, size = 9f)
+        canvas.drawText(label, MARGIN_X, y + 9f, leftPaint)
+        canvas.drawText(value, PAGE_WIDTH - MARGIN_X, y + 9f, rightPaint)
+        return 15f
+    }
+
+    private fun drawTotalRow(canvas: Canvas, label: String, value: String, y: Float): Float {
+        val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#2B1B17")
+            textSize = 11f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        val rightPaint = monoRightPaint(bold = true, size = 11.5f)
+        canvas.drawText(label, MARGIN_X, y + 11f, leftPaint)
+        canvas.drawText(value, PAGE_WIDTH - MARGIN_X, y + 11f, rightPaint)
+        return 18f
+    }
+
+    private fun layoutHeight(text: String, paint: TextPaint, width: Float): Float {
+        val layout = StaticLayout.Builder
+            .obtain(text, 0, text.length, paint, width.roundToInt().coerceAtLeast(1))
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setLineSpacing(2f, 1f)
+            .build()
+        return layout.height.toFloat()
+    }
+
+    private fun drawWrappedText(
+        canvas: Canvas,
+        text: String,
+        paint: TextPaint,
+        x: Float,
+        y: Float,
+        width: Float,
+        alignment: Layout.Alignment
+    ): Float {
+        val layout = StaticLayout.Builder
+            .obtain(text, 0, text.length, paint, width.roundToInt().coerceAtLeast(1))
+            .setAlignment(alignment)
+            .setLineSpacing(2f, 1f)
+            .build()
+        canvas.save()
+        canvas.translate(x, y)
+        layout.draw(canvas)
+        canvas.restore()
+        return layout.height.toFloat()
+    }
+
+    private fun titlePaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#2B1B17")
+        textSize = 14f
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun subCenterPaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#5D4037")
+        textSize = 8.5f
+        typeface = Typeface.DEFAULT
+    }
+
+    private fun itemTitlePaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#2B1B17")
+        textSize = 9.5f
+        typeface = Typeface.DEFAULT_BOLD
+    }
+
+    private fun smallGrayPaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#6D4C41")
+        textSize = 8f
+        typeface = Typeface.DEFAULT
+    }
+
+    private fun monoRightPaint(bold: Boolean, size: Float = 9.5f) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#2B1B17")
+        textSize = size
+        textAlign = Paint.Align.RIGHT
+        typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
+    }
+
+    private fun decodeScaledLogo(path: String, maxWidthPx: Int, maxHeightPx: Int): Bitmap? {
+        return try {
+            val file = File(path)
+            if (!file.exists()) return null
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(path, opts)
+            var sampleSize = 1
+            while (opts.outWidth / sampleSize > maxWidthPx * 2 || opts.outHeight / sampleSize > maxHeightPx * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            BitmapFactory.decodeFile(path, decodeOpts)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun scaledLogoSize(bitmap: Bitmap): Pair<Float, Float> {
+        val maxW = 86f
+        val maxH = 54f
+        val ratio = minOf(maxW / bitmap.width.toFloat(), maxH / bitmap.height.toFloat(), 1f)
+        return (bitmap.width * ratio) to (bitmap.height * ratio)
+    }
+}

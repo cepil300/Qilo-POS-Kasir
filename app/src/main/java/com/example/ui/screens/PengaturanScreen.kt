@@ -1,0 +1,2210 @@
+package com.example.ui.screens
+
+import android.app.Activity
+import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.SettingsBrightness
+import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
+import com.example.data.local.entity.DetailTransaksi
+import com.example.data.local.entity.Kategori
+import com.example.data.local.entity.Transaksi
+import com.example.data.local.entity.TransaksiWithDetails
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.AppAccentTheme
+import com.example.ui.theme.AppThemeMode
+import com.example.ui.theme.BorderLight
+import com.example.ui.theme.CanvasWhite
+import com.example.ui.theme.CaramelAccent
+import com.example.ui.theme.CaramelContainer
+import com.example.ui.theme.CardSurfaceLight
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.EspressoDark
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.MintContainer
+import com.example.ui.theme.OutlineWarm
+import com.example.ui.theme.SageGreen
+import com.example.ui.theme.SageGreenContainer
+import com.example.ui.theme.SubtleGrayBg
+import com.example.ui.theme.TerracottaContainer
+import com.example.ui.theme.TerracottaRed
+import com.example.ui.theme.TextSecondaryMocha
+import com.example.ui.viewmodel.PengaturanPage
+import com.example.ui.viewmodel.PengaturanUiState
+import com.example.ui.viewmodel.PengaturanViewModel
+import com.example.util.BackupFileInfo
+import com.example.util.BluetoothPrinterHelper
+import com.example.util.CurrencyFormatter
+import com.example.util.DatabaseBackupHelper
+import com.example.util.PairedPrinterDevice
+import java.io.File
+
+@Composable
+fun PengaturanScreen(
+    viewModel: PengaturanViewModel,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+
+    LaunchedEffect(Unit) {
+        viewModel.loadBackups(context)
+    }
+
+    LaunchedEffect(uiState.feedbackMessage) {
+        val msg = uiState.feedbackMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearFeedback()
+        }
+    }
+
+    LaunchedEffect(uiState.shouldRecreateApp) {
+        if (uiState.shouldRecreateApp) {
+            viewModel.consumeRecreateFlag()
+            (context as? Activity)?.recreate()
+        }
+    }
+
+    Scaffold(
+        containerColor = SubtleGrayBg,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+        modifier = modifier.fillMaxSize()
+    ) { innerPadding ->
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+
+            if (isPortrait) {
+                val activePage = uiState.activePage
+                BackHandler(enabled = activePage != null) {
+                    viewModel.openPage(null)
+                }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PengaturanTopBar(
+                        title = activePage?.title ?: "Pengaturan",
+                        onBack = {
+                            if (activePage != null) {
+                                viewModel.openPage(null)
+                            } else {
+                                onNavigateBack()
+                            }
+                        }
+                    )
+
+                    if (activePage == null) {
+                        SettingsOverviewList(
+                            uiState = uiState,
+                            selectedPage = null,
+                            onSelectPage = { page -> viewModel.openPage(page) },
+                            onBackupNow = { viewModel.backupNow(context) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        )
+                    } else {
+                        Surface(
+                            color = CanvasWhite,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) {
+                            PengaturanDetailHost(
+                                page = activePage,
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                isPortrait = true
+                            )
+                        }
+                    }
+                }
+            } else {
+                val activePage = uiState.activePage ?: PengaturanPage.PROFIL_TOKO
+                Column(modifier = Modifier.fillMaxSize()) {
+                    PengaturanTopBar(
+                        title = "Pengaturan",
+                        onBack = onNavigateBack
+                    )
+                    HorizontalDivider(color = BorderLight, thickness = 1.dp)
+                    Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        SettingsOverviewList(
+                            uiState = uiState,
+                            selectedPage = activePage,
+                            onSelectPage = { page -> viewModel.openPage(page) },
+                            onBackupNow = { viewModel.backupNow(context) },
+                            modifier = Modifier
+                                .weight(0.38f)
+                                .fillMaxHeight()
+                        )
+                        VerticalDivider(color = BorderLight, thickness = 1.dp)
+                        Surface(
+                            color = CanvasWhite,
+                            modifier = Modifier
+                                .weight(0.62f)
+                                .fillMaxHeight()
+                        ) {
+                            PengaturanDetailHost(
+                                page = activePage,
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                isPortrait = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PengaturanTopBar(
+    title: String,
+    onBack: () -> Unit
+) {
+    Surface(
+        color = SubtleGrayBg,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("settings_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Kembali",
+                    tint = InkDark
+                )
+            }
+            Text(
+                text = title,
+                color = InkDark,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsOverviewList(
+    uiState: PengaturanUiState,
+    selectedPage: PengaturanPage?,
+    onSelectPage: (PengaturanPage) -> Unit,
+    onBackupNow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val p = uiState.pengaturan
+    val lastBackupSubtitle = if (p.lastBackupAt > 0L) {
+        "Terakhir: ${CurrencyFormatter.formatDateTime(p.lastBackupAt)}"
+    } else {
+        "Belum pernah backup"
+    }
+
+    LazyColumn(
+        modifier = modifier.background(SubtleGrayBg),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        // Section: TOKO
+        item {
+            SettingsSectionGroup(title = "TOKO") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.Storefront,
+                    title = "Profil Toko",
+                    subtitle = p.namaToko.ifBlank { "KOPI KASIR" },
+                    isSelected = selectedPage == PengaturanPage.PROFIL_TOKO,
+                    onClick = { onSelectPage(PengaturanPage.PROFIL_TOKO) },
+                    testTag = "settings_row_profil_toko"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.Category,
+                    title = "Kategori Menu",
+                    subtitle = "${uiState.kategoriList.size} kategori aktif",
+                    isSelected = selectedPage == PengaturanPage.KATEGORI,
+                    onClick = { onSelectPage(PengaturanPage.KATEGORI) },
+                    testTag = "settings_row_kategori"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.Palette,
+                    title = "Tampilan",
+                    subtitle = "${AppThemeMode.fromCode(p.themeMode).label} • ${AppAccentTheme.fromCode(p.accentTheme).label}",
+                    isSelected = selectedPage == PengaturanPage.TAMPILAN,
+                    onClick = { onSelectPage(PengaturanPage.TAMPILAN) },
+                    testTag = "settings_row_tampilan"
+                )
+            }
+        }
+
+        // Section: PEMBAYARAN & STRUK (lewati Rekening & QRIS)
+        item {
+            SettingsSectionGroup(title = "PEMBAYARAN & STRUK") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.ReceiptLong,
+                    title = "Pengaturan Struk",
+                    subtitle = "Logo toko, header, footer & live preview",
+                    isSelected = selectedPage == PengaturanPage.STRUK,
+                    onClick = { onSelectPage(PengaturanPage.STRUK) },
+                    testTag = "settings_row_struk"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.Print,
+                    title = "Printer Bluetooth",
+                    subtitle = p.defaultPrinterName.ifBlank { "Pilih printer thermal 58mm" },
+                    isSelected = selectedPage == PengaturanPage.PERANGKAT,
+                    onClick = { onSelectPage(PengaturanPage.PERANGKAT) },
+                    testTag = "settings_row_printer"
+                )
+            }
+        }
+
+        // Section: NOTIFIKASI
+        item {
+            SettingsSectionGroup(title = "NOTIFIKASI") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.Notifications,
+                    title = "Notifikasi",
+                    subtitle = if (p.notifStokMenipis) "Peringatan stok menipis aktif" else "Peringatan stok nonaktif",
+                    isSelected = selectedPage == PengaturanPage.NOTIFIKASI,
+                    onClick = { onSelectPage(PengaturanPage.NOTIFIKASI) },
+                    testTag = "settings_row_notifikasi"
+                )
+            }
+        }
+
+        // Section: BACKUP & PEMULIHAN
+        item {
+            SettingsSectionGroup(title = "BACKUP & PEMULIHAN") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.CloudDone,
+                    title = "Backup Lokal Tersedia",
+                    titleColor = EmeraldPrimary,
+                    subtitle = lastBackupSubtitle,
+                    isSelected = false,
+                    onClick = { onSelectPage(PengaturanPage.RIWAYAT_BACKUP) },
+                    testTag = "settings_row_backup_status"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.Backup,
+                    title = if (uiState.isBackingUp) "Membuat Backup..." else "Backup Sekarang",
+                    subtitle = null,
+                    isSelected = false,
+                    onClick = { if (!uiState.isBackingUp) onBackupNow() },
+                    testTag = "settings_row_backup_now"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.History,
+                    title = "Riwayat Backup",
+                    subtitle = "${uiState.backupFiles.size} file backup tersimpan",
+                    isSelected = selectedPage == PengaturanPage.RIWAYAT_BACKUP,
+                    onClick = { onSelectPage(PengaturanPage.RIWAYAT_BACKUP) },
+                    testTag = "settings_row_riwayat_backup"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.Restore,
+                    title = "Restore Data",
+                    subtitle = "Pulihkan database dari file backup",
+                    isSelected = selectedPage == PengaturanPage.RESTORE_DATA,
+                    onClick = { onSelectPage(PengaturanPage.RESTORE_DATA) },
+                    testTag = "settings_row_restore"
+                )
+            }
+        }
+
+        // Section: PERANGKAT AKTIF
+        item {
+            SettingsSectionGroup(title = "PERANGKAT AKTIF") {
+                if (p.defaultPrinterName.isBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelectPage(PengaturanPage.PERANGKAT) }
+                            .padding(horizontal = 16.dp, vertical = 18.dp)
+                            .testTag("settings_row_active_device_empty"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Belum ada data perangkat",
+                            color = InkMuted,
+                            fontSize = 14.sp
+                        )
+                    }
+                } else {
+                    SettingsRowItem(
+                        icon = Icons.Outlined.Print,
+                        title = p.defaultPrinterName,
+                        subtitle = p.defaultPrinterAddress,
+                        isSelected = selectedPage == PengaturanPage.PERANGKAT,
+                        onClick = { onSelectPage(PengaturanPage.PERANGKAT) },
+                        testTag = "settings_row_active_device"
+                    )
+                }
+            }
+        }
+
+        // Section: TENTANG (lewati Langganan / Premium)
+        item {
+            SettingsSectionGroup(title = "TENTANG") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MintContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = "Versi Aplikasi",
+                        color = InkDark,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 15.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        color = InkMuted,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+        }
+
+        // Bottom Red Outlined Button: Reset Data & Database
+        item {
+            Surface(
+                onClick = { onSelectPage(PengaturanPage.RESET_DATA) },
+                shape = RoundedCornerShape(14.dp),
+                color = CanvasWhite,
+                border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("settings_row_reset_data")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.RestartAlt,
+                        contentDescription = null,
+                        tint = TerracottaRed,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Reset Data & Database",
+                        color = TerracottaRed,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionGroup(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = title,
+            color = InkMuted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.6.sp,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = CanvasWhite),
+            border = BorderStroke(1.dp, BorderLight),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsRowDivider() {
+    HorizontalDivider(
+        color = BorderLight,
+        thickness = 1.dp,
+        modifier = Modifier.padding(start = 66.dp, end = 14.dp)
+    )
+}
+
+@Composable
+private fun SettingsRowItem(
+    icon: ImageVector,
+    title: String,
+    subtitle: String?,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    titleColor: Color = InkDark
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isSelected) MintContainer.copy(alpha = 0.45f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MintContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = EmeraldPrimary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                color = titleColor,
+                fontWeight = FontWeight.Medium,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = InkMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = InkMuted,
+            modifier = Modifier.size(20.dp)
+        )
+    }
+}
+
+@Composable
+private fun PengaturanDetailHost(
+    page: PengaturanPage,
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel,
+    isPortrait: Boolean
+) {
+    when (page) {
+        PengaturanPage.PROFIL_TOKO -> ProfilTokoPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.TAMPILAN -> TampilanPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.KATEGORI -> KategoriManagementPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.STRUK -> StrukSettingsPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
+        PengaturanPage.NOTIFIKASI -> NotifikasiPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.RIWAYAT_BACKUP -> RiwayatBackupPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.RESTORE_DATA -> RestoreDataPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.PERANGKAT -> DevicePrinterPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.RESET_DATA -> ResetDataPanel(uiState = uiState, viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun ProfilTokoPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val context = LocalContext.current
+    val p = uiState.pengaturan
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.saveLogoFromUri(context, uri)
+        }
+    }
+    val logoBitmap = remember(p.logoPath) {
+        if (p.logoPath.isNotBlank() && File(p.logoPath).exists()) {
+            runCatching { BitmapFactory.decodeFile(p.logoPath)?.asImageBitmap() }.getOrNull()
+        } else null
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = "Identitas & Logo Coffee Shop",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = InkDark
+        )
+
+        Surface(
+            color = SubtleGrayBg,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, BorderLight),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    color = CanvasWhite,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.size(64.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (logoBitmap != null) {
+                            Image(
+                                bitmap = logoBitmap,
+                                contentDescription = "Logo Toko",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Image,
+                                contentDescription = null,
+                                tint = InkMuted
+                            )
+                        }
+                    }
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Logo Kedai",
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkDark,
+                        fontSize = 14.sp
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
+                        ) {
+                            Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                        }
+                        if (logoBitmap != null) {
+                            TextButton(onClick = { viewModel.removeLogo(context) }) {
+                                Text("Hapus", color = TerracottaRed)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = p.namaToko,
+            onValueChange = viewModel::onNamaTokoChange,
+            label = { Text("Nama Coffee Shop") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("profil_store_name_input")
+        )
+
+        OutlinedTextField(
+            value = p.headerTambahan,
+            onValueChange = viewModel::onHeaderTambahanChange,
+            label = { Text("Slogan / Tagline Toko") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        OutlinedTextField(
+            value = p.alamatDanTelepon,
+            onValueChange = viewModel::onAlamatChange,
+            label = { Text("Alamat & Nomor Telepon") },
+            minLines = 2,
+            maxLines = 3,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Button(
+            onClick = viewModel::saveStrukSettingsNow,
+            enabled = !uiState.isSavingStruk,
+            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("save_profil_toko_button")
+        ) {
+            Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Simpan Profil Toko", fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun TampilanPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val p = uiState.pengaturan
+    val selectedMode = AppThemeMode.fromCode(p.themeMode)
+    val selectedAccent = AppAccentTheme.fromCode(p.accentTheme)
+    val isGrid = p.defaultKasirGrid
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        // Bagian 1: Mode Tema (Terang / Gelap / Ikuti Sistem)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Mode Tema",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = InkDark
+            )
+
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = CanvasWhite),
+                border = BorderStroke(1.dp, BorderLight),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AppThemeMode.entries.forEachIndexed { index, mode ->
+                        val isSelected = selectedMode == mode
+                        val modeIcon = when (mode) {
+                            AppThemeMode.LIGHT -> Icons.Outlined.LightMode
+                            AppThemeMode.DARK -> Icons.Outlined.DarkMode
+                            AppThemeMode.SYSTEM -> Icons.Outlined.SettingsBrightness
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (isSelected) MintContainer.copy(alpha = 0.55f) else Color.Transparent)
+                                .clickable { viewModel.onThemeModeChange(mode.code) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("theme_mode_${mode.code}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isSelected) EmeraldPrimary.copy(alpha = 0.16f) else MintContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = modeIcon,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = InkDark,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 15.sp
+                                )
+                                Text(
+                                    text = mode.description,
+                                    color = InkMuted,
+                                    fontSize = 12.sp
+                                )
+                            }
+
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = "Aktif",
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+
+                        if (index < AppThemeMode.entries.lastIndex) {
+                            SettingsRowDivider()
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bagian 2: Pilihan Warna Tema
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Warna Tema",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = InkDark
+            )
+            Text(
+                text = "Pilih warna aksen utama yang diterapkan ke tombol, ikon, dan indikator aplikasi.",
+                color = InkMuted,
+                fontSize = 12.sp
+            )
+
+            val rows = AppAccentTheme.entries.chunked(2)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                rows.forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        pair.forEach { accent ->
+                            val isSelected = selectedAccent == accent
+                            Surface(
+                                onClick = { viewModel.onAccentThemeChange(accent.code) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) MintContainer.copy(alpha = 0.7f) else CanvasWhite,
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = if (isSelected) EmeraldPrimary else BorderLight
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("accent_theme_${accent.code}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(accent.lightPrimary)
+                                            .border(2.dp, accent.lightContainer, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Check,
+                                                contentDescription = "Terpilih",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+
+                                    Text(
+                                        text = accent.label,
+                                        color = InkDark,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bagian 3: Tampilan Default Daftar Menu Kasir
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = "Tata Letak Menu Kasir",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = InkDark
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    onClick = { viewModel.onDefaultKasirGridChange(false) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (!isGrid) MintContainer else SubtleGrayBg,
+                    border = BorderStroke(1.dp, if (!isGrid) EmeraldPrimary else BorderLight),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("tampilan_list_option")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ViewList,
+                            contentDescription = null,
+                            tint = if (!isGrid) EmeraldDeep else InkMuted
+                        )
+                        Text(
+                            text = "List Garis",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (!isGrid) EmeraldDeep else InkDark,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = { viewModel.onDefaultKasirGridChange(true) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isGrid) MintContainer else SubtleGrayBg,
+                    border = BorderStroke(1.dp, if (isGrid) EmeraldPrimary else BorderLight),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("tampilan_grid_option")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.GridView,
+                            contentDescription = null,
+                            tint = if (isGrid) EmeraldDeep else InkMuted
+                        )
+                        Text(
+                            text = "Grid Kotak",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isGrid) EmeraldDeep else InkDark,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotifikasiPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val p = uiState.pengaturan
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = "Notifikasi & Peringatan Toko",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = InkDark
+        )
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = SubtleGrayBg,
+            border = BorderStroke(1.dp, BorderLight),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Peringatan Stok Menipis di Beranda",
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkDark,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = "Tampilkan banner pengingat di Beranda ketika ada bahan baku di bawah batas minimum.",
+                        color = InkMuted,
+                        fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = p.notifStokMenipis,
+                    onCheckedChange = viewModel::onNotifStokMenipisChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = EmeraldPrimary),
+                    modifier = Modifier.testTag("toggle_notif_stok_switch")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RiwayatBackupPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val context = LocalContext.current
+    var pendingRestore by remember { mutableStateOf<BackupFileInfo?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Button(
+            onClick = { viewModel.backupNow(context) },
+            enabled = !uiState.isBackingUp,
+            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("create_backup_button")
+        ) {
+            if (uiState.isBackingUp) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Membuat Backup...")
+            } else {
+                Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Buat Backup Sekarang", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (uiState.backupFiles.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.History,
+                        contentDescription = null,
+                        tint = InkMuted,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Text(
+                        text = "Belum ada file backup tersimpan",
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkDark
+                    )
+                    Text(
+                        text = "Ketuk tombol di atas untuk membuat salinan database lokal.",
+                        color = InkMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(uiState.backupFiles, key = { it.filePath }) { backup ->
+                    Surface(
+                        color = SubtleGrayBg,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, BorderLight),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = backup.fileName,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = InkDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${CurrencyFormatter.formatDateTime(backup.createdAt)} • ${
+                                        DatabaseBackupHelper.formatFileSize(backup.sizeBytes)
+                                    }",
+                                    color = InkMuted,
+                                    fontSize = 11.sp
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.shareBackup(context, backup.filePath) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Share,
+                                    contentDescription = "Bagikan Backup",
+                                    tint = EmeraldPrimary
+                                )
+                            }
+                            IconButton(
+                                onClick = { pendingRestore = backup },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Restore,
+                                    contentDescription = "Restore Backup Ini",
+                                    tint = InkDark
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.deleteBackup(context, backup.filePath) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Hapus Backup",
+                                    tint = TerracottaRed
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingRestore?.let { backup ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            containerColor = CanvasWhite,
+            title = { Text("Pulihkan Database?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Data saat ini akan diganti dengan backup '${backup.fileName}'. Aplikasi akan dimuat ulang setelah pemulihan selesai.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.restoreFromBackupFile(context, backup.filePath)
+                        pendingRestore = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                ) {
+                    Text("Pulihkan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) {
+                    Text("Batal", color = InkMuted)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun RestoreDataPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val context = LocalContext.current
+    val openBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.restoreFromUri(context, uri)
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = "Pulihkan Data dari File Backup (.db)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = InkDark
+        )
+        Text(
+            text = "Pilih file backup KopiKasir (.db) dari penyimpanan perangkat atau dari daftar Riwayat Backup di aplikasi.",
+            color = InkMuted,
+            fontSize = 13.sp
+        )
+
+        OutlinedButton(
+            onClick = { openBackupLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
+            enabled = !uiState.isRestoring,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("pick_restore_file_button")
+        ) {
+            Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Pilih File Backup dari Penyimpanan")
+        }
+
+        if (uiState.backupFiles.isNotEmpty()) {
+            Text(
+                text = "Atau pulihkan dari Riwayat Backup:",
+                fontWeight = FontWeight.SemiBold,
+                color = InkDark,
+                fontSize = 14.sp
+            )
+            uiState.backupFiles.take(5).forEach { backup ->
+                Surface(
+                    onClick = { viewModel.restoreFromBackupFile(context, backup.filePath) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = SubtleGrayBg,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(backup.fileName, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = InkDark)
+                            Text(CurrencyFormatter.formatDateTime(backup.createdAt), fontSize = 11.sp, color = InkMuted)
+                        }
+                        Icon(Icons.Outlined.Restore, contentDescription = "Pulihkan", tint = EmeraldPrimary)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KategoriManagementPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    var editingKategori by remember { mutableStateOf<Kategori?>(null) }
+    var deletingKategori by remember { mutableStateOf<Kategori?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SubtleGrayBg)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+            Text(
+                text = "Manajemen Kategori Menu",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = EspressoDark
+            )
+            Text(
+                text = "Urutan kategori di sini otomatis diterapkan pada filter chip di layar Kasir & Menu.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondaryMocha
+            )
+        }
+        HorizontalDivider(color = OutlineWarm)
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = uiState.newKategoriInput,
+                    onValueChange = viewModel::onNewKategoriInputChange,
+                    label = { Text("Nama Kategori Baru") },
+                    placeholder = { Text("Misal: Snack, Pastry, Manual Brew") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("new_kategori_input")
+                )
+                Button(
+                    onClick = viewModel::addKategori,
+                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                    modifier = Modifier
+                        .height(54.dp)
+                        .testTag("add_kategori_button")
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Tambah", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (uiState.kategoriList.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text("Belum ada kategori menu.", color = TextSecondaryMocha)
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    itemsIndexed(uiState.kategoriList, key = { _, kat -> kat.id }) { index, kategori ->
+                        Surface(
+                            color = SubtleGrayBg,
+                            shape = MaterialTheme.shapes.medium,
+                            border = BorderStroke(1.dp, OutlineWarm)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    color = CaramelContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "${index + 1}",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EspressoDark
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = kategori.nama,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EspressoDark,
+                                    modifier = Modifier.weight(1f)
+                                )
+
+                                IconButton(
+                                    onClick = { viewModel.moveKategoriUp(index) },
+                                    enabled = index > 0,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowUp,
+                                        contentDescription = "Naikkan urutan",
+                                        tint = if (index > 0) EspressoDark else TextSecondaryMocha.copy(alpha = 0.35f)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { viewModel.moveKategoriDown(index) },
+                                    enabled = index < uiState.kategoriList.lastIndex,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.KeyboardArrowDown,
+                                        contentDescription = "Turunkan urutan",
+                                        tint = if (index < uiState.kategoriList.lastIndex) EspressoDark else TextSecondaryMocha.copy(alpha = 0.35f)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { editingKategori = kategori },
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Edit,
+                                        contentDescription = "Edit kategori",
+                                        tint = CaramelAccent
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deletingKategori = kategori },
+                                    enabled = uiState.kategoriList.size > 1,
+                                    modifier = Modifier.size(40.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = "Hapus kategori",
+                                        tint = if (uiState.kategoriList.size > 1) TerracottaRed else TextSecondaryMocha.copy(alpha = 0.35f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingKategori?.let { kat ->
+        var editName by remember(kat.id) { mutableStateOf(kat.nama) }
+        AlertDialog(
+            onDismissRequest = { editingKategori = null },
+            title = { Text("Ubah Nama Kategori") },
+            text = {
+                OutlinedTextField(
+                    value = editName,
+                    onValueChange = { editName = it },
+                    label = { Text("Nama Kategori") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.renameKategori(kat, editName)
+                        editingKategori = null
+                    },
+                    enabled = editName.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen)
+                ) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingKategori = null }) { Text("Batal") }
+            }
+        )
+    }
+
+    deletingKategori?.let { kat ->
+        AlertDialog(
+            onDismissRequest = { deletingKategori = null },
+            title = { Text("Hapus Kategori '${kat.nama}'?") },
+            text = { Text("Kategori akan dihapus dari daftar filter kasir dan formulir menu.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteKategori(kat)
+                        deletingKategori = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
+                ) { Text("Hapus") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingKategori = null }) { Text("Batal") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StrukSettingsPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel,
+    isPortrait: Boolean
+) {
+    val context = LocalContext.current
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.saveLogoFromUri(context, uri)
+        }
+    }
+
+    val sampleTransaksi = remember {
+        val now = System.currentTimeMillis()
+        TransaksiWithDetails(
+            transaksi = Transaksi(
+                id = 0L,
+                nomorStruk = "KK-261128-093000",
+                waktuTransaksi = now,
+                subtotal = 53000L,
+                tipeDiskon = "NOMINAL",
+                nilaiDiskon = 0L,
+                diskonRupiah = 0L,
+                totalBayar = 53000L,
+                totalHpp = 19000L,
+                metodePembayaran = "Tunai",
+                uangDiterima = 100000L,
+                kembalian = 47000L,
+                namaPelanggan = "Meja 03"
+            ),
+            details = listOf(
+                DetailTransaksi(
+                    transaksiId = 0L,
+                    menuId = 1L,
+                    namaMenu = "Kopi Susu Gula Aren",
+                    qty = 1,
+                    hargaSatuanMenu = 22000L,
+                    addOnsSummary = "Extra Espresso Shot (+Rp 6.000)",
+                    hargaTambahanAddOn = 6000L,
+                    catatan = "Less ice",
+                    subtotalItem = 28000L,
+                    hppPerUnit = 9500L,
+                    totalHppItem = 9500L,
+                    rincianPotongBahan = "[]"
+                ),
+                DetailTransaksi(
+                    transaksiId = 0L,
+                    menuId = 2L,
+                    namaMenu = "Butter Croissant",
+                    qty = 1,
+                    hargaSatuanMenu = 25000L,
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    subtotalItem = 25000L,
+                    hppPerUnit = 9500L,
+                    totalHppItem = 9500L,
+                    rincianPotongBahan = "[]"
+                )
+            )
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (isPortrait) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                StrukFormContent(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    onPickLogo = {
+                        photoPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    }
+                )
+                HorizontalDivider(color = OutlineWarm)
+                Text(
+                    text = "Live Preview Struk",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = EspressoDark
+                )
+                ReceiptPreviewCard(
+                    transaksiWithDetails = sampleTransaksi,
+                    showIngredientsBreakdown = false,
+                    pengaturanToko = uiState.pengaturan
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StrukFormContent(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        onPickLogo = {
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(0.48f)
+                        .fillMaxHeight()
+                ) {
+                    Text(
+                        text = "Live Preview Struk",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark,
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        ReceiptPreviewCard(
+                            transaksiWithDetails = sampleTransaksi,
+                            showIngredientsBreakdown = false,
+                            pengaturanToko = uiState.pengaturan
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrukFormContent(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel,
+    onPickLogo: () -> Unit
+) {
+    val context = LocalContext.current
+    val p = uiState.pengaturan
+    val logoBitmap = remember(p.logoPath) {
+        if (p.logoPath.isNotBlank() && File(p.logoPath).exists()) {
+            runCatching { BitmapFactory.decodeFile(p.logoPath)?.asImageBitmap() }.getOrNull()
+        } else null
+    }
+
+    Surface(
+        color = SubtleGrayBg,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, OutlineWarm),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Tampilkan Logo di Struk",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark
+                    )
+                    Text(
+                        text = "Disimpan di penyimpanan internal aplikasi",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondaryMocha
+                    )
+                }
+                Switch(
+                    checked = p.tampilkanLogo,
+                    onCheckedChange = viewModel::onTampilkanLogoChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = SageGreen),
+                    modifier = Modifier.testTag("toggle_show_logo_switch")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Surface(
+                    color = Color.White,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, OutlineWarm),
+                    modifier = Modifier.size(64.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (logoBitmap != null) {
+                            Image(
+                                bitmap = logoBitmap,
+                                contentDescription = "Preview Logo Toko",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(4.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Image,
+                                contentDescription = null,
+                                tint = TextSecondaryMocha.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onPickLogo,
+                    modifier = Modifier
+                        .height(46.dp)
+                        .testTag("pick_logo_button")
+                ) {
+                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                }
+
+                if (logoBitmap != null) {
+                    IconButton(
+                        onClick = { viewModel.removeLogo(context) },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Hapus Logo", tint = TerracottaRed)
+                    }
+                }
+            }
+        }
+    }
+
+    OutlinedTextField(
+        value = p.namaToko,
+        onValueChange = viewModel::onNamaTokoChange,
+        label = { Text("Nama Coffee Shop") },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_store_name_input")
+    )
+
+    OutlinedTextField(
+        value = p.alamatDanTelepon,
+        onValueChange = viewModel::onAlamatChange,
+        label = { Text("Alamat / Nomor Telepon") },
+        minLines = 2,
+        maxLines = 3,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_store_address_input")
+    )
+
+    OutlinedTextField(
+        value = p.headerTambahan,
+        onValueChange = viewModel::onHeaderTambahanChange,
+        label = { Text("Header Tambahan (Opsional)") },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_store_header_input")
+    )
+
+    OutlinedTextField(
+        value = p.footerStruk,
+        onValueChange = viewModel::onFooterStrukChange,
+        label = { Text("Footer / Catatan Bawah Struk") },
+        minLines = 2,
+        maxLines = 4,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_store_footer_input")
+    )
+
+    Button(
+        onClick = viewModel::saveStrukSettingsNow,
+        enabled = !uiState.isSavingStruk,
+        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("save_struk_settings_button")
+    ) {
+        Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+        Text("Simpan Pengaturan Struk", fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun DevicePrinterPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val context = LocalContext.current
+    val p = uiState.pengaturan
+
+    var hasBtPermission by remember { mutableStateOf(BluetoothPrinterHelper.hasBluetoothPermission(context)) }
+    var pairedPrinters by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
+    var btStatusMessage by remember { mutableStateOf<String?>(null) }
+    var showPrinterList by remember { mutableStateOf(false) }
+
+    fun loadPairedPrinters() {
+        BluetoothPrinterHelper.getPairedPrinters(context)
+            .onSuccess { list ->
+                pairedPrinters = list
+                btStatusMessage = if (list.isEmpty()) {
+                    "Tidak ada printer Bluetooth ter-pairing. Lakukan pairing di Pengaturan Bluetooth Android terlebih dahulu."
+                } else null
+                showPrinterList = true
+            }
+            .onFailure { err ->
+                btStatusMessage = err.message
+                showPrinterList = true
+            }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
+        hasBtPermission = granted
+        if (granted) {
+            loadPairedPrinters()
+        } else {
+            btStatusMessage = "Izin Bluetooth ditolak. Aktifkan izin perangkat terdekat di Pengaturan."
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = "Printer Thermal Bluetooth Default (58mm)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = EspressoDark
+        )
+
+        Surface(
+            color = SubtleGrayBg,
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, OutlineWarm),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (p.defaultPrinterName.isNotBlank()) p.defaultPrinterName else "Belum ada printer default",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark
+                    )
+                    Text(
+                        text = if (p.defaultPrinterAddress.isNotBlank()) p.defaultPrinterAddress else "Ketuk Pilih Printer untuk menyambungkan perangkat ter-pairing",
+                        fontFamily = if (p.defaultPrinterAddress.isNotBlank()) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
+                        fontSize = 12.sp,
+                        color = TextSecondaryMocha
+                    )
+                }
+                if (p.defaultPrinterAddress.isNotBlank()) {
+                    TextButton(onClick = viewModel::clearDefaultPrinter) {
+                        Text("Hapus", color = TerracottaRed)
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    if (!hasBtPermission) {
+                        permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+                    } else {
+                        loadPairedPrinters()
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("select_default_printer_button")
+            ) {
+                Icon(Icons.Filled.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Pilih Printer", maxLines = 1)
+            }
+
+            Button(
+                onClick = {
+                    if (!hasBtPermission) {
+                        permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+                    } else {
+                        viewModel.testPrintDefaultPrinter(context)
+                    }
+                },
+                enabled = p.defaultPrinterAddress.isNotBlank() && !uiState.isTestingPrint,
+                colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("test_print_button")
+            ) {
+                if (uiState.isTestingPrint) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(Icons.Filled.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Test Print", maxLines = 1)
+            }
+        }
+
+        if (showPrinterList) {
+            HorizontalDivider(color = OutlineWarm)
+            if (btStatusMessage != null) {
+                Text(
+                    text = btStatusMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TerracottaRed
+                )
+            }
+            pairedPrinters.forEach { device ->
+                val isSelected = device.address == p.defaultPrinterAddress
+                Surface(
+                    color = if (isSelected) SageGreenContainer else CardSurfaceLight,
+                    shape = MaterialTheme.shapes.small,
+                    border = BorderStroke(1.dp, if (isSelected) SageGreen else OutlineWarm),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { viewModel.setDefaultPrinter(device) }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = device.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EspressoDark
+                            )
+                            Text(
+                                text = device.address,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = TextSecondaryMocha
+                            )
+                        }
+                        if (isSelected) {
+                            Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = "Terpilih",
+                                tint = SageGreen
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResetDataPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val context = LocalContext.current
+    var showResetTransaksiConfirm by remember { mutableStateOf(false) }
+    var showResetAllConfirm by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = TerracottaContainer.copy(alpha = 0.35f)),
+            border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.35f)),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = TerracottaRed)
+                    Text(
+                        text = "Pemeliharaan & Reset Data",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark
+                    )
+                }
+
+                Text(
+                    text = "Tindakan di bawah ini bersifat permanen. Pastikan Anda sudah membuat Backup Database atau mengekspor laporan CSV sebelum menghapus data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryMocha
+                )
+
+                OutlinedButton(
+                    onClick = { showResetTransaksiConfirm = true },
+                    enabled = !uiState.isResetting,
+                    border = BorderStroke(1.dp, AmberWarning),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = AmberWarningContainer.copy(alpha = 0.4f),
+                        contentColor = EspressoDark
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("reset_transaksi_button")
+                ) {
+                    Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reset Data Transaksi", fontWeight = FontWeight.SemiBold)
+                }
+
+                Button(
+                    onClick = { showResetAllConfirm = true },
+                    enabled = !uiState.isResetting,
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("reset_database_button")
+                ) {
+                    Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reset Semua Database", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+
+    if (showResetTransaksiConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetTransaksiConfirm = false },
+            title = { Text("Reset Data Transaksi?") },
+            text = {
+                Text("Semua riwayat penjualan, pengeluaran kas kecil, log waste, dan hold order akan dihapus permanen. Daftar menu, resep, bahan baku, kategori, dan pengaturan struk tetap aman.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetDataTransaksi()
+                        showResetTransaksiConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
+                ) { Text("Ya, Hapus Transaksi") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetTransaksiConfirm = false }) { Text("Batal") }
+            }
+        )
+    }
+
+    if (showResetAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetAllConfirm = false },
+            title = { Text("Reset Seluruh Database?") },
+            text = {
+                Text("PERINGATAN: Semua transaksi, menu buatan sendiri, bahan baku, kategori, dan pengaturan struk akan dihapus dan dikembalikan ke data awal.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetSemuaDatabase(context)
+                        showResetAllConfirm = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
+                ) { Text("Ya, Reset Total") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetAllConfirm = false }) { Text("Batal") }
+            }
+        )
+    }
+}

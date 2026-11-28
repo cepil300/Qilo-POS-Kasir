@@ -1,0 +1,1032 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entity.BahanBaku
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.CaramelAccent
+import com.example.ui.theme.CaramelContainer
+import com.example.ui.theme.CardSurfaceLight
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EspressoDark
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.OutlineWarm
+import com.example.ui.theme.SageGreen
+import com.example.ui.theme.SageGreenContainer
+import com.example.ui.theme.SubtleGrayBg
+import com.example.ui.theme.TerracottaContainer
+import com.example.ui.theme.TerracottaRed
+import com.example.ui.theme.TextSecondaryMocha
+import com.example.ui.theme.WarmCreamSurface
+import com.example.ui.viewmodel.BahanUiState
+import com.example.ui.viewmodel.BahanViewModel
+import com.example.util.CurrencyFormatter
+import kotlin.math.roundToLong
+
+@Composable
+fun BahanScreen(
+    viewModel: BahanViewModel,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var restockTarget by remember { mutableStateOf<BahanBaku?>(null) }
+    var wasteTarget by remember { mutableStateOf<BahanBaku?>(null) }
+    var deleteTarget by remember { mutableStateOf<BahanBaku?>(null) }
+    var portraitShowForm by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.feedbackMessage) {
+        val msg = uiState.feedbackMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearFeedback()
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+
+        if (isPortrait) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { portraitShowForm = false },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (!portraitShowForm) SageGreenContainer else CardSurfaceLight,
+                            contentColor = if (!portraitShowForm) EmeraldDeep else EspressoDark
+                        ),
+                        border = BorderStroke(1.dp, if (!portraitShowForm) SageGreen else OutlineWarm),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        Text("Daftar Stok", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { portraitShowForm = true },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (portraitShowForm) SageGreenContainer else CardSurfaceLight,
+                            contentColor = if (portraitShowForm) EmeraldDeep else EspressoDark
+                        ),
+                        border = BorderStroke(1.dp, if (portraitShowForm) SageGreen else OutlineWarm),
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        Text("+ Input / Restock", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+
+                if (portraitShowForm) {
+                    BahanFormPanel(
+                        uiState = uiState,
+                        viewModel = viewModel,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else {
+                    BahanInventoryListPanel(
+                        uiState = uiState,
+                        isPortrait = true,
+                        onSearchChange = viewModel::onSearchQueryChange,
+                        onToggleLowStock = viewModel::onToggleOnlyLowStock,
+                        onQuickRestock = { restockTarget = it },
+                        onQuickWaste = { wasteTarget = it },
+                        onDelete = { deleteTarget = it },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // KOLOM KIRI (40% lebar): Form Input & Restock Otomatis (Weighted Average Cost)
+                BahanFormPanel(
+                    uiState = uiState,
+                    viewModel = viewModel,
+                    modifier = Modifier
+                        .weight(0.40f)
+                        .fillMaxHeight()
+                )
+
+                // KOLOM KANAN (60% lebar): Daftar Inventori Bahan Baku
+                BahanInventoryListPanel(
+                    uiState = uiState,
+                    isPortrait = false,
+                    onSearchChange = viewModel::onSearchQueryChange,
+                    onToggleLowStock = viewModel::onToggleOnlyLowStock,
+                    onQuickRestock = { restockTarget = it },
+                    onQuickWaste = { wasteTarget = it },
+                    onDelete = { deleteTarget = it },
+                    modifier = Modifier
+                        .weight(0.60f)
+                        .fillMaxHeight()
+                )
+            }
+        }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(16.dp)
+        )
+    }
+
+    restockTarget?.let { bahan ->
+        QuickRestockDialog(
+            bahan = bahan,
+            onDismiss = { restockTarget = null },
+            onConfirm = { jumlah, totalHarga ->
+                viewModel.quickRestock(bahan, jumlah, totalHarga)
+                restockTarget = null
+            }
+        )
+    }
+
+    wasteTarget?.let { bahan ->
+        WasteStockOpnameDialog(
+            bahan = bahan,
+            onDismiss = { wasteTarget = null },
+            onConfirm = { jumlahRusak, alasan ->
+                viewModel.catatWaste(bahan, jumlahRusak, alasan)
+                wasteTarget = null
+            }
+        )
+    }
+
+    deleteTarget?.let { bahan ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Hapus Bahan Baku?") },
+            text = { Text("Bahan '${bahan.nama}' akan dihapus dari inventori (komposisi resep terkait juga akan terlepas).") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteBahan(bahan)
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
+                ) { Text("Hapus") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Batal") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BahanFormPanel(
+    uiState: BahanUiState,
+    viewModel: BahanViewModel,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        color = CardSurfaceLight,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, OutlineWarm),
+        tonalElevation = 2.dp
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SubtleGrayBg)
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = "Input / Restock Bahan Baku",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = EspressoDark
+                )
+                Text(
+                    text = "Nama yang sama otomatis dihitung dengan Weighted Average Cost",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryMocha
+                )
+            }
+
+            HorizontalDivider(color = OutlineWarm)
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = uiState.namaInput,
+                    onValueChange = viewModel::onNamaChange,
+                    label = { Text("Nama Bahan Baku") },
+                    placeholder = { Text("Misal: Biji Kopi, Susu UHT, Gula Aren") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bahan_name_input")
+                )
+
+                // Autocomplete Saran Nama Bahan yang Sudah Ada
+                if (uiState.suggestions.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Saran bahan terdaftar:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondaryMocha
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            uiState.suggestions.take(3).forEach { suggestion ->
+                                Surface(
+                                    modifier = Modifier.clickable { viewModel.onSelectSuggestion(suggestion) },
+                                    color = CaramelContainer,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, CaramelAccent.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = suggestion.nama,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EspressoDark,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Banner deteksi otomatis Restock
+                uiState.matchedExisting?.let { existing ->
+                    Surface(
+                        color = AmberWarningContainer,
+                        shape = MaterialTheme.shapes.small,
+                        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Mode Restock Otomatis (${existing.nama})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = EspressoDark
+                            )
+                            Text(
+                                text = "Sisa: ${CurrencyFormatter.formatStok(existing.stok, existing.satuan)} • Modal lama: ${CurrencyFormatter.formatRupiah(existing.hargaModalPerSatuan)}/${existing.satuan}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondaryMocha
+                            )
+                        }
+                    }
+                }
+
+                // Pilihan Satuan: gram / pcs
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Satuan:", style = MaterialTheme.typography.labelLarge, color = EspressoDark)
+                    listOf("gram", "pcs").forEach { unit ->
+                        val selected = uiState.satuanInput == unit
+                        val isLockedByExisting = uiState.matchedExisting != null
+                        OutlinedButton(
+                            onClick = { if (!isLockedByExisting) viewModel.onSatuanChange(unit) },
+                            enabled = !isLockedByExisting || selected,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (selected) SageGreenContainer else CardSurfaceLight,
+                                contentColor = if (selected) EmeraldDeep else EspressoDark
+                            ),
+                            border = BorderStroke(1.dp, if (selected) SageGreen else OutlineWarm),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        ) {
+                            Text(unit, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = uiState.jumlahStokInput,
+                    onValueChange = viewModel::onJumlahStokChange,
+                    label = { Text("Jumlah Stok (${uiState.satuanInput})") },
+                    placeholder = { Text(if (uiState.satuanInput == "gram") "1000" else "50") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bahan_qty_input")
+                )
+
+                OutlinedTextField(
+                    value = uiState.totalHargaBeliInput,
+                    onValueChange = viewModel::onTotalHargaBeliChange,
+                    label = { Text("Total Harga Beli Stok (Rp)") },
+                    placeholder = { Text("220000") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bahan_price_input")
+                )
+
+                // Preview Weighted Average Cost
+                if (uiState.jumlahParsed > 0.0 && uiState.totalHargaBeliInput.isNotBlank()) {
+                    Surface(
+                        color = SageGreenContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Simulasi Setelah Disimpan",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = SageGreen
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Total Stok Akhir", style = MaterialTheme.typography.bodySmall, color = EspressoDark)
+                                Text(
+                                    text = CurrencyFormatter.formatStok(uiState.previewStokBaru, uiState.satuanInput),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EspressoDark
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Harga Modal / ${uiState.satuanInput}", style = MaterialTheme.typography.bodySmall, color = EspressoDark)
+                                Text(
+                                    text = CurrencyFormatter.formatRupiah(uiState.previewModalBaru),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = SageGreen
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = OutlineWarm)
+
+            Box(modifier = Modifier.padding(12.dp)) {
+                Button(
+                    onClick = viewModel::simpanAtauRestock,
+                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("save_bahan_button")
+                ) {
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (uiState.matchedExisting != null) "Restock Bahan Baku" else "Simpan Bahan Baru",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BahanInventoryListPanel(
+    uiState: BahanUiState,
+    isPortrait: Boolean,
+    onSearchChange: (String) -> Unit,
+    onToggleLowStock: (Boolean) -> Unit,
+    onQuickRestock: (BahanBaku) -> Unit,
+    onQuickWaste: (BahanBaku) -> Unit,
+    onDelete: (BahanBaku) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lowStockCount = uiState.allBahan.count { it.stok <= it.batasMinimum }
+
+    Surface(
+        modifier = modifier,
+        color = CardSurfaceLight,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, OutlineWarm)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SubtleGrayBg)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (isPortrait) {
+                    OutlinedTextField(
+                        value = uiState.searchQuery,
+                        onValueChange = onSearchChange,
+                        placeholder = { Text("Cari nama bahan baku...") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Cari Bahan") },
+                        trailingIcon = {
+                            if (uiState.searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchChange("") }) {
+                                    Icon(Icons.Filled.Clear, contentDescription = "Hapus")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = !uiState.onlyLowStock,
+                            onClick = { onToggleLowStock(false) },
+                            label = { Text("Semua (${uiState.allBahan.size})") },
+                            shape = RoundedCornerShape(50),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = !uiState.onlyLowStock,
+                                borderColor = Color.Transparent,
+                                selectedBorderColor = SageGreen.copy(alpha = 0.45f)
+                            ),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CardSurfaceLight,
+                                labelColor = EspressoDark,
+                                selectedContainerColor = SageGreenContainer,
+                                selectedLabelColor = EmeraldDeep
+                            )
+                        )
+                        FilterChip(
+                            selected = uiState.onlyLowStock,
+                            onClick = { onToggleLowStock(true) },
+                            label = { Text("Menipis ($lowStockCount)") },
+                            shape = RoundedCornerShape(50),
+                            leadingIcon = if (lowStockCount > 0) {
+                                {
+                                    Icon(
+                                        Icons.Filled.Warning,
+                                        contentDescription = null,
+                                        tint = if (uiState.onlyLowStock) Color.White else TerracottaRed,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CardSurfaceLight,
+                                labelColor = EspressoDark,
+                                selectedContainerColor = TerracottaRed,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = uiState.searchQuery,
+                            onValueChange = onSearchChange,
+                            placeholder = { Text("Cari nama bahan baku...") },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Cari Bahan") },
+                            trailingIcon = {
+                                if (uiState.searchQuery.isNotEmpty()) {
+                                    IconButton(onClick = { onSearchChange("") }) {
+                                        Icon(Icons.Filled.Clear, contentDescription = "Hapus")
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        FilterChip(
+                            selected = !uiState.onlyLowStock,
+                            onClick = { onToggleLowStock(false) },
+                            label = { Text("Semua (${uiState.allBahan.size})") },
+                            shape = RoundedCornerShape(50),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = !uiState.onlyLowStock,
+                                borderColor = Color.Transparent,
+                                selectedBorderColor = SageGreen.copy(alpha = 0.45f)
+                            ),
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CardSurfaceLight,
+                                labelColor = EspressoDark,
+                                selectedContainerColor = SageGreenContainer,
+                                selectedLabelColor = EmeraldDeep
+                            )
+                        )
+                        FilterChip(
+                            selected = uiState.onlyLowStock,
+                            onClick = { onToggleLowStock(true) },
+                            label = { Text("Menipis ($lowStockCount)") },
+                            shape = RoundedCornerShape(50),
+                            leadingIcon = if (lowStockCount > 0) {
+                                {
+                                    Icon(
+                                        Icons.Filled.Warning,
+                                        contentDescription = null,
+                                        tint = if (uiState.onlyLowStock) Color.White else TerracottaRed,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = CardSurfaceLight,
+                                labelColor = EspressoDark,
+                                selectedContainerColor = TerracottaRed,
+                                selectedLabelColor = Color.White
+                            )
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = OutlineWarm)
+
+            if (uiState.filteredBahan.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.Inventory2, contentDescription = null, tint = TextSecondaryMocha, modifier = Modifier.size(44.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Tidak ada bahan baku yang cocok.", color = TextSecondaryMocha)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(uiState.filteredBahan, key = { it.id }) { bahan ->
+                        BahanInventoryRowCard(
+                            bahan = bahan,
+                            isPortrait = isPortrait,
+                            onRestock = { onQuickRestock(bahan) },
+                            onWaste = { onQuickWaste(bahan) },
+                            onDelete = { onDelete(bahan) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BahanInventoryRowCard(
+    bahan: BahanBaku,
+    isPortrait: Boolean,
+    onRestock: () -> Unit,
+    onWaste: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val isLow = bahan.stok <= bahan.batasMinimum
+    val isOut = bahan.stok <= 0.0
+    val assetValue = (bahan.stok * bahan.hargaModalPerSatuan).roundToLong()
+
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (isLow) TerracottaContainer.copy(alpha = 0.45f) else SubtleGrayBg
+        ),
+        border = BorderStroke(1.dp, if (isLow) TerracottaRed.copy(alpha = 0.5f) else OutlineWarm),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        if (isPortrait) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BahanInventoryInfoBlock(bahan = bahan, isLow = isLow, isOut = isOut, assetValue = assetValue)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onRestock,
+                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Restock", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Restock", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onWaste,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberWarning),
+                        border = BorderStroke(1.dp, AmberWarning),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                    ) {
+                        Icon(Icons.Filled.RemoveCircleOutline, contentDescription = "Rusak / Waste", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Waste", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Hapus bahan", tint = TerracottaRed)
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    BahanInventoryInfoBlock(bahan = bahan, isLow = isLow, isOut = isOut, assetValue = assetValue)
+                }
+
+                // 3 Tombol Aksi Cepat: Restock (+), Rusak/Waste (-), Hapus
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = onRestock,
+                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(40.dp)
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "Restock", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Restock", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    OutlinedButton(
+                        onClick = onWaste,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberWarning),
+                        border = BorderStroke(1.dp, AmberWarning),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier.height(40.dp)
+                    ) {
+                        Icon(Icons.Filled.RemoveCircleOutline, contentDescription = "Rusak / Waste", modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Waste", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.size(40.dp)
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Hapus bahan", tint = TerracottaRed)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BahanInventoryInfoBlock(
+    bahan: BahanBaku,
+    isLow: Boolean,
+    isOut: Boolean,
+    assetValue: Long
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = bahan.nama,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = EspressoDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            if (isLow) {
+                Surface(
+                    color = TerracottaRed,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = if (isOut) "HABIS" else "STOK MENIPIS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column {
+                Text("Sisa Stok", style = MaterialTheme.typography.labelSmall, color = TextSecondaryMocha)
+                Text(
+                    text = CurrencyFormatter.formatStok(bahan.stok, bahan.satuan),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = if (isLow) TerracottaRed else EspressoDark
+                )
+            }
+            Column {
+                Text("Modal / ${bahan.satuan}", style = MaterialTheme.typography.labelSmall, color = TextSecondaryMocha)
+                Text(
+                    text = CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = TextSecondaryMocha
+                )
+            }
+            Column {
+                Text("Nilai Aset", style = MaterialTheme.typography.labelSmall, color = TextSecondaryMocha)
+                Text(
+                    text = CurrencyFormatter.formatRupiah(assetValue),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = CaramelAccent
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickRestockDialog(
+    bahan: BahanBaku,
+    onDismiss: () -> Unit,
+    onConfirm: (Double, Double) -> Unit
+) {
+    var qtyText by remember { mutableStateOf("") }
+    var totalPriceText by remember { mutableStateOf("") }
+
+    val qty = qtyText.toDoubleOrNull() ?: 0.0
+    val totalHarga = totalPriceText.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
+    val newStok = bahan.stok + qty
+    val newModal = if (qty > 0.0 && newStok > 0.0) {
+        ((bahan.stok * bahan.hargaModalPerSatuan) + totalHarga) / newStok
+    } else bahan.hargaModalPerSatuan
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Restock: ${bahan.nama}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Stok saat ini: ${CurrencyFormatter.formatStok(bahan.stok, bahan.satuan)} • Modal: ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/${bahan.satuan}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryMocha
+                )
+                OutlinedTextField(
+                    value = qtyText,
+                    onValueChange = { qtyText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Jumlah Tambahan (${bahan.satuan})") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = totalPriceText,
+                    onValueChange = { totalPriceText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Total Harga Beli Baru (Rp)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (qty > 0.0 && totalPriceText.isNotBlank()) {
+                    Surface(color = SageGreenContainer, shape = MaterialTheme.shapes.small) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Stok baru: ${CurrencyFormatter.formatStok(newStok, bahan.satuan)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = EspressoDark
+                            )
+                            Text(
+                                text = "Rata-rata modal baru: ${CurrencyFormatter.formatRupiah(newModal)}/${bahan.satuan}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = SageGreen
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(qty, totalHarga) },
+                enabled = qty > 0.0 && totalPriceText.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = SageGreen)
+            ) {
+                Text("Simpan Restock")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WasteStockOpnameDialog(
+    bahan: BahanBaku,
+    onDismiss: () -> Unit,
+    onConfirm: (Double, String) -> Unit
+) {
+    var qtyText by remember { mutableStateOf("") }
+    var selectedReason by remember { mutableStateOf("Tumpah") }
+    var customReason by remember { mutableStateOf("") }
+
+    val qty = qtyText.toDoubleOrNull() ?: 0.0
+    val estimasiRugi = (qty * bahan.hargaModalPerSatuan).roundToLong()
+    val validQty = qty > 0.0 && qty <= bahan.stok
+    val finalReason = if (selectedReason == "Lainnya") customReason.ifBlank { "Lainnya" } else selectedReason
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Catat Waste / Rusak: ${bahan.nama}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Mengurangi stok akibat basi/tumpah/salah buat (tidak masuk omzet penjualan, tercatat di HPP Waste). Sisa stok: ${CurrencyFormatter.formatStok(bahan.stok, bahan.satuan)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryMocha
+                )
+                OutlinedTextField(
+                    value = qtyText,
+                    onValueChange = { qtyText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Jumlah Rusak / Terbuang (${bahan.satuan})") },
+                    isError = qty > bahan.stok,
+                    supportingText = if (qty > bahan.stok) {
+                        { Text("Melebihi sisa stok saat ini!") }
+                    } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Alasan:", style = MaterialTheme.typography.labelLarge, color = EspressoDark)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf("Tumpah", "Basi", "Salah Buat", "Lainnya").forEach { reason ->
+                        FilterChip(
+                            selected = selectedReason == reason,
+                            onClick = { selectedReason = reason },
+                            label = { Text(reason) }
+                        )
+                    }
+                }
+                if (selectedReason == "Lainnya") {
+                    OutlinedTextField(
+                        value = customReason,
+                        onValueChange = { customReason = it },
+                        label = { Text("Keterangan alasan") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (validQty) {
+                    Surface(color = TerracottaContainer, shape = MaterialTheme.shapes.small) {
+                        Text(
+                            text = "Estimasi nilai kerugian HPP: ${CurrencyFormatter.formatRupiah(estimasiRugi)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = TerracottaRed,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(qty, finalReason) },
+                enabled = validQty,
+                colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
+            ) {
+                Text("Kurangi Stok")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Batal") }
+        }
+    )
+}

@@ -1,0 +1,537 @@
+package com.example.ui.viewmodel
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.entity.Kategori
+import com.example.data.local.entity.PengaturanToko
+import com.example.data.repository.PosRepository
+import com.example.util.BackupFileInfo
+import com.example.util.BluetoothPrinterHelper
+import com.example.util.DatabaseBackupHelper
+import com.example.util.PairedPrinterDevice
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+enum class PengaturanPage(val title: String) {
+    PROFIL_TOKO("Profil Toko"),
+    TAMPILAN("Tampilan"),
+    KATEGORI("Kategori Menu"),
+    STRUK("Pengaturan Struk"),
+    NOTIFIKASI("Notifikasi"),
+    RIWAYAT_BACKUP("Riwayat Backup"),
+    RESTORE_DATA("Restore Data"),
+    PERANGKAT("Printer Bluetooth"),
+    RESET_DATA("Pemeliharaan & Reset")
+}
+
+data class PengaturanUiState(
+    val activePage: PengaturanPage? = null,
+    val kategoriList: List<Kategori> = emptyList(),
+    val newKategoriInput: String = "",
+    val pengaturan: PengaturanToko = PengaturanToko(),
+    val backupFiles: List<BackupFileInfo> = emptyList(),
+    val isSavingStruk: Boolean = false,
+    val isTestingPrint: Boolean = false,
+    val isBackingUp: Boolean = false,
+    val isRestoring: Boolean = false,
+    val isResetting: Boolean = false,
+    val shouldRecreateApp: Boolean = false,
+    val feedbackMessage: String? = null
+)
+
+private data class PengaturanDraft(
+    val activePage: PengaturanPage? = null,
+    val newKategoriInput: String = "",
+    val editedPengaturan: PengaturanToko? = null,
+    val backupFiles: List<BackupFileInfo> = emptyList(),
+    val isSavingStruk: Boolean = false,
+    val isTestingPrint: Boolean = false,
+    val isBackingUp: Boolean = false,
+    val isRestoring: Boolean = false,
+    val isResetting: Boolean = false,
+    val shouldRecreateApp: Boolean = false,
+    val feedbackMessage: String? = null
+)
+
+class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
+
+    private val draftState = MutableStateFlow(PengaturanDraft())
+    private var autoSaveJob: Job? = null
+
+    val uiState: StateFlow<PengaturanUiState> = combine(
+        repository.allKategori,
+        repository.pengaturanToko,
+        draftState
+    ) { kategoriList, storedPengaturan, draft ->
+        PengaturanUiState(
+            activePage = draft.activePage,
+            kategoriList = kategoriList,
+            newKategoriInput = draft.newKategoriInput,
+            pengaturan = draft.editedPengaturan ?: storedPengaturan,
+            backupFiles = draft.backupFiles,
+            isSavingStruk = draft.isSavingStruk,
+            isTestingPrint = draft.isTestingPrint,
+            isBackingUp = draft.isBackingUp,
+            isRestoring = draft.isRestoring,
+            isResetting = draft.isResetting,
+            shouldRecreateApp = draft.shouldRecreateApp,
+            feedbackMessage = draft.feedbackMessage
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = PengaturanUiState()
+    )
+
+    fun openPage(page: PengaturanPage?) {
+        draftState.update { it.copy(activePage = page) }
+    }
+
+    fun clearFeedback() {
+        draftState.update { it.copy(feedbackMessage = null) }
+    }
+
+    fun consumeRecreateFlag() {
+        draftState.update { it.copy(shouldRecreateApp = false) }
+    }
+
+    // --- Manajemen Kategori ---
+    fun onNewKategoriInputChange(value: String) {
+        draftState.update { it.copy(newKategoriInput = value) }
+    }
+
+    fun addKategori() {
+        val nama = draftState.value.newKategoriInput.trim()
+        if (nama.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Nama kategori tidak boleh kosong.") }
+            return
+        }
+        val exists = uiState.value.kategoriList.any { it.nama.equals(nama, ignoreCase = true) }
+        if (exists) {
+            draftState.update { it.copy(feedbackMessage = "Kategori '$nama' sudah ada.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.addKategori(nama)
+            draftState.update {
+                it.copy(
+                    newKategoriInput = "",
+                    feedbackMessage = "Kategori '$nama' ditambahkan."
+                )
+            }
+        }
+    }
+
+    fun renameKategori(kategori: Kategori, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Nama kategori tidak boleh kosong.") }
+            return
+        }
+        val duplicate = uiState.value.kategoriList.any {
+            it.id != kategori.id && it.nama.equals(clean, ignoreCase = true)
+        }
+        if (duplicate) {
+            draftState.update { it.copy(feedbackMessage = "Kategori '$clean' sudah digunakan.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.renameKategori(kategori, clean)
+            draftState.update { it.copy(feedbackMessage = "Kategori diperbarui menjadi '$clean'.") }
+        }
+    }
+
+    fun deleteKategori(kategori: Kategori) {
+        viewModelScope.launch {
+            if (uiState.value.kategoriList.size <= 1) {
+                draftState.update { it.copy(feedbackMessage = "Minimal harus ada 1 kategori menu.") }
+                return@launch
+            }
+            val usedCount = repository.countMenusByKategori(kategori.nama)
+            repository.deleteKategori(kategori)
+            val note = if (usedCount > 0) {
+                " ($usedCount menu perlu diperbarui kategorinya jika perlu)"
+            } else ""
+            draftState.update { it.copy(feedbackMessage = "Kategori '${kategori.nama}' dihapus.$note") }
+        }
+    }
+
+    fun moveKategoriUp(index: Int) {
+        val list = uiState.value.kategoriList
+        if (index <= 0 || index >= list.size) return
+        val current = list[index]
+        val previous = list[index - 1]
+        viewModelScope.launch {
+            if (current.urutan == previous.urutan) {
+                repository.swapKategoriUrutan(
+                    previous.copy(urutan = index - 1),
+                    current.copy(urutan = index)
+                )
+            } else {
+                repository.swapKategoriUrutan(current, previous)
+            }
+        }
+    }
+
+    fun moveKategoriDown(index: Int) {
+        val list = uiState.value.kategoriList
+        if (index < 0 || index >= list.lastIndex) return
+        val current = list[index]
+        val next = list[index + 1]
+        viewModelScope.launch {
+            if (current.urutan == next.urutan) {
+                repository.swapKategoriUrutan(
+                    current.copy(urutan = index),
+                    next.copy(urutan = index + 1)
+                )
+            } else {
+                repository.swapKategoriUrutan(current, next)
+            }
+        }
+    }
+
+    // --- Pengaturan Toko, Tampilan, Notifikasi & Struk ---
+    private fun updatePengaturanField(
+        transform: (PengaturanToko) -> PengaturanToko,
+        saveImmediately: Boolean = false
+    ) {
+        val current = uiState.value.pengaturan
+        val updated = transform(current)
+        draftState.update { it.copy(editedPengaturan = updated) }
+        autoSaveJob?.cancel()
+        autoSaveJob = viewModelScope.launch {
+            if (!saveImmediately) {
+                delay(350L)
+            }
+            repository.savePengaturan(updated)
+        }
+    }
+
+    fun onNamaTokoChange(value: String) = updatePengaturanField({ it.copy(namaToko = value) })
+    fun onAlamatChange(value: String) = updatePengaturanField({ it.copy(alamatDanTelepon = value) })
+    fun onHeaderTambahanChange(value: String) = updatePengaturanField({ it.copy(headerTambahan = value) })
+    fun onFooterStrukChange(value: String) = updatePengaturanField({ it.copy(footerStruk = value) })
+    fun onTampilkanLogoChange(show: Boolean) = updatePengaturanField({ it.copy(tampilkanLogo = show) }, saveImmediately = true)
+    fun onDefaultKasirGridChange(isGrid: Boolean) = updatePengaturanField({ it.copy(defaultKasirGrid = isGrid) }, saveImmediately = true)
+    fun onNotifStokMenipisChange(enabled: Boolean) = updatePengaturanField({ it.copy(notifStokMenipis = enabled) }, saveImmediately = true)
+    fun onThemeModeChange(themeMode: String) = updatePengaturanField({ it.copy(themeMode = themeMode) }, saveImmediately = true)
+    fun onAccentThemeChange(accentTheme: String) = updatePengaturanField({ it.copy(accentTheme = accentTheme) }, saveImmediately = true)
+
+    fun saveStrukSettingsNow() {
+        autoSaveJob?.cancel()
+        val current = uiState.value.pengaturan
+        viewModelScope.launch {
+            draftState.update { it.copy(isSavingStruk = true) }
+            repository.savePengaturan(current)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    isSavingStruk = false,
+                    feedbackMessage = "Pengaturan toko & struk berhasil disimpan."
+                )
+            }
+        }
+    }
+
+    fun saveLogoFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                copyAndScaleLogoToInternalStorage(context, uri)
+            }
+            if (savedPath == null) {
+                draftState.update { it.copy(feedbackMessage = "Gagal membaca gambar logo dari galeri.") }
+                return@launch
+            }
+            val oldPath = uiState.value.pengaturan.logoPath
+            if (oldPath.isNotBlank() && oldPath != savedPath) {
+                runCatching { File(oldPath).delete() }
+            }
+            val updated = uiState.value.pengaturan.copy(
+                logoPath = savedPath,
+                tampilkanLogo = true
+            )
+            autoSaveJob?.cancel()
+            repository.savePengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = updated,
+                    feedbackMessage = "Logo toko berhasil diperbarui."
+                )
+            }
+        }
+    }
+
+    fun removeLogo(context: Context) {
+        viewModelScope.launch {
+            val oldPath = uiState.value.pengaturan.logoPath
+            if (oldPath.isNotBlank()) {
+                withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+            }
+            val updated = uiState.value.pengaturan.copy(logoPath = "", tampilkanLogo = false)
+            autoSaveJob?.cancel()
+            repository.savePengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = updated,
+                    feedbackMessage = "Logo toko dihapus."
+                )
+            }
+        }
+    }
+
+    // --- Backup & Pemulihan Lokal ---
+    fun loadBackups(context: Context) {
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) { DatabaseBackupHelper.listBackups(context) }
+            draftState.update { it.copy(backupFiles = list) }
+        }
+    }
+
+    fun backupNow(context: Context) {
+        viewModelScope.launch {
+            draftState.update { it.copy(isBackingUp = true) }
+            val result = withContext(Dispatchers.IO) {
+                DatabaseBackupHelper.createBackup(context)
+            }
+            result.onSuccess { info ->
+                val updated = uiState.value.pengaturan.copy(lastBackupAt = info.createdAt)
+                autoSaveJob?.cancel()
+                repository.savePengaturan(updated)
+                val list = withContext(Dispatchers.IO) { DatabaseBackupHelper.listBackups(context) }
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        backupFiles = list,
+                        isBackingUp = false,
+                        feedbackMessage = "Backup berhasil dibuat: ${info.fileName}"
+                    )
+                }
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isBackingUp = false,
+                        feedbackMessage = "Gagal membuat backup: ${err.localizedMessage}"
+                    )
+                }
+            }
+        }
+    }
+
+    fun shareBackup(context: Context, filePath: String) {
+        DatabaseBackupHelper.shareBackup(context, filePath).onFailure { err ->
+            draftState.update {
+                it.copy(feedbackMessage = "Gagal membagikan backup: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun deleteBackup(context: Context, filePath: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { DatabaseBackupHelper.deleteBackup(filePath) }
+            val list = withContext(Dispatchers.IO) { DatabaseBackupHelper.listBackups(context) }
+            draftState.update {
+                it.copy(
+                    backupFiles = list,
+                    feedbackMessage = "File backup dihapus."
+                )
+            }
+        }
+    }
+
+    fun restoreFromBackupFile(context: Context, filePath: String) {
+        viewModelScope.launch {
+            draftState.update { it.copy(isRestoring = true) }
+            val res = withContext(Dispatchers.IO) {
+                DatabaseBackupHelper.restoreFromFile(context, filePath)
+            }
+            res.onSuccess {
+                draftState.update {
+                    it.copy(
+                        isRestoring = false,
+                        shouldRecreateApp = true,
+                        feedbackMessage = "Data berhasil dipulihkan."
+                    )
+                }
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isRestoring = false,
+                        feedbackMessage = err.localizedMessage ?: "Gagal memulihkan backup."
+                    )
+                }
+            }
+        }
+    }
+
+    fun restoreFromUri(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            draftState.update { it.copy(isRestoring = true) }
+            val res = withContext(Dispatchers.IO) {
+                DatabaseBackupHelper.restoreFromUri(context, uri)
+            }
+            res.onSuccess {
+                draftState.update {
+                    it.copy(
+                        isRestoring = false,
+                        shouldRecreateApp = true,
+                        feedbackMessage = "Database berhasil dipulihkan dari file."
+                    )
+                }
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isRestoring = false,
+                        feedbackMessage = err.localizedMessage ?: "File backup tidak valid."
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Pengaturan Umum & Perangkat ---
+    fun setDefaultPrinter(printer: PairedPrinterDevice) {
+        viewModelScope.launch {
+            val updated = uiState.value.pengaturan.copy(
+                defaultPrinterName = printer.name,
+                defaultPrinterAddress = printer.address
+            )
+            autoSaveJob?.cancel()
+            repository.savePengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = updated,
+                    feedbackMessage = "Printer default diatur ke ${printer.name}."
+                )
+            }
+        }
+    }
+
+    fun clearDefaultPrinter() {
+        viewModelScope.launch {
+            val updated = uiState.value.pengaturan.copy(
+                defaultPrinterName = "",
+                defaultPrinterAddress = ""
+            )
+            autoSaveJob?.cancel()
+            repository.savePengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = updated,
+                    feedbackMessage = "Printer default dihapus."
+                )
+            }
+        }
+    }
+
+    fun testPrintDefaultPrinter(context: Context) {
+        val current = uiState.value.pengaturan
+        if (current.defaultPrinterAddress.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Pilih printer Bluetooth default terlebih dahulu.") }
+            return
+        }
+        viewModelScope.launch {
+            draftState.update { it.copy(isTestingPrint = true) }
+            val pairedResult = BluetoothPrinterHelper.getPairedPrinters(context)
+            pairedResult.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isTestingPrint = false,
+                        feedbackMessage = err.message ?: "Gagal mengakses Bluetooth."
+                    )
+                }
+            }.onSuccess { devices ->
+                val target = devices.find { it.address == current.defaultPrinterAddress }
+                if (target == null) {
+                    draftState.update {
+                        it.copy(
+                            isTestingPrint = false,
+                            feedbackMessage = "Printer '${current.defaultPrinterName}' tidak ditemukan di daftar perangkat ter-pairing."
+                        )
+                    }
+                    return@onSuccess
+                }
+                val printRes = BluetoothPrinterHelper.printTestPage(context, target, current)
+                draftState.update {
+                    it.copy(
+                        isTestingPrint = false,
+                        feedbackMessage = printRes.fold(
+                            onSuccess = { "Test print berhasil dikirim ke ${target.name}." },
+                            onFailure = { e -> e.message ?: "Test print gagal." }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetDataTransaksi() {
+        viewModelScope.launch {
+            draftState.update { it.copy(isResetting = true) }
+            repository.clearAllTransaksiData()
+            draftState.update {
+                it.copy(
+                    isResetting = false,
+                    feedbackMessage = "Seluruh riwayat transaksi, kas kecil, waste, dan hold order berhasil dihapus."
+                )
+            }
+        }
+    }
+
+    fun resetSemuaDatabase(context: Context) {
+        viewModelScope.launch {
+            autoSaveJob?.cancel()
+            draftState.update { it.copy(isResetting = true) }
+            withContext(Dispatchers.IO) {
+                context.filesDir.listFiles()?.filter { it.name.startsWith("store_logo_") }?.forEach {
+                    runCatching { it.delete() }
+                }
+            }
+            repository.resetAllDatabase()
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    newKategoriInput = "",
+                    isResetting = false,
+                    feedbackMessage = "Database berhasil direset ke pengaturan & data awal."
+                )
+            }
+        }
+    }
+
+    private fun copyAndScaleLogoToInternalStorage(context: Context, uri: Uri): String? {
+        return try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sampleSize = 1
+            while (bounds.outWidth / sampleSize > 512 || bounds.outHeight / sampleSize > 512) {
+                sampleSize *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+            val destFile = File(context.filesDir, "store_logo_${System.currentTimeMillis()}.png")
+            FileOutputStream(destFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            }
+            bitmap.recycle()
+            destFile.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

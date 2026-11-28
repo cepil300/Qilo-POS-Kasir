@@ -1,0 +1,253 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.dao.CheckoutLineRequest
+import com.example.data.local.dao.InsufficientStockException
+import com.example.data.local.database.AppDatabase
+import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.PotonganBahanItem
+import com.example.util.PdfReceiptGenerator
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+    private lateinit var db: AppDatabase
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun `read string from context`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appName = context.getString(R.string.app_name)
+        assertEquals("KopiKasir", appName)
+    }
+
+    @Test
+    fun `restock weighted average cost calculates accurately`() = runTest {
+        val bahanDao = db.bahanBakuDao()
+
+        // Stok awal: 100g @ Rp 200/g (total Rp 20.000)
+        val first = bahanDao.tambahAtauRestockBahan(
+            nama = "Biji Kopi",
+            satuan = "gram",
+            jumlahStokBaru = 100.0,
+            totalHargaBeliBaru = 20000.0
+        )
+        assertEquals(100.0, first.stok, 0.001)
+        assertEquals(200.0, first.hargaModalPerSatuan, 0.001)
+
+        // Restock case-insensitive: +100g seharga Rp 40.000 -> total 200g, rata-rata = (20.000 + 40.000) / 200 = 300
+        val restocked = bahanDao.tambahAtauRestockBahan(
+            nama = "biji kopi",
+            satuan = "gram",
+            jumlahStokBaru = 100.0,
+            totalHargaBeliBaru = 40000.0
+        )
+        assertEquals(first.id, restocked.id)
+        assertEquals(200.0, restocked.stok, 0.001)
+        assertEquals(300.0, restocked.hargaModalPerSatuan, 0.001)
+    }
+
+    @Test
+    fun `checkout deducts menu and addon stock atomically and prevents overselling`() = runTest {
+        val bahanDao = db.bahanBakuDao()
+        val menuDao = db.menuDao()
+        val transaksiDao = db.transaksiDao()
+
+        val kopi = bahanDao.tambahAtauRestockBahan("Biji Kopi", "gram", 50.0, 10000.0) // Rp 200/g
+        val susu = bahanDao.tambahAtauRestockBahan("Susu UHT", "gram", 300.0, 6000.0) // Rp 20/g
+
+        val menuId = menuDao.saveMenuWithResep(
+            menuId = null,
+            nama = "Latte",
+            kategori = "Kopi",
+            hargaJual = 25000L,
+            komposisi = listOf(kopi.id to 18.0, susu.id to 150.0)
+        )
+        val addOnId = menuDao.saveAddOnWithResep(
+            addOnId = null,
+            nama = "Extra Shot",
+            hargaTambahan = 6000L,
+            komposisi = listOf(kopi.id to 18.0)
+        )
+
+        // Checkout 1 Latte + Extra Shot -> butuh 36g Kopi (tersisa 14g) & 150g Susu (tersisa 150g)
+        val result = transaksiDao.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = "Latte",
+                    hargaMenu = 25000L,
+                    addOnIds = listOf(addOnId),
+                    addOnsSummary = "Extra Shot (+Rp 6.000)",
+                    hargaTambahanAddOn = 6000L,
+                    catatan = "Less ice",
+                    qty = 1
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 1000L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 50000L,
+            namaPelanggan = "Meja 1",
+            holdOrderId = null
+        )
+
+        assertEquals(31000L, result.transaksi.subtotal)
+        assertEquals(30000L, result.transaksi.totalBayar)
+        assertEquals(20000L, result.transaksi.kembalian)
+        // HPP: (36 * 200) + (150 * 20) = 7200 + 3000 = 10200
+        assertEquals(10200L, result.transaksi.totalHpp)
+
+        val potongan = PotonganBahanItem.fromJson(result.details.first().rincianPotongBahan)
+        assertEquals(2, potongan.size)
+
+        val kopiAfter = bahanDao.getBahanById(kopi.id)!!
+        val susuAfter = bahanDao.getBahanById(susu.id)!!
+        assertEquals(14.0, kopiAfter.stok, 0.001)
+        assertEquals(150.0, susuAfter.stok, 0.001)
+
+        // Mencoba checkout 1 Latte lagi (butuh 18g kopi, sisa hanya 14g) harus gagal & rollback
+        var thrown = false
+        try {
+            transaksiDao.prosesCheckout(
+                items = listOf(
+                    CheckoutLineRequest(
+                        menuId = menuId,
+                        namaMenu = "Latte",
+                        hargaMenu = 25000L,
+                        addOnIds = emptyList(),
+                        addOnsSummary = "",
+                        hargaTambahanAddOn = 0L,
+                        catatan = "",
+                        qty = 1
+                    )
+                ),
+                tipeDiskon = "NOMINAL",
+                nilaiDiskon = 0L,
+                metodePembayaran = "QRIS / Transfer",
+                uangDiterimaInput = 25000L,
+                namaPelanggan = "",
+                holdOrderId = null
+            )
+        } catch (_: InsufficientStockException) {
+            thrown = true
+        }
+        assertTrue(thrown)
+        assertEquals(150.0, bahanDao.getBahanById(susu.id)!!.stok, 0.001)
+    }
+
+    @Test
+    fun `waste deducts stock and logs loss`() = runTest {
+        val bahanDao = db.bahanBakuDao()
+        val susu = bahanDao.tambahAtauRestockBahan("Susu UHT", "gram", 500.0, 10000.0) // Rp 20/g
+
+        val log = bahanDao.catatWasteBahan(susu.id, 100.0, "Tumpah")
+        assertEquals(2000L, log.nilaiKerugianHpp)
+        assertEquals(400.0, bahanDao.getBahanById(susu.id)!!.stok, 0.001)
+    }
+
+    @Test
+    fun `kategori ordering, per-menu addons, and pdf receipt generation work`() = runTest {
+        val kategoriDao = db.kategoriDao()
+        val bahanDao = db.bahanBakuDao()
+        val menuDao = db.menuDao()
+        val transaksiDao = db.transaksiDao()
+
+        kategoriDao.addKategori("Kopi")
+        kategoriDao.addKategori("Snack")
+        val initialCats = kategoriDao.getAllKategoriOnce()
+        assertEquals(listOf("Kopi", "Snack"), initialCats.map { it.nama })
+
+        kategoriDao.swapUrutan(initialCats[0], initialCats[1])
+        val reorderedCats = kategoriDao.getAllKategoriOnce()
+        assertEquals(listOf("Snack", "Kopi"), reorderedCats.map { it.nama })
+
+        val kopi = bahanDao.tambahAtauRestockBahan("Kopi", "gram", 500.0, 50000.0)
+        val shotId = menuDao.saveAddOnWithResep(null, "Extra Shot", 6000L, listOf(kopi.id to 18.0))
+        val oatId = menuDao.saveAddOnWithResep(null, "Oat Milk", 8000L, listOf(kopi.id to 1.0))
+
+        val latteId = menuDao.saveMenuWithResep(
+            menuId = null,
+            nama = "Latte",
+            kategori = "Kopi",
+            hargaJual = 25000L,
+            komposisi = listOf(kopi.id to 18.0),
+            hasAddOn = true,
+            allowedAddOnIds = listOf(shotId)
+        )
+        val snackId = menuDao.saveMenuWithResep(
+            menuId = null,
+            nama = "Cookies",
+            kategori = "Snack",
+            hargaJual = 15000L,
+            komposisi = listOf(kopi.id to 5.0),
+            hasAddOn = false,
+            allowedAddOnIds = listOf(oatId)
+        )
+
+        val latteLoaded = menuDao.getMenuWithResepById(latteId)!!
+        assertTrue(latteLoaded.menu.hasAddOn)
+        assertEquals(listOf(shotId), latteLoaded.allowedAddOns.map { it.id })
+
+        val snackLoaded = menuDao.getMenuWithResepById(snackId)!!
+        assertFalse(snackLoaded.menu.hasAddOn)
+        assertTrue(snackLoaded.allowedAddOns.isEmpty())
+
+        val trx = transaksiDao.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = latteId,
+                    namaMenu = "Latte",
+                    hargaMenu = 25000L,
+                    addOnIds = listOf(shotId),
+                    addOnsSummary = "Extra Shot (+Rp 6.000)",
+                    hargaTambahanAddOn = 6000L,
+                    catatan = "",
+                    qty = 1
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 50000L,
+            namaPelanggan = "Budi",
+            holdOrderId = null
+        )
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pdfFile = PdfReceiptGenerator.generateReceiptPdfFile(
+            context = context,
+            twd = trx,
+            pengaturan = PengaturanToko(namaToko = "KOPI SENJA", footerStruk = "WiFi: kopi123")
+        )
+        assertTrue(pdfFile.exists())
+        assertTrue(pdfFile.length() > 500L)
+        assertEquals(2, kategoriDao.getAllKategori().first().size)
+    }
+}

@@ -1,0 +1,22 @@
+package com.example.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "pengaturan_toko")
+data class PengaturanToko(
+    @PrimaryKey val id: Int = 1,
+    val namaToko: String = "KOPI KASIR",
+    val alamatDanTelepon: String = "Jl. Kopi Nusantara No. 12 • 0812-3456-7890",
+    val headerTambahan: String = "Specialty Coffee & Eatery",
+    val footerStruk: String = "Terima kasih atas kunjungan Anda!\nWiFi: KopiKasir_Guest / kopi1234",
+    val logoPath: String = "",
+    val tampilkanLogo: Boolean = false,
+    val defaultPrinterName: String = "",
+    val defaultPrinterAddress: String = "",
+    val defaultKasirGrid: Boolean = false,
+    val notifStokMenipis: Boolean = true,
+    val lastBackupAt: Long = 0L,
+    val themeMode: String = "LIGHT",
+    val accentTheme: String = "EMERALD"
+)
