@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.Kategori
+import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuWithResep
 import com.example.data.repository.PosRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,9 +33,13 @@ data class RecipeIngredientDraft(
 data class MenuUiState(
     val formType: MenuItemType = MenuItemType.MENU_UTAMA,
     val editingId: Long? = null,
+    val isProdukJadi: Boolean = false,
     val namaInput: String = "",
     val kategoriInput: String = "Kopi",
     val hargaJualInput: String = "",
+    val hppLangsungInput: String = "",
+    val stokLangsungInput: String = "",
+    val stokMinimumLangsungInput: String = "5",
     val hasAddOn: Boolean = false,
     val selectedAddOnIds: Set<Long> = emptySet(),
     val selectedBahanForAdd: BahanBaku? = null,
@@ -50,8 +55,21 @@ data class MenuUiState(
     val hargaJualParsed: Long
         get() = hargaJualInput.filter { it.isDigit() }.toLongOrNull() ?: 0L
 
+    val hppLangsungParsed: Long
+        get() = hppLangsungInput.filter { it.isDigit() }.toLongOrNull() ?: 0L
+
+    val stokLangsungParsed: Double
+        get() = stokLangsungInput.toDoubleOrNull() ?: 0.0
+
+    val stokMinimumLangsungParsed: Double
+        get() = stokMinimumLangsungInput.toDoubleOrNull() ?: 5.0
+
     val estimasiHpp: Long
-        get() = resepDraft.sumOf { it.subtotalModal }.roundToLong()
+        get() = if (formType == MenuItemType.MENU_UTAMA && isProdukJadi) {
+            hppLangsungParsed
+        } else {
+            resepDraft.sumOf { it.subtotalModal }.roundToLong()
+        }
 
     val estimasiLabaKotor: Long
         get() = hargaJualParsed - estimasiHpp
@@ -65,9 +83,13 @@ data class MenuUiState(
 private data class MenuFormDraft(
     val formType: MenuItemType = MenuItemType.MENU_UTAMA,
     val editingId: Long? = null,
+    val isProdukJadi: Boolean = false,
     val namaInput: String = "",
     val kategoriInput: String = "",
     val hargaJualInput: String = "",
+    val hppLangsungInput: String = "",
+    val stokLangsungInput: String = "",
+    val stokMinimumLangsungInput: String = "5",
     val hasAddOn: Boolean = false,
     val selectedAddOnIds: Set<Long> = emptySet(),
     val selectedBahanId: Long? = null,
@@ -102,9 +124,13 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         MenuUiState(
             formType = draft.formType,
             editingId = draft.editingId,
+            isProdukJadi = draft.isProdukJadi,
             namaInput = draft.namaInput,
             kategoriInput = effectiveKategori,
             hargaJualInput = draft.hargaJualInput,
+            hppLangsungInput = draft.hppLangsungInput,
+            stokLangsungInput = draft.stokLangsungInput,
+            stokMinimumLangsungInput = draft.stokMinimumLangsungInput,
             hasAddOn = draft.hasAddOn,
             selectedAddOnIds = draft.selectedAddOnIds,
             selectedBahanForAdd = selectedBahan,
@@ -128,7 +154,18 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             it.copy(
                 formType = type,
                 editingId = null,
+                isProdukJadi = if (type == MenuItemType.ADD_ON) false else it.isProdukJadi,
                 activeListTab = type
+            )
+        }
+    }
+
+    fun onIsProdukJadiChange(isProdukJadi: Boolean) {
+        formDraft.update {
+            it.copy(
+                isProdukJadi = isProdukJadi,
+                hasAddOn = if (isProdukJadi) false else it.hasAddOn,
+                selectedAddOnIds = if (isProdukJadi) emptySet() else it.selectedAddOnIds
             )
         }
     }
@@ -219,6 +256,18 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         formDraft.update { it.copy(hargaJualInput = value.filter { ch -> ch.isDigit() }) }
     }
 
+    fun onHppLangsungChange(value: String) {
+        formDraft.update { it.copy(hppLangsungInput = value.filter { ch -> ch.isDigit() }) }
+    }
+
+    fun onStokLangsungChange(value: String) {
+        formDraft.update { it.copy(stokLangsungInput = value.filter { ch -> ch.isDigit() || ch == '.' }) }
+    }
+
+    fun onStokMinimumLangsungChange(value: String) {
+        formDraft.update { it.copy(stokMinimumLangsungInput = value.filter { ch -> ch.isDigit() || ch == '.' }) }
+    }
+
     fun onHasAddOnChange(enabled: Boolean) {
         formDraft.update {
             it.copy(
@@ -281,14 +330,19 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun startEditMenu(menuWithResep: MenuWithResep) {
+        val menu = menuWithResep.menu
         formDraft.update {
             it.copy(
                 formType = MenuItemType.MENU_UTAMA,
-                editingId = menuWithResep.menu.id,
-                namaInput = menuWithResep.menu.nama,
-                kategoriInput = menuWithResep.menu.kategori,
-                hargaJualInput = menuWithResep.menu.hargaJual.toString(),
-                hasAddOn = menuWithResep.menu.hasAddOn,
+                editingId = menu.id,
+                isProdukJadi = menu.isProdukJadi,
+                namaInput = menu.nama,
+                kategoriInput = menu.kategori,
+                hargaJualInput = menu.hargaJual.toString(),
+                hppLangsungInput = if (menu.isProdukJadi) menu.hppLangsung.toString() else "",
+                stokLangsungInput = if (menu.isProdukJadi) formatQtyInput(menu.stokLangsung) else "",
+                stokMinimumLangsungInput = if (menu.isProdukJadi) formatQtyInput(menu.stokMinimumLangsung) else "5",
+                hasAddOn = menu.hasAddOn,
                 selectedAddOnIds = menuWithResep.allowedAddOns.map { ao -> ao.id }.toSet(),
                 resepDraftPairs = menuWithResep.resepList.map { r -> r.bahan.id to r.resep.jumlahPakai },
                 activeListTab = MenuItemType.MENU_UTAMA
@@ -301,8 +355,12 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             it.copy(
                 formType = MenuItemType.ADD_ON,
                 editingId = addOnWithResep.addOn.id,
+                isProdukJadi = false,
                 namaInput = addOnWithResep.addOn.nama,
                 hargaJualInput = addOnWithResep.addOn.hargaTambahan.toString(),
+                hppLangsungInput = "",
+                stokLangsungInput = "",
+                stokMinimumLangsungInput = "5",
                 hasAddOn = false,
                 selectedAddOnIds = emptySet(),
                 resepDraftPairs = addOnWithResep.resepList.map { r -> r.bahan.id to r.resep.jumlahPakai },
@@ -315,9 +373,13 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         formDraft.update {
             it.copy(
                 editingId = null,
+                isProdukJadi = false,
                 namaInput = "",
                 kategoriInput = "",
                 hargaJualInput = "",
+                hppLangsungInput = "",
+                stokLangsungInput = "",
+                stokMinimumLangsungInput = "5",
                 hasAddOn = false,
                 selectedAddOnIds = emptySet(),
                 takaranInput = "",
@@ -341,16 +403,29 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             formDraft.update { it.copy(feedbackMessage = "Harga jual harus lebih dari Rp 0.") }
             return
         }
-        if (state.resepDraft.isEmpty()) {
-            formDraft.update { it.copy(feedbackMessage = "Tambahkan minimal 1 bahan baku untuk resep.") }
-            return
-        }
-        if (state.formType == MenuItemType.MENU_UTAMA && state.hasAddOn && state.selectedAddOnIds.isEmpty() && state.addOnList.isNotEmpty()) {
-            formDraft.update { it.copy(feedbackMessage = "Pilih minimal 1 add-on atau matikan opsi Add-on untuk menu ini.") }
-            return
+
+        val isSavingProdukJadi = state.formType == MenuItemType.MENU_UTAMA && state.isProdukJadi
+        if (isSavingProdukJadi) {
+            if (state.hppLangsungInput.isBlank()) {
+                formDraft.update { it.copy(feedbackMessage = "Masukkan harga modal / beli per pcs.") }
+                return
+            }
+            if (state.stokLangsungInput.isBlank() || state.stokLangsungParsed < 0.0) {
+                formDraft.update { it.copy(feedbackMessage = "Masukkan jumlah stok awal (pcs) yang valid.") }
+                return
+            }
+        } else {
+            if (state.resepDraft.isEmpty()) {
+                formDraft.update { it.copy(feedbackMessage = "Tambahkan minimal 1 bahan baku untuk resep.") }
+                return
+            }
+            if (state.formType == MenuItemType.MENU_UTAMA && state.hasAddOn && state.selectedAddOnIds.isEmpty() && state.addOnList.isNotEmpty()) {
+                formDraft.update { it.copy(feedbackMessage = "Pilih minimal 1 add-on atau matikan opsi Add-on untuk menu ini.") }
+                return
+            }
         }
 
-        val komposisi = state.resepDraft.map { it.bahan.id to it.jumlahPakai }
+        val komposisi = if (isSavingProdukJadi) emptyList() else state.resepDraft.map { it.bahan.id to it.jumlahPakai }
         val editId = state.editingId
 
         viewModelScope.launch {
@@ -361,8 +436,12 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                     kategori = state.kategoriInput,
                     hargaJual = state.hargaJualParsed,
                     komposisi = komposisi,
-                    hasAddOn = state.hasAddOn,
-                    allowedAddOnIds = state.selectedAddOnIds.toList()
+                    hasAddOn = if (isSavingProdukJadi) false else state.hasAddOn,
+                    allowedAddOnIds = if (isSavingProdukJadi) emptyList() else state.selectedAddOnIds.toList(),
+                    isProdukJadi = isSavingProdukJadi,
+                    stokLangsung = if (isSavingProdukJadi) state.stokLangsungParsed else 0.0,
+                    stokMinimumLangsung = if (isSavingProdukJadi) state.stokMinimumLangsungParsed.coerceAtLeast(0.0) else 5.0,
+                    hppLangsung = if (isSavingProdukJadi) state.hppLangsungParsed else 0L
                 )
             } else {
                 repository.saveAddOnWithResep(
@@ -373,18 +452,68 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 )
             }
             val actionWord = if (editId == null) "ditambahkan" else "diperbarui"
+            val itemLabel = if (isSavingProdukJadi) "Produk Jadi" else state.formType.label
             formDraft.update {
                 it.copy(
                     editingId = null,
                     namaInput = "",
                     kategoriInput = "",
                     hargaJualInput = "",
+                    hppLangsungInput = "",
+                    stokLangsungInput = "",
+                    stokMinimumLangsungInput = "5",
                     hasAddOn = false,
                     selectedAddOnIds = emptySet(),
                     takaranInput = "",
                     resepDraftPairs = emptyList(),
-                    feedbackMessage = "${state.formType.label} '$nama' berhasil $actionWord."
+                    feedbackMessage = "$itemLabel '$nama' berhasil $actionWord."
                 )
+            }
+        }
+    }
+
+    fun restockProdukJadi(menu: Menu, jumlahTambah: Double, hargaBeliPerPcs: Long) {
+        if (jumlahTambah <= 0.0) {
+            formDraft.update { it.copy(feedbackMessage = "Jumlah restock harus lebih dari 0.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.restockProdukJadi(
+                    menuId = menu.id,
+                    jumlahTambah = jumlahTambah,
+                    hargaBeliPerPcs = hargaBeliPerPcs
+                )
+                formDraft.update {
+                    it.copy(
+                        feedbackMessage = "Restock '${menu.nama}' berhasil (+${formatQtyInput(jumlahTambah)} pcs) & HPP rata-rata diperbarui."
+                    )
+                }
+            } catch (e: Exception) {
+                formDraft.update { it.copy(feedbackMessage = e.message ?: "Gagal melakukan restock produk.") }
+            }
+        }
+    }
+
+    fun catatWasteProdukJadi(menu: Menu, jumlahRusak: Double, alasan: String) {
+        if (jumlahRusak <= 0.0) {
+            formDraft.update { it.copy(feedbackMessage = "Jumlah barang rusak harus lebih dari 0.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.catatWasteProdukJadi(
+                    menuId = menu.id,
+                    jumlahRusak = jumlahRusak,
+                    alasan = alasan
+                )
+                formDraft.update {
+                    it.copy(
+                        feedbackMessage = "Waste '${menu.nama}' (-${formatQtyInput(jumlahRusak)} pcs) dicatat."
+                    )
+                }
+            } catch (e: Exception) {
+                formDraft.update { it.copy(feedbackMessage = e.message ?: "Gagal mencatat waste produk.") }
             }
         }
     }
@@ -407,5 +536,9 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             }
             formDraft.update { it.copy(feedbackMessage = "Add-on '${addOnWithResep.addOn.nama}' dihapus.") }
         }
+    }
+
+    private fun formatQtyInput(value: Double): String {
+        return if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
     }
 }

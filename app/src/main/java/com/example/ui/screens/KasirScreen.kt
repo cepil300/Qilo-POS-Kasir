@@ -926,7 +926,21 @@ private fun MenuGridCard(
                     fontSize = 15.sp,
                     color = SageGreen
                 )
-                if (isAvailable && card.sisaPorsiMaks in 1..5) {
+                if (menu.isProdukJadi && isAvailable) {
+                    val isLow = card.sisaPorsiMaks <= menu.stokMinimumLangsung.toInt()
+                    Surface(
+                        color = if (isLow) AmberWarningContainer else WarmCreamSurface,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = "Stok ${card.sisaPorsiMaks} pcs",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isLow) AmberWarning else TextSecondaryMocha,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                } else if (isAvailable && card.sisaPorsiMaks in 1..5) {
                     Surface(
                         color = AmberWarningContainer,
                         shape = RoundedCornerShape(50)
@@ -954,6 +968,7 @@ private fun MenuListRow(
     val menu = card.menuWithResep.menu
     val isAvailable = card.isTersedia
     val inCart = qtyInCart > 0
+    val isLowProdukJadi = menu.isProdukJadi && isAvailable && card.sisaPorsiMaks <= menu.stokMinimumLangsung.toInt()
 
     Row(
         modifier = Modifier
@@ -998,12 +1013,21 @@ private fun MenuListRow(
             Text(
                 text = buildString {
                     append(menu.kategori)
-                    if (isAvailable && card.sisaPorsiMaks in 1..5) {
+                    if (menu.isProdukJadi) {
+                        append(" • Produk Jadi")
+                        if (isAvailable) {
+                            append(" • Stok ${card.sisaPorsiMaks} pcs")
+                        }
+                    } else if (isAvailable && card.sisaPorsiMaks in 1..5) {
                         append(" • Sisa ${card.sisaPorsiMaks}")
                     }
                 },
                 style = MaterialTheme.typography.labelSmall,
-                color = if (isAvailable && card.sisaPorsiMaks in 1..5) AmberWarning else TextSecondaryMocha
+                color = if (isLowProdukJadi || (!menu.isProdukJadi && isAvailable && card.sisaPorsiMaks in 1..5)) {
+                    AmberWarning
+                } else {
+                    TextSecondaryMocha
+                }
             )
         }
 

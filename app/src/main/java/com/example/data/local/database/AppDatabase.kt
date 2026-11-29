@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
         LogWaste::class,
         Karyawan::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -199,6 +199,22 @@ WiFi: KopiKasir_Guest / kopi1234',
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE menu ADD COLUMN isProdukJadi INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE menu ADD COLUMN stokLangsung REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE menu ADD COLUMN stokMinimumLangsung REAL NOT NULL DEFAULT 5.0")
+                db.execSQL("ALTER TABLE menu ADD COLUMN hppLangsung INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN securityQuestion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN securityAnswer TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -213,7 +229,9 @@ WiFi: KopiKasir_Guest / kopi1234',
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())

@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -95,8 +97,9 @@ fun SwitchModeDialog(
     onDismiss: () -> Unit,
     onSelectKaryawan: (Karyawan) -> Unit,
     onVerifyOwnerPin: suspend (String) -> Boolean,
-    onCreateOwnerPin: (suspend (String) -> Boolean)? = null,
-    onOpenKaryawanSettings: (() -> Unit)? = null
+    onCreateOwnerPin: (suspend (pin: String, namaToko: String, securityQuestion: String, securityAnswer: String) -> Boolean)? = null,
+    onOpenKaryawanSettings: (() -> Unit)? = null,
+    onSwitchToAccountPicker: (() -> Unit)? = null
 ) {
     val hasOwnerPin = pengaturan.hasOwnerPin()
     val isKaryawanMode = pengaturan.activeRole == "KARYAWAN" && hasOwnerPin
@@ -117,6 +120,7 @@ fun SwitchModeDialog(
             when {
                 !hasOwnerPin -> {
                     CreateOwnerPinPromptContent(
+                        initialStoreName = pengaturan.namaToko,
                         onCreateOwnerPin = onCreateOwnerPin,
                         onOpenKaryawanSettings = onOpenKaryawanSettings,
                         onDismiss = onDismiss
@@ -127,6 +131,7 @@ fun SwitchModeDialog(
                         activeKaryawanList = activeKaryawanList,
                         onSelectKaryawan = onSelectKaryawan,
                         onOpenKaryawanSettings = onOpenKaryawanSettings,
+                        onSwitchToAccountPicker = onSwitchToAccountPicker,
                         onDismiss = onDismiss
                     )
                 }
@@ -135,6 +140,7 @@ fun SwitchModeDialog(
                         activeKaryawanNama = pengaturan.activeKaryawanNama,
                         lockedTargetLabel = lockedTargetLabel,
                         onVerifyOwnerPin = onVerifyOwnerPin,
+                        onSwitchToAccountPicker = onSwitchToAccountPicker,
                         onDismiss = onDismiss
                     )
                 }
@@ -145,13 +151,19 @@ fun SwitchModeDialog(
 
 @Composable
 private fun CreateOwnerPinPromptContent(
-    onCreateOwnerPin: (suspend (String) -> Boolean)?,
+    initialStoreName: String,
+    onCreateOwnerPin: (suspend (pin: String, namaToko: String, securityQuestion: String, securityAnswer: String) -> Boolean)?,
     onOpenKaryawanSettings: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    var storeNameInput by remember {
+        mutableStateOf(if (initialStoreName == "KOPI KASIR") "" else initialStoreName)
+    }
     var pinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
+    var securityQuestionInput by remember { mutableStateOf("") }
+    var securityAnswerInput by remember { mutableStateOf("") }
     var showPinText by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
@@ -161,6 +173,7 @@ private fun CreateOwnerPinPromptContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -215,7 +228,7 @@ private fun CreateOwnerPinPromptContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Belum ada PIN Owner. Buat 6 digit angka PIN Owner untuk mengunci Beranda, Menu, dan Pengaturan saat Mode Karyawan aktif.",
+                text = "Belum ada PIN Owner. Lengkapi Nama Toko, 6 digit PIN Owner, dan pertanyaan Lupa PIN.",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkDark,
                 modifier = Modifier.padding(12.dp)
@@ -223,6 +236,20 @@ private fun CreateOwnerPinPromptContent(
         }
 
         if (onCreateOwnerPin != null) {
+            OutlinedTextField(
+                value = storeNameInput,
+                onValueChange = {
+                    storeNameInput = it
+                    errorMessage = null
+                },
+                label = { Text("Nama Toko (Ditampilkan di Beranda)") },
+                placeholder = { Text("Misal: Kedai Kopi Nusantara") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dialog_store_name_input")
+            )
+
             OutlinedTextField(
                 value = pinInput,
                 onValueChange = {
@@ -253,6 +280,33 @@ private fun CreateOwnerPinPromptContent(
                     .testTag("dialog_confirm_owner_pin_input")
             )
 
+            OutlinedTextField(
+                value = securityQuestionInput,
+                onValueChange = {
+                    securityQuestionInput = it
+                    errorMessage = null
+                },
+                label = { Text("Pertanyaan Lupa PIN (Buat Sendiri)") },
+                placeholder = { Text("Misal: Nama ibu kandung? / Hewan peliharaan?") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dialog_security_question_input")
+            )
+
+            OutlinedTextField(
+                value = securityAnswerInput,
+                onValueChange = {
+                    securityAnswerInput = it
+                    errorMessage = null
+                },
+                label = { Text("Jawaban Pertanyaan Lupa PIN") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dialog_security_answer_input")
+            )
+
             if (errorMessage != null) {
                 Text(
                     text = errorMessage!!,
@@ -265,12 +319,20 @@ private fun CreateOwnerPinPromptContent(
             Button(
                 onClick = {
                     when {
+                        storeNameInput.isBlank() -> errorMessage = "Nama toko wajib diisi."
                         pinInput.length != 6 -> errorMessage = "PIN Owner harus tepat 6 digit angka."
                         pinInput != confirmPinInput -> errorMessage = "Konfirmasi PIN tidak cocok."
+                        securityQuestionInput.isBlank() -> errorMessage = "Pertanyaan keamanan wajib diisi."
+                        securityAnswerInput.isBlank() -> errorMessage = "Jawaban keamanan wajib diisi."
                         else -> {
                             isSaving = true
                             scope.launch {
-                                val ok = onCreateOwnerPin(pinInput)
+                                val ok = onCreateOwnerPin(
+                                    pinInput,
+                                    storeNameInput.trim(),
+                                    securityQuestionInput.trim(),
+                                    securityAnswerInput.trim()
+                                )
                                 isSaving = false
                                 if (!ok) {
                                     errorMessage = "Gagal menyimpan PIN Owner."
@@ -279,7 +341,12 @@ private fun CreateOwnerPinPromptContent(
                         }
                     }
                 },
-                enabled = !isSaving && pinInput.length == 6 && confirmPinInput.length == 6,
+                enabled = !isSaving &&
+                    storeNameInput.isNotBlank() &&
+                    pinInput.length == 6 &&
+                    confirmPinInput.length == 6 &&
+                    securityQuestionInput.isNotBlank() &&
+                    securityAnswerInput.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EmeraldPrimary,
                     contentColor = Color.White
@@ -342,6 +409,7 @@ private fun OwnerToKaryawanSelectorContent(
     activeKaryawanList: List<Karyawan>,
     onSelectKaryawan: (Karyawan) -> Unit,
     onOpenKaryawanSettings: (() -> Unit)?,
+    onSwitchToAccountPicker: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     Column(
@@ -509,8 +577,19 @@ private fun OwnerToKaryawanSelectorContent(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = if (onSwitchToAccountPicker != null) Arrangement.SpaceBetween else Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onSwitchToAccountPicker != null) {
+                TextButton(
+                    onClick = onSwitchToAccountPicker,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("switch_to_account_picker_button")
+                ) {
+                    Text("Pilih Akun", fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
+                }
+            }
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier
@@ -528,6 +607,7 @@ private fun OwnerPinNumpadContent(
     activeKaryawanNama: String,
     lockedTargetLabel: String?,
     onVerifyOwnerPin: suspend (String) -> Boolean,
+    onSwitchToAccountPicker: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -757,8 +837,19 @@ private fun OwnerPinNumpadContent(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
+            horizontalArrangement = if (onSwitchToAccountPicker != null) Arrangement.SpaceBetween else Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onSwitchToAccountPicker != null) {
+                TextButton(
+                    onClick = onSwitchToAccountPicker,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("switch_to_account_picker_button")
+                ) {
+                    Text("Pilih Akun", fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
+                }
+            }
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier

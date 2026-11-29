@@ -293,9 +293,18 @@ class ExampleRobolectricTest {
         assertEquals("OWNER", repo.getPengaturanOnce().activeRole)
         assertFalse(repo.switchToOwner("123456"))
 
-        // Buat PIN Owner terlebih dahulu
-        assertTrue(repo.createOwnerPin("654321"))
+        // Buat PIN Owner terlebih dahulu beserta Nama Toko & pertanyaan keamanan
+        assertTrue(
+            repo.createOwnerPin(
+                newPin = "654321",
+                namaToko = "Kedai Qilo",
+                securityQuestion = "Nama hewan peliharaan?",
+                securityAnswer = "Mochi"
+            )
+        )
         assertTrue(repo.getPengaturanOnce().hasOwnerPin())
+        assertEquals("Kedai Qilo", repo.getPengaturanOnce().namaToko)
+        assertEquals("Nama hewan peliharaan?", repo.getPengaturanOnce().securityQuestion)
         // createOwnerPin kedua kali harus gagal
         assertFalse(repo.createOwnerPin("111111"))
 
@@ -351,5 +360,104 @@ class ExampleRobolectricTest {
         assertTrue(repo.switchToKaryawan("Rina"))
         assertFalse(repo.switchToOwner("654321"))
         assertTrue(repo.switchToOwner("112233"))
+
+        // Verifikasi login karyawan dengan PIN karyawan & login pemilik via biometrik
+        assertFalse(repo.verifyAndSwitchToKaryawan(rinaId, "0000"))
+        assertTrue(repo.verifyAndSwitchToKaryawan(rinaId, "1234"))
+        assertEquals("KARYAWAN", repo.getPengaturanOnce().activeRole)
+        assertEquals("Rina", repo.getPengaturanOnce().activeKaryawanNama)
+
+        assertTrue(repo.switchToOwnerWithBiometric())
+        assertEquals("OWNER", repo.getPengaturanOnce().activeRole)
+        assertEquals("Owner", repo.getPengaturanOnce().activeKaryawanNama)
+
+        // Lupa PIN via pertanyaan keamanan (case-insensitive & trim)
+        assertFalse(repo.verifyOwnerSecurityAnswer("salah"))
+        assertTrue(repo.verifyOwnerSecurityAnswer("  mochi "))
+        assertFalse(repo.resetOwnerPinWithSecurityAnswer("salah", "998877"))
+        assertTrue(repo.resetOwnerPinWithSecurityAnswer("MOCHI", "998877"))
+        assertTrue(repo.switchToOwner("998877"))
+    }
+
+    @Test
+    fun `produk jadi checkout, restock average hpp, and waste work atomically`() = runTest {
+        val menuDao = db.menuDao()
+        val transaksiDao = db.transaksiDao()
+
+        val cikiId = menuDao.saveMenuWithResep(
+            menuId = null,
+            nama = "Chitato Sapi Panggang",
+            kategori = "Makanan",
+            hargaJual = 10000L,
+            komposisi = emptyList(),
+            isProdukJadi = true,
+            stokLangsung = 10.0,
+            stokMinimumLangsung = 3.0,
+            hppLangsung = 6000L
+        )
+
+        // Checkout 3 pcs -> stok tersisa 7, total HPP = 18.000
+        val trx = transaksiDao.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = cikiId,
+                    namaMenu = "Chitato Sapi Panggang",
+                    hargaMenu = 10000L,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 3
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 30000L,
+            namaPelanggan = "",
+            holdOrderId = null
+        )
+        assertEquals(30000L, trx.transaksi.totalBayar)
+        assertEquals(18000L, trx.transaksi.totalHpp)
+        assertEquals(7.0, menuDao.getMenuById(cikiId)!!.stokLangsung, 0.001)
+
+        // Restock +7 pcs @ Rp 8.000 -> total 14 pcs, rata-rata HPP = (7*6000 + 7*8000) / 14 = 7000
+        val restocked = menuDao.restockProdukJadi(cikiId, 7.0, 8000L)
+        assertEquals(14.0, restocked.stokLangsung, 0.001)
+        assertEquals(7000L, restocked.hppLangsung)
+
+        // Waste 2 pcs -> stok tersisa 12 pcs, kerugian HPP = 14.000
+        val wasteLog = menuDao.catatWasteProdukJadi(cikiId, 2.0, "Kedaluwarsa")
+        assertEquals(14000L, wasteLog.nilaiKerugianHpp)
+        assertEquals(12.0, menuDao.getMenuById(cikiId)!!.stokLangsung, 0.001)
+
+        // Mencoba checkout 15 pcs (sisa 12) harus gagal dengan InsufficientStockException
+        var thrown = false
+        try {
+            transaksiDao.prosesCheckout(
+                items = listOf(
+                    CheckoutLineRequest(
+                        menuId = cikiId,
+                        namaMenu = "Chitato Sapi Panggang",
+                        hargaMenu = 10000L,
+                        addOnIds = emptyList(),
+                        addOnsSummary = "",
+                        hargaTambahanAddOn = 0L,
+                        catatan = "",
+                        qty = 15
+                    )
+                ),
+                tipeDiskon = "NOMINAL",
+                nilaiDiskon = 0L,
+                metodePembayaran = "Tunai",
+                uangDiterimaInput = 150000L,
+                namaPelanggan = "",
+                holdOrderId = null
+            )
+        } catch (_: InsufficientStockException) {
+            thrown = true
+        }
+        assertTrue(thrown)
+        assertEquals(12.0, menuDao.getMenuById(cikiId)!!.stokLangsung, 0.001)
     }
 }

@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.HoldOrder
+import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.Transaksi
@@ -82,6 +83,12 @@ interface TransaksiDao {
     suspend fun deletePengeluaranKas(pengeluaran: PengeluaranKas)
 
     // Internal helpers for Checkout Transaction
+    @Query("SELECT * FROM menu WHERE id = :menuId")
+    suspend fun findMenuById(menuId: Long): Menu?
+
+    @Query("UPDATE menu SET stokLangsung = :stokBaru WHERE id = :menuId")
+    suspend fun updateStokMenuLangsung(menuId: Long, stokBaru: Double)
+
     @Query("SELECT * FROM bahan_baku WHERE id = :bahanId")
     suspend fun findBahanById(bahanId: Long): BahanBaku?
 
@@ -96,10 +103,10 @@ interface TransaksiDao {
 
     /**
      * Transaksi Checkout atomik:
-     * 1. Hitung total kebutuhan bahan baku dari seluruh item (menu + add-on) * qty.
-     * 2. Validasi sisa stok bahan baku; lempar InsufficientStockException jika kurang.
-     * 3. Kurangi stok bahan baku di database.
-     * 4. Hitung HPP akurat dan simpan Transaksi + DetailTransaksi + rincian pemotongan bahan.
+     * 1. Hitung total kebutuhan bahan baku (menu racikan + add-on) dan stok langsung (produk jadi) * qty.
+     * 2. Validasi sisa stok bahan baku & produk jadi; lempar InsufficientStockException jika kurang.
+     * 3. Kurangi stok bahan baku dan stokLangsung produk jadi di database.
+     * 4. Hitung HPP akurat (resep bahan atau menu.hppLangsung * qty) dan simpan Transaksi + DetailTransaksi.
      * 5. Hapus HoldOrder jika checkout berasal dari pesanan yang di-hold.
      */
     @Transaction
@@ -115,16 +122,28 @@ interface TransaksiDao {
     ): TransaksiWithDetails {
         require(items.isNotEmpty()) { "Keranjang belanja kosong" }
 
-        // 1. Akumulasi kebutuhan seluruh bahan baku & hitung rincian per item
+        // 1. Akumulasi kebutuhan produk jadi & seluruh bahan baku per item
+        val menuSnapshotMap = mutableMapOf<Long, Menu>()
+        val totalKebutuhanProdukJadi = mutableMapOf<Long, Double>()
         val totalKebutuhanBahan = mutableMapOf<Long, Double>()
         val itemKebutuhanList = mutableListOf<Map<Long, Double>>()
 
         for (line in items) {
-            val perUnitKebutuhan = mutableMapOf<Long, Double>()
-            for (resep in getResepMenuRaw(line.menuId)) {
-                perUnitKebutuhan[resep.bahanId] =
-                    (perUnitKebutuhan[resep.bahanId] ?: 0.0) + resep.jumlahPakai
+            val menu = menuSnapshotMap[line.menuId] ?: findMenuById(line.menuId)?.also {
+                menuSnapshotMap[line.menuId] = it
             }
+
+            val perUnitKebutuhan = mutableMapOf<Long, Double>()
+            if (menu != null && menu.isProdukJadi) {
+                totalKebutuhanProdukJadi[menu.id] =
+                    (totalKebutuhanProdukJadi[menu.id] ?: 0.0) + line.qty.toDouble()
+            } else {
+                for (resep in getResepMenuRaw(line.menuId)) {
+                    perUnitKebutuhan[resep.bahanId] =
+                        (perUnitKebutuhan[resep.bahanId] ?: 0.0) + resep.jumlahPakai
+                }
+            }
+
             for (addOnId in line.addOnIds) {
                 for (resep in getResepAddOnRaw(addOnId)) {
                     perUnitKebutuhan[resep.bahanId] =
@@ -141,7 +160,27 @@ interface TransaksiDao {
             itemKebutuhanList.add(lineKebutuhan)
         }
 
-        // 2. Validasi seluruh stok bahan baku di database
+        // 2a. Validasi stok Produk Jadi (tanpa racikan)
+        for ((menuId, dibutuhkan) in totalKebutuhanProdukJadi) {
+            val menu = menuSnapshotMap.getValue(menuId)
+            if (menu.stokLangsung + 1e-6 < dibutuhkan) {
+                val sisaFormatted = if (menu.stokLangsung % 1.0 == 0.0) {
+                    menu.stokLangsung.toInt().toString()
+                } else {
+                    String.format(Locale.US, "%.1f", menu.stokLangsung)
+                }
+                val butuhFormatted = if (dibutuhkan % 1.0 == 0.0) {
+                    dibutuhkan.toInt().toString()
+                } else {
+                    String.format(Locale.US, "%.1f", dibutuhkan)
+                }
+                throw InsufficientStockException(
+                    "Stok ${menu.nama} tidak cukup! Butuh $butuhFormatted pcs, tersisa $sisaFormatted pcs."
+                )
+            }
+        }
+
+        // 2b. Validasi seluruh stok bahan baku di database
         val bahanSnapshotMap = mutableMapOf<Long, BahanBaku>()
         for ((bahanId, dibutuhkan) in totalKebutuhanBahan) {
             val bahan = findBahanById(bahanId)
@@ -156,7 +195,14 @@ interface TransaksiDao {
             bahanSnapshotMap[bahanId] = bahan
         }
 
-        // 3. Kurangi stok bahan baku
+        // 3a. Kurangi stok langsung Produk Jadi
+        for ((menuId, dibutuhkan) in totalKebutuhanProdukJadi) {
+            val menu = menuSnapshotMap.getValue(menuId)
+            val stokBaru = (menu.stokLangsung - dibutuhkan).coerceAtLeast(0.0)
+            updateStokMenuLangsung(menuId, stokBaru)
+        }
+
+        // 3b. Kurangi stok bahan baku
         val now = System.currentTimeMillis()
         for ((bahanId, dibutuhkan) in totalKebutuhanBahan) {
             val bahan = bahanSnapshotMap.getValue(bahanId)
@@ -174,9 +220,24 @@ interface TransaksiDao {
             val lineSubtotal = unitPrice * line.qty
             subtotal += lineSubtotal
 
+            val menu = menuSnapshotMap[line.menuId]
             val lineKebutuhan = itemKebutuhanList[index]
             val potonganList = mutableListOf<PotonganBahanItem>()
             var lineHpp = 0L
+
+            if (menu != null && menu.isProdukJadi) {
+                val hppProdukJadi = menu.hppLangsung.coerceAtLeast(0L) * line.qty
+                lineHpp += hppProdukJadi
+                potonganList.add(
+                    PotonganBahanItem(
+                        bahanId = -menu.id,
+                        namaBahan = "${menu.nama} (Produk Jadi)",
+                        satuan = "pcs",
+                        jumlahTerpotong = line.qty.toDouble(),
+                        nilaiHpp = hppProdukJadi
+                    )
+                )
+            }
 
             for ((bahanId, qtyTerpotong) in lineKebutuhan) {
                 val bahan = bahanSnapshotMap.getValue(bahanId)

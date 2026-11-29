@@ -68,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -109,7 +110,8 @@ fun BerandaScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     activeRoleLabel: String = "Owner",
-    onOpenModeSwitch: (() -> Unit)? = null
+    onOpenModeSwitch: (() -> Unit)? = null,
+    onOpenMonthlyOmzetReport: () -> Unit = { onNavigateTab(PosNavTab.HISTORI) }
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -165,15 +167,15 @@ fun BerandaScreen(
                             verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             RingkasanHariIniSection(uiState = uiState, columns = 2)
+                            OmzetBulanIniCard(
+                                uiState = uiState,
+                                onClick = onOpenMonthlyOmzetReport
+                            )
                             ArusKasSection(
                                 uiState = uiState,
                                 isExpanded = isCashflowExpanded,
                                 onToggleExpand = { isCashflowExpanded = !isCashflowExpanded },
                                 onInfoClick = { showCashflowInfoDialog = true }
-                            )
-                            NilaiStokCard(
-                                uiState = uiState,
-                                onClick = { onNavigateTab(PosNavTab.STOK) }
                             )
                             AktivitasTerakhirSection(
                                 aktivitas = uiState.aktivitasTerakhir,
@@ -195,15 +197,15 @@ fun BerandaScreen(
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 RingkasanHariIniSection(uiState = uiState, columns = 2)
-                                NilaiStokCard(
-                                    uiState = uiState,
-                                    onClick = { onNavigateTab(PosNavTab.STOK) }
-                                )
                             }
                             Column(
                                 modifier = Modifier.weight(0.95f),
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
+                                OmzetBulanIniCard(
+                                    uiState = uiState,
+                                    onClick = onOpenMonthlyOmzetReport
+                                )
                                 ArusKasSection(
                                     uiState = uiState,
                                     isExpanded = isCashflowExpanded,
@@ -269,17 +271,20 @@ private fun BerandaHeroHeader(
     }
 
     val accent = AppAccentTheme.fromCode(uiState.pengaturanToko.accentTheme)
+    val pageBackground = SubtleGrayBg
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(accent.lightPrimary, accent.lightDeep)
+                    0.0f to accent.lightDeep,
+                    0.46f to accent.lightPrimary,
+                    0.78f to lerp(accent.lightPrimary, pageBackground, 0.58f),
+                    1.0f to pageBackground
                 )
             )
-            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -843,17 +848,18 @@ private fun CashflowDetailRow(
 }
 
 @Composable
-private fun NilaiStokCard(
+private fun OmzetBulanIniCard(
     uiState: BerandaUiState,
     onClick: () -> Unit
 ) {
+    val isPositive = uiState.omzetBersihBulanIni >= 0L
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.22f)),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("beranda_stock_value_card")
+            .testTag("beranda_monthly_omzet_card")
     ) {
         Row(
             modifier = Modifier
@@ -875,7 +881,7 @@ private fun NilaiStokCard(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.Inventory2,
+                    imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                     contentDescription = null,
                     tint = EmeraldDeep,
                     modifier = Modifier.size(20.dp)
@@ -887,30 +893,34 @@ private fun NilaiStokCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "Nilai Stok Saat Ini",
+                    text = "Omset Bulan Ini (Setelah Kas)",
                     color = InkMuted,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = CurrencyFormatter.formatRupiah(uiState.totalNilaiStok),
-                    color = EmeraldDeep,
+                    text = CurrencyFormatter.formatRupiah(uiState.omzetBersihBulanIni),
+                    color = if (isPositive) EmeraldDeep else TerracottaRed,
                     fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${uiState.totalBahan} bahan baku • ${
-                        if (uiState.lowStockCount > 0) "${uiState.lowStockCount} stok menipis" else "Semua stok aman"
-                    }",
-                    color = if (uiState.lowStockCount > 0) AmberWarning else EmeraldPrimary,
+                    text = "Omset ${CurrencyFormatter.formatRupiah(uiState.omzetKotorBulanIni)} • Kas -${CurrencyFormatter.formatRupiah(uiState.kasBulanIni)}",
+                    color = EmeraldPrimary,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Lihat stok",
+                contentDescription = "Lihat laporan bulan ini",
                 tint = InkMuted
             )
         }

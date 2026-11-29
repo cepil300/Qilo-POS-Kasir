@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
@@ -14,7 +15,13 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+enum class StokSubTab(val label: String) {
+    BAHAN_BAKU("Bahan Baku"),
+    PRODUK_JADI("Stok Produk Jadi")
+}
+
 data class BahanUiState(
+    val activeSubTab: StokSubTab = StokSubTab.BAHAN_BAKU,
     val namaInput: String = "",
     val satuanInput: String = "gram",
     val jumlahStokInput: String = "",
@@ -23,6 +30,8 @@ data class BahanUiState(
     val onlyLowStock: Boolean = false,
     val allBahan: List<BahanBaku> = emptyList(),
     val filteredBahan: List<BahanBaku> = emptyList(),
+    val allProdukJadi: List<Menu> = emptyList(),
+    val filteredProdukJadi: List<Menu> = emptyList(),
     val suggestions: List<BahanBaku> = emptyList(),
     val matchedExisting: BahanBaku? = null,
     val pengaturanToko: PengaturanToko = PengaturanToko(),
@@ -56,6 +65,7 @@ data class BahanUiState(
 }
 
 private data class BahanDraft(
+    val activeSubTab: StokSubTab = StokSubTab.BAHAN_BAKU,
     val namaInput: String = "",
     val satuanInput: String = "gram",
     val jumlahStokInput: String = "",
@@ -71,9 +81,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     val uiState: StateFlow<BahanUiState> = combine(
         repository.allBahan,
+        repository.allMenuWithResep,
         repository.pengaturanToko,
         draft
-    ) { allBahan, pengaturanToko, d ->
+    ) { allBahan, allMenuWithResep, pengaturanToko, d ->
         val cleanName = d.namaInput.trim()
         val matched = if (cleanName.isNotEmpty()) {
             allBahan.find { it.nama.equals(cleanName, ignoreCase = true) }
@@ -83,13 +94,26 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             allBahan.filter { it.nama.contains(cleanName, ignoreCase = true) }.take(5)
         } else emptyList()
 
-        val filtered = allBahan.filter { b ->
+        val filteredBahan = allBahan.filter { b ->
             val matchSearch = d.searchQuery.isBlank() || b.nama.contains(d.searchQuery, ignoreCase = true)
             val matchLow = !d.onlyLowStock || b.stok <= b.batasMinimum
             matchSearch && matchLow
         }
 
+        val allProdukJadi = allMenuWithResep
+            .map { it.menu }
+            .filter { it.isProdukJadi }
+
+        val filteredProdukJadi = allProdukJadi.filter { m ->
+            val matchSearch = d.searchQuery.isBlank() ||
+                m.nama.contains(d.searchQuery, ignoreCase = true) ||
+                m.kategori.contains(d.searchQuery, ignoreCase = true)
+            val matchLow = !d.onlyLowStock || m.stokLangsung <= m.stokMinimumLangsung
+            matchSearch && matchLow
+        }
+
         BahanUiState(
+            activeSubTab = d.activeSubTab,
             namaInput = d.namaInput,
             satuanInput = matched?.satuan ?: d.satuanInput,
             jumlahStokInput = d.jumlahStokInput,
@@ -97,7 +121,9 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             searchQuery = d.searchQuery,
             onlyLowStock = d.onlyLowStock,
             allBahan = allBahan,
-            filteredBahan = filtered,
+            filteredBahan = filteredBahan,
+            allProdukJadi = allProdukJadi,
+            filteredProdukJadi = filteredProdukJadi,
             suggestions = suggestions,
             matchedExisting = matched,
             pengaturanToko = pengaturanToko,
@@ -108,6 +134,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = BahanUiState()
     )
+
+    fun onSubTabChange(tab: StokSubTab) {
+        draft.update { it.copy(activeSubTab = tab) }
+    }
 
     fun onNamaChange(nama: String) {
         draft.update { it.copy(namaInput = nama) }
@@ -234,6 +264,46 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         viewModelScope.launch {
             repository.deleteBahan(bahan)
             draft.update { it.copy(feedbackMessage = "Bahan '${bahan.nama}' dihapus.") }
+        }
+    }
+
+    fun restockProdukJadi(menu: Menu, jumlahTambah: Double, hargaBeliPerPcs: Long) {
+        if (uiState.value.isKaryawanMode) {
+            draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan melakukan restock.") }
+            return
+        }
+        if (jumlahTambah <= 0.0) {
+            draft.update { it.copy(feedbackMessage = "Jumlah restock harus lebih dari 0.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.restockProdukJadi(menu.id, jumlahTambah, hargaBeliPerPcs)
+                val qtyStr = if (jumlahTambah % 1.0 == 0.0) jumlahTambah.toInt().toString() else jumlahTambah.toString()
+                draft.update {
+                    it.copy(feedbackMessage = "Restock '${menu.nama}' berhasil (+$qtyStr pcs) & HPP diperbarui.")
+                }
+            } catch (e: Exception) {
+                draft.update { it.copy(feedbackMessage = e.message ?: "Gagal melakukan restock produk jadi.") }
+            }
+        }
+    }
+
+    fun catatWasteProdukJadi(menu: Menu, jumlahRusak: Double, alasan: String) {
+        if (jumlahRusak <= 0.0) {
+            draft.update { it.copy(feedbackMessage = "Jumlah rusak harus lebih dari 0.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.catatWasteProdukJadi(menu.id, jumlahRusak, alasan)
+                val qtyStr = if (jumlahRusak % 1.0 == 0.0) jumlahRusak.toInt().toString() else jumlahRusak.toString()
+                draft.update {
+                    it.copy(feedbackMessage = "Waste '${menu.nama}' (-$qtyStr pcs) dicatat.")
+                }
+            } catch (e: Exception) {
+                draft.update { it.copy(feedbackMessage = e.message ?: "Gagal mencatat waste produk jadi.") }
+            }
         }
     }
 }

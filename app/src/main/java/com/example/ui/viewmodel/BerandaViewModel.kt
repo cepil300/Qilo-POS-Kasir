@@ -47,6 +47,9 @@ data class BerandaUiState(
     val labaBersihHariIni: Long = 0L,
     val arusKasBersihHariIni: Long = 0L,
     val estimasiTunaiDiLaci: Long = 0L,
+    val omzetKotorBulanIni: Long = 0L,
+    val kasBulanIni: Long = 0L,
+    val omzetBersihBulanIni: Long = 0L,
     val totalNilaiStok: Long = 0L,
     val totalBahan: Int = 0,
     val lowStockCount: Int = 0,
@@ -112,8 +115,19 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         val arusKasBersih = penjualanHariIni - pengeluaranHariIni
         val estimasiTunaiDiLaci = omzetTunai - pengeluaranCashHariIni
 
-        val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() }
-        val lowStockCount = allBahan.count { it.stok <= it.batasMinimum }
+        val monthRange = CurrencyFormatter.getThisMonthRange()
+        val omzetKotorBulanIni = allTransaksi
+            .filter { it.transaksi.waktuTransaksi in monthRange.first..monthRange.second }
+            .sumOf { it.transaksi.totalBayar }
+        val kasBulanIni = allPengeluaran
+            .filter { it.waktu in monthRange.first..monthRange.second }
+            .sumOf { it.nominal }
+        val omzetBersihBulanIni = omzetKotorBulanIni - kasBulanIni
+
+        val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() } +
+            allMenu.filter { it.menu.isProdukJadi }.sumOf { (it.menu.stokLangsung * it.menu.hppLangsung).roundToLong() }
+        val lowStockCount = allBahan.count { it.stok <= it.batasMinimum } +
+            allMenu.count { it.menu.isProdukJadi && it.menu.stokLangsung <= it.menu.stokMinimumLangsung }
 
         val recentSales = allTransaksi.take(5).map { tw ->
             val firstMenu = tw.details.firstOrNull()?.namaMenu ?: "Pesanan"
@@ -177,6 +191,9 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             labaBersihHariIni = labaBersih,
             arusKasBersihHariIni = arusKasBersih,
             estimasiTunaiDiLaci = estimasiTunaiDiLaci,
+            omzetKotorBulanIni = omzetKotorBulanIni,
+            kasBulanIni = kasBulanIni,
+            omzetBersihBulanIni = omzetBersihBulanIni,
             totalNilaiStok = totalNilaiStok,
             totalBahan = allBahan.size,
             lowStockCount = lowStockCount,

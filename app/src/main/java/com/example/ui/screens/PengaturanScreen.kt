@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Category
@@ -152,6 +154,7 @@ import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.theme.TextSecondaryMocha
+import com.example.ui.viewmodel.KaryawanPinSubPage
 import com.example.ui.viewmodel.PengaturanPage
 import com.example.ui.viewmodel.PengaturanUiState
 import com.example.ui.viewmodel.PengaturanViewModel
@@ -166,6 +169,7 @@ import java.io.File
 fun PengaturanScreen(
     viewModel: PengaturanViewModel,
     onNavigateBack: () -> Unit,
+    onLogout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -205,18 +209,27 @@ fun PengaturanScreen(
 
             if (isPortrait) {
                 val activePage = uiState.activePage
+                val activeSubPage = if (activePage == PengaturanPage.KARYAWAN_PIN) {
+                    uiState.karyawanPinSubPage
+                } else {
+                    null
+                }
                 BackHandler(enabled = activePage != null) {
-                    viewModel.openPage(null)
+                    if (activeSubPage != null) {
+                        viewModel.openKaryawanPinSubPage(null)
+                    } else {
+                        viewModel.openPage(null)
+                    }
                 }
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     PengaturanTopBar(
-                        title = activePage?.title ?: "Pengaturan",
+                        title = activeSubPage?.title ?: activePage?.title ?: "Pengaturan",
                         onBack = {
-                            if (activePage != null) {
-                                viewModel.openPage(null)
-                            } else {
-                                onNavigateBack()
+                            when {
+                                activeSubPage != null -> viewModel.openKaryawanPinSubPage(null)
+                                activePage != null -> viewModel.openPage(null)
+                                else -> onNavigateBack()
                             }
                         }
                     )
@@ -226,6 +239,8 @@ fun PengaturanScreen(
                             uiState = uiState,
                             selectedPage = null,
                             onSelectPage = { page -> viewModel.openPage(page) },
+                            onVerifyResetPin = viewModel::verifyOwnerPin,
+                            onLogout = onLogout,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
@@ -259,6 +274,8 @@ fun PengaturanScreen(
                             uiState = uiState,
                             selectedPage = activePage,
                             onSelectPage = { page -> viewModel.openPage(page) },
+                            onVerifyResetPin = viewModel::verifyOwnerPin,
+                            onLogout = onLogout,
                             modifier = Modifier
                                 .weight(0.38f)
                                 .fillMaxHeight()
@@ -329,10 +346,16 @@ private fun SettingsOverviewList(
     uiState: PengaturanUiState,
     selectedPage: PengaturanPage?,
     onSelectPage: (PengaturanPage) -> Unit,
+    onVerifyResetPin: (String) -> Boolean,
+    onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var showResetPinDialog by remember { mutableStateOf(false) }
+    var resetPinInput by remember { mutableStateOf("") }
+    var resetPinError by remember { mutableStateOf<String?>(null) }
+    var showResetPinText by remember { mutableStateOf(false) }
     val p = uiState.pengaturan
     val lastBackupSubtitle = if (p.lastBackupAt > 0L) {
         "Terakhir: ${CurrencyFormatter.formatDateTime(p.lastBackupAt)}"
@@ -437,21 +460,16 @@ private fun SettingsOverviewList(
             SettingsSectionGroup(title = "BACKUP & PEMULIHAN") {
                 SettingsRowItem(
                     icon = Icons.Outlined.CloudDone,
-                    title = "Backup Lokal Tersedia",
+                    title = "Backup",
                     titleColor = EmeraldPrimary,
-                    subtitle = lastBackupSubtitle,
-                    isSelected = false,
-                    onClick = { onSelectPage(PengaturanPage.RIWAYAT_BACKUP) },
-                    testTag = "settings_row_backup_status"
-                )
-                SettingsRowDivider()
-                SettingsRowItem(
-                    icon = Icons.Outlined.History,
-                    title = "Riwayat Backup",
-                    subtitle = "${uiState.backupFiles.size} file backup tersimpan",
+                    subtitle = if (p.lastBackupAt > 0L) {
+                        "$lastBackupSubtitle • ${uiState.backupFiles.size} file"
+                    } else {
+                        "Belum pernah backup • ${uiState.backupFiles.size} file"
+                    },
                     isSelected = selectedPage == PengaturanPage.RIWAYAT_BACKUP,
                     onClick = { onSelectPage(PengaturanPage.RIWAYAT_BACKUP) },
-                    testTag = "settings_row_riwayat_backup"
+                    testTag = "settings_row_backup"
                 )
                 SettingsRowDivider()
                 SettingsRowItem(
@@ -461,6 +479,25 @@ private fun SettingsOverviewList(
                     isSelected = selectedPage == PengaturanPage.RESTORE_DATA,
                     onClick = { onSelectPage(PengaturanPage.RESTORE_DATA) },
                     testTag = "settings_row_restore"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.RestartAlt,
+                    title = "Reset Data & Database",
+                    subtitle = "Hapus transaksi atau reset seluruh data",
+                    isSelected = selectedPage == PengaturanPage.RESET_DATA,
+                    onClick = {
+                        if (selectedPage != PengaturanPage.RESET_DATA) {
+                            resetPinInput = ""
+                            resetPinError = null
+                            showResetPinText = false
+                            showResetPinDialog = true
+                        }
+                    },
+                    testTag = "settings_row_reset_data",
+                    titleColor = TerracottaRed,
+                    iconBgColor = TerracottaContainer.copy(alpha = 0.65f),
+                    iconTintColor = TerracottaRed
                 )
             }
         }
@@ -536,17 +573,17 @@ private fun SettingsOverviewList(
             }
         }
 
-        // Bottom Red Outlined Button: Reset Data & Database
+        // Bottom Button: Logout (langsung ke menu login)
         item {
             Surface(
-                onClick = { onSelectPage(PengaturanPage.RESET_DATA) },
+                onClick = onLogout,
                 shape = RoundedCornerShape(14.dp),
                 color = CanvasWhite,
-                border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.5f)),
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
-                    .testTag("settings_row_reset_data")
+                    .testTag("settings_row_logout")
             ) {
                 Row(
                     modifier = Modifier
@@ -556,15 +593,15 @@ private fun SettingsOverviewList(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.RestartAlt,
+                        imageVector = Icons.AutoMirrored.Filled.Logout,
                         contentDescription = null,
-                        tint = TerracottaRed,
+                        tint = EmeraldPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Reset Data & Database",
-                        color = TerracottaRed,
+                        text = "Logout",
+                        color = EmeraldPrimary,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 15.sp
                     )
@@ -606,6 +643,117 @@ private fun SettingsOverviewList(
                     )
                 }
             }
+        }
+    }
+
+    if (showResetPinDialog) {
+        if (!p.hasOwnerPin()) {
+            AlertDialog(
+                onDismissRequest = { showResetPinDialog = false },
+                containerColor = CanvasWhite,
+                title = { Text("PIN Owner Diperlukan", fontWeight = FontWeight.Bold) },
+                text = {
+                    Text("Buat PIN Owner 6 digit terlebih dahulu di menu Manajemen Karyawan & PIN sebelum mengakses Reset Data & Database.")
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showResetPinDialog = false
+                            onSelectPage(PengaturanPage.KARYAWAN_PIN)
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                    ) {
+                        Text("Buat PIN Owner", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showResetPinDialog = false }) {
+                        Text("Batal", color = InkMuted)
+                    }
+                }
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = { showResetPinDialog = false },
+                containerColor = CanvasWhite,
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = TerracottaRed
+                        )
+                        Text("Verifikasi PIN Owner", fontWeight = FontWeight.Bold)
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Masukkan 6 digit PIN Owner untuk membuka menu Reset Data & Database.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkMuted
+                        )
+                        OutlinedTextField(
+                            value = resetPinInput,
+                            onValueChange = {
+                                resetPinInput = it.filter { ch -> ch.isDigit() }.take(6)
+                                resetPinError = null
+                            },
+                            label = { Text("PIN Owner (6 Digit)") },
+                            singleLine = true,
+                            visualTransformation = if (showResetPinText) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            trailingIcon = {
+                                IconButton(onClick = { showResetPinText = !showResetPinText }) {
+                                    Icon(
+                                        imageVector = if (showResetPinText) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showResetPinText) "Sembunyikan PIN" else "Tampilkan PIN",
+                                        tint = InkMuted
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reset_pin_input")
+                        )
+                        if (resetPinError != null) {
+                            Text(
+                                text = resetPinError!!,
+                                color = TerracottaRed,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (onVerifyResetPin(resetPinInput)) {
+                                showResetPinDialog = false
+                                resetPinInput = ""
+                                resetPinError = null
+                                onSelectPage(PengaturanPage.RESET_DATA)
+                            } else {
+                                resetPinError = "PIN Owner salah. Silakan coba lagi."
+                            }
+                        },
+                        enabled = resetPinInput.length == 6,
+                        colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                        modifier = Modifier.testTag("confirm_reset_pin_button")
+                    ) {
+                        Text("Lanjutkan", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showResetPinDialog = false }) {
+                        Text("Batal", color = InkMuted)
+                    }
+                }
+            )
         }
     }
 
@@ -684,7 +832,9 @@ private fun SettingsRowItem(
     isSelected: Boolean,
     onClick: () -> Unit,
     testTag: String,
-    titleColor: Color = InkDark
+    titleColor: Color = InkDark,
+    iconBgColor: Color = MintContainer,
+    iconTintColor: Color = EmeraldPrimary
 ) {
     Row(
         modifier = Modifier
@@ -700,13 +850,13 @@ private fun SettingsRowItem(
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MintContainer),
+                .background(iconBgColor),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = EmeraldPrimary,
+                tint = iconTintColor,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -752,7 +902,7 @@ private fun PengaturanDetailHost(
 ) {
     when (page) {
         PengaturanPage.PROFIL_TOKO -> ProfilTokoPanel(uiState = uiState, viewModel = viewModel)
-        PengaturanPage.KARYAWAN_PIN -> KaryawanPinPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.KARYAWAN_PIN -> KaryawanPinPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.TAMPILAN -> TampilanPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.KATEGORI -> KategoriManagementPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.STRUK -> StrukSettingsPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
@@ -1409,7 +1559,7 @@ private fun RestoreDataPanel(
             color = InkDark
         )
         Text(
-            text = "Pilih file backup KopiKasir (.db) dari penyimpanan perangkat atau dari daftar Riwayat Backup di aplikasi.",
+            text = "Pilih file backup KopiKasir (.db) dari penyimpanan perangkat atau dari daftar Backup di aplikasi.",
             color = InkMuted,
             fontSize = 13.sp
         )
@@ -1429,7 +1579,7 @@ private fun RestoreDataPanel(
 
         if (uiState.backupFiles.isNotEmpty()) {
             Text(
-                text = "Atau pulihkan dari Riwayat Backup:",
+                text = "Atau pulihkan dari daftar Backup:",
                 fontWeight = FontWeight.SemiBold,
                 color = InkDark,
                 fontSize = 14.sp
@@ -2298,16 +2448,98 @@ private fun ResetDataPanel(
 @Composable
 private fun KaryawanPinPanel(
     uiState: PengaturanUiState,
-    viewModel: PengaturanViewModel
+    viewModel: PengaturanViewModel,
+    isPortrait: Boolean
+) {
+    when (uiState.karyawanPinSubPage) {
+        null -> KaryawanPinSubMenu(
+            uiState = uiState,
+            onSelectSubPage = viewModel::openKaryawanPinSubPage
+        )
+        KaryawanPinSubPage.OWNER_PIN -> OwnerPinSubPanel(
+            uiState = uiState,
+            viewModel = viewModel,
+            showInlineBack = !isPortrait,
+            onBackToSubMenu = { viewModel.openKaryawanPinSubPage(null) }
+        )
+        KaryawanPinSubPage.KARYAWAN_PIN -> KaryawanPinSubPanel(
+            uiState = uiState,
+            viewModel = viewModel,
+            showInlineBack = !isPortrait,
+            onBackToSubMenu = { viewModel.openKaryawanPinSubPage(null) }
+        )
+    }
+}
+
+@Composable
+private fun KaryawanPinSubMenu(
+    uiState: PengaturanUiState,
+    onSelectSubPage: (KaryawanPinSubPage) -> Unit
+) {
+    val hasOwnerPin = uiState.pengaturan.hasOwnerPin()
+    val activeKaryawanCount = uiState.karyawanList.count { it.isActive }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SubtleGrayBg)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text(
+            text = "Pilih pengaturan akses & PIN yang ingin Anda ubah:",
+            style = MaterialTheme.typography.bodyMedium,
+            color = InkMuted
+        )
+
+        SettingsSectionGroup(title = "PILIHAN PENGATURAN PIN") {
+            SettingsRowItem(
+                icon = Icons.Outlined.AdminPanelSettings,
+                title = "Ubah PIN Owner",
+                subtitle = if (hasOwnerPin) {
+                    "PIN Owner aktif • Ubah PIN 6 digit & pertanyaan Lupa PIN"
+                } else {
+                    "PIN Owner belum dibuat • Buat PIN Owner 6 digit"
+                },
+                isSelected = false,
+                onClick = { onSelectSubPage(KaryawanPinSubPage.OWNER_PIN) },
+                testTag = "submenu_ubah_pin_owner"
+            )
+            SettingsRowDivider()
+            SettingsRowItem(
+                icon = Icons.Outlined.Badge,
+                title = "Ubah PIN Karyawan",
+                subtitle = "$activeKaryawanCount kasir aktif • Tambah, ubah PIN & kelola kasir",
+                isSelected = false,
+                onClick = { onSelectSubPage(KaryawanPinSubPage.KARYAWAN_PIN) },
+                testTag = "submenu_ubah_pin_karyawan"
+            )
+        }
+    }
+}
+
+@Composable
+private fun OwnerPinSubPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel,
+    showInlineBack: Boolean,
+    onBackToSubMenu: () -> Unit
 ) {
     var oldPinInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
+    var namaTokoInput by remember(uiState.pengaturan.namaToko) {
+        mutableStateOf(
+            if (uiState.pengaturan.namaToko == "KOPI KASIR") "" else uiState.pengaturan.namaToko
+        )
+    }
+    var securityQuestionInput by remember(uiState.pengaturan.securityQuestion) {
+        mutableStateOf(uiState.pengaturan.securityQuestion)
+    }
+    var securityAnswerInput by remember { mutableStateOf("") }
+    var securityPinConfirmInput by remember { mutableStateOf("") }
     var showOwnerPinText by remember { mutableStateOf(false) }
-
-    var newKaryawanNama by remember { mutableStateOf("") }
-    var newKaryawanPin by remember { mutableStateOf("") }
-    var deleteKaryawanTarget by remember { mutableStateOf<Karyawan?>(null) }
 
     Column(
         modifier = Modifier
@@ -2316,6 +2548,29 @@ private fun KaryawanPinPanel(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (showInlineBack) {
+            TextButton(
+                onClick = onBackToSubMenu,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("back_to_pin_submenu_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Kembali ke Pilihan Menu PIN",
+                    color = EmeraldPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
         val hasOwnerPin = uiState.pengaturan.hasOwnerPin()
 
         // Kartu 1: Buat atau Ubah PIN Owner (6 Digit)
@@ -2380,7 +2635,7 @@ private fun KaryawanPinPanel(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "PIN Owner belum dibuat. Buat PIN Owner 6 digit terlebih dahulu sebelum mengaktifkan Mode Karyawan.",
+                            text = "PIN Owner belum dibuat. Lengkapi Nama Toko, PIN Owner 6 digit, serta pertanyaan Lupa PIN.",
                             style = MaterialTheme.typography.labelMedium,
                             color = InkDark,
                             fontWeight = FontWeight.Medium,
@@ -2406,6 +2661,19 @@ private fun KaryawanPinPanel(
                     VisualTransformation.None
                 } else {
                     PasswordVisualTransformation()
+                }
+
+                if (!hasOwnerPin) {
+                    OutlinedTextField(
+                        value = namaTokoInput,
+                        onValueChange = { namaTokoInput = it },
+                        label = { Text("Nama Toko (Ditampilkan di Beranda)") },
+                        placeholder = { Text("Misal: Kedai Kopi Nusantara") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("owner_register_store_name_input")
+                    )
                 }
 
                 if (hasOwnerPin) {
@@ -2446,6 +2714,29 @@ private fun KaryawanPinPanel(
                         .testTag("owner_confirm_pin_input")
                 )
 
+                if (!hasOwnerPin) {
+                    OutlinedTextField(
+                        value = securityQuestionInput,
+                        onValueChange = { securityQuestionInput = it },
+                        label = { Text("Pertanyaan Lupa PIN (Buat Sendiri)") },
+                        placeholder = { Text("Misal: Nama ibu kandung? / Nama hewan peliharaan?") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("owner_register_security_question_input")
+                    )
+                    OutlinedTextField(
+                        value = securityAnswerInput,
+                        onValueChange = { securityAnswerInput = it },
+                        label = { Text("Jawaban Pertanyaan Lupa PIN") },
+                        placeholder = { Text("Jawaban untuk pemulihan PIN") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("owner_register_security_answer_input")
+                    )
+                }
+
                 Button(
                     onClick = {
                         if (hasOwnerPin) {
@@ -2455,16 +2746,29 @@ private fun KaryawanPinPanel(
                                 confirmPinInput = ""
                             }
                         } else {
-                            viewModel.createOwnerPin(newPinInput, confirmPinInput) {
+                            viewModel.createOwnerPin(
+                                newPin = newPinInput,
+                                confirmPin = confirmPinInput,
+                                namaToko = namaTokoInput,
+                                securityQuestion = securityQuestionInput,
+                                securityAnswer = securityAnswerInput
+                            ) {
                                 oldPinInput = ""
                                 newPinInput = ""
                                 confirmPinInput = ""
+                                securityAnswerInput = ""
                             }
                         }
                     },
-                    enabled = (if (hasOwnerPin) oldPinInput.length == 6 else true) &&
-                        newPinInput.length == 6 &&
-                        confirmPinInput.length == 6,
+                    enabled = if (hasOwnerPin) {
+                        oldPinInput.length == 6 && newPinInput.length == 6 && confirmPinInput.length == 6
+                    } else {
+                        namaTokoInput.isNotBlank() &&
+                            newPinInput.length == 6 &&
+                            confirmPinInput.length == 6 &&
+                            securityQuestionInput.isNotBlank() &&
+                            securityAnswerInput.isNotBlank()
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2481,7 +2785,138 @@ private fun KaryawanPinPanel(
             }
         }
 
-        // Kartu 2: Tambah & Daftar Karyawan
+        if (hasOwnerPin) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
+                border = BorderStroke(1.dp, OutlineWarm),
+                shape = MaterialTheme.shapes.large
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Pertanyaan Keamanan (Lupa PIN)",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark
+                    )
+                    Text(
+                        text = if (uiState.pengaturan.securityQuestion.isNotBlank()) {
+                            "Pertanyaan aktif: \"${uiState.pengaturan.securityQuestion}\""
+                        } else {
+                            "Belum diatur. Buat pertanyaan keamanan sendiri untuk fitur Lupa PIN di halaman login."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (uiState.pengaturan.securityQuestion.isNotBlank()) EmeraldDeep else AmberWarning
+                    )
+                    OutlinedTextField(
+                        value = securityPinConfirmInput,
+                        onValueChange = { securityPinConfirmInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                        label = { Text("PIN Owner Saat Ini (6 Digit)") },
+                        singleLine = true,
+                        visualTransformation = if (showOwnerPinText) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("security_question_pin_input")
+                    )
+                    OutlinedTextField(
+                        value = securityQuestionInput,
+                        onValueChange = { securityQuestionInput = it },
+                        label = { Text("Pertanyaan Lupa PIN") },
+                        placeholder = { Text("Misal: Nama ibu kandung? / Hewan peliharaan?") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("security_question_input")
+                    )
+                    OutlinedTextField(
+                        value = securityAnswerInput,
+                        onValueChange = { securityAnswerInput = it },
+                        label = { Text("Jawaban Baru") },
+                        placeholder = { Text("Masukkan jawaban pertanyaan") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("security_answer_input")
+                    )
+                    Button(
+                        onClick = {
+                            viewModel.updateOwnerSecurityQuestion(
+                                currentPin = securityPinConfirmInput,
+                                question = securityQuestionInput,
+                                answer = securityAnswerInput
+                            ) {
+                                securityPinConfirmInput = ""
+                                securityAnswerInput = ""
+                            }
+                        },
+                        enabled = securityPinConfirmInput.length == 6 &&
+                            securityQuestionInput.isNotBlank() &&
+                            securityAnswerInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("save_security_question_button")
+                    ) {
+                        Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Simpan Pertanyaan Lupa PIN", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KaryawanPinSubPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel,
+    showInlineBack: Boolean,
+    onBackToSubMenu: () -> Unit
+) {
+    var newKaryawanNama by remember { mutableStateOf("") }
+    var newKaryawanPin by remember { mutableStateOf("") }
+    var editPinTarget by remember { mutableStateOf<Karyawan?>(null) }
+    var editPinInput by remember { mutableStateOf("") }
+    var deleteKaryawanTarget by remember { mutableStateOf<Karyawan?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (showInlineBack) {
+            TextButton(
+                onClick = onBackToSubMenu,
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("back_to_pin_submenu_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Kembali ke Pilihan Menu PIN",
+                    color = EmeraldPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        // Kartu: Tambah & Ubah PIN Karyawan
         Card(
             colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
             border = BorderStroke(1.dp, OutlineWarm),
@@ -2513,13 +2948,13 @@ private fun KaryawanPinPanel(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Daftar Karyawan / Kasir",
+                            text = "Daftar & Ubah PIN Karyawan",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = EspressoDark
                         )
                         Text(
-                            text = "Karyawan aktif dapat dipilih untuk masuk ke Mode Karyawan dan tercatat di struk.",
+                            text = "Tambah karyawan baru atau ketuk ikon edit untuk mengubah PIN kasir.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondaryMocha
                         )
@@ -2591,7 +3026,7 @@ private fun KaryawanPinPanel(
                                         .fillMaxWidth()
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -2625,6 +3060,22 @@ private fun KaryawanPinPanel(
                                         )
                                     }
 
+                                    IconButton(
+                                        onClick = {
+                                            editPinTarget = karyawan
+                                            editPinInput = karyawan.pin
+                                        },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .testTag("edit_karyawan_pin_${karyawan.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Edit,
+                                            contentDescription = "Ubah PIN ${karyawan.nama}",
+                                            tint = EmeraldPrimary
+                                        )
+                                    }
+
                                     Switch(
                                         checked = karyawan.isActive,
                                         onCheckedChange = { viewModel.toggleKaryawanActive(karyawan) },
@@ -2653,6 +3104,45 @@ private fun KaryawanPinPanel(
                 }
             }
         }
+    }
+
+    editPinTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editPinTarget = null },
+            containerColor = CanvasWhite,
+            title = { Text("Ubah PIN ${target.nama}", fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = editPinInput,
+                    onValueChange = { editPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("PIN Baru (4-6 Digit Angka)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_edit_karyawan_pin_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateKaryawanPin(target, editPinInput) {
+                            editPinTarget = null
+                        }
+                    },
+                    enabled = editPinInput.length in 4..6,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    modifier = Modifier.testTag("dialog_save_karyawan_pin_button")
+                ) {
+                    Text("Simpan PIN")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editPinTarget = null }) {
+                    Text("Batal", color = InkMuted)
+                }
+            }
+        )
     }
 
     deleteKaryawanTarget?.let { target ->

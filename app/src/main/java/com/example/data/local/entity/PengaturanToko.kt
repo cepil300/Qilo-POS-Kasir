@@ -21,7 +21,9 @@ data class PengaturanToko(
     val accentTheme: String = "QILO_BLUE",
     val ownerPin: String = "",
     val activeRole: String = "OWNER",
-    val activeKaryawanNama: String = "Owner"
+    val activeKaryawanNama: String = "Owner",
+    val securityQuestion: String = "",
+    val securityAnswer: String = ""
 )
 
 fun PengaturanToko.hasOwnerPin(): Boolean =

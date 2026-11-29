@@ -209,7 +209,8 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         val keuntunganBersih = omzetKotor - totalHppGabungan - totalKasKecil
         val arusKasBersih = omzetKotor - totalKasKecil
         val estimasiTunai = omzetTunai - totalKasKecilCash
-        val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() }
+        val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() } +
+            allMenus.filter { it.menu.isProdukJadi }.sumOf { (it.menu.stokLangsung * it.menu.hppLangsung).roundToLong() }
 
         // Hitung Laba per Produk
         val profitAccumulator = linkedMapOf<Long, MutableList<com.example.data.local.entity.DetailTransaksi>>()
@@ -324,6 +325,11 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
             return
         }
         selectedPeriod.value = period
+    }
+
+    fun openLaporan(tab: LaporanMainTab, period: PeriodeFilter) {
+        activeMainTab.value = tab
+        onSelectPeriod(period)
     }
 
     fun onSelectCustomDateRange(startMillis: Long, endMillis: Long) {

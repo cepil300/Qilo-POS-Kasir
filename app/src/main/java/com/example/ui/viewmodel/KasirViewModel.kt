@@ -169,7 +169,8 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         val addOns = catalog.addOns
         val bahanList = catalog.bahanList
         val bahanMap = bahanList.associateBy { it.id }
-        val allocated = computeAllocatedBahan(draft.cartItems)
+        val allocatedBahan = computeAllocatedBahan(draft.cartItems)
+        val allocatedProdukJadi = computeAllocatedProdukJadi(draft.cartItems)
 
         val orderedCategoryNames = catalog.kategoriList.map { it.nama }
         val extraMenuCats = menus.map { it.menu.kategori }
@@ -191,7 +192,12 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         }
 
         val menuCards = filteredMenus.map { mwr ->
-            val maxPortions = computeMaxAdditionalPortions(mwr, bahanMap, allocated)
+            val maxPortions = computeMaxAdditionalPortions(
+                menuWithResep = mwr,
+                bahanMap = bahanMap,
+                allocatedInCart = allocatedBahan,
+                allocatedProdukJadi = allocatedProdukJadi
+            )
             MenuCardUi(
                 menuWithResep = mwr,
                 isTersedia = maxPortions >= 1,
@@ -206,7 +212,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             menuCards = menuCards,
             allAddOns = addOns,
             bahanMap = bahanMap,
-            cartAllocatedBahan = allocated,
+            cartAllocatedBahan = allocatedBahan,
             cartItems = draft.cartItems,
             holdOrders = holdOrders,
             activeHoldOrderId = draft.activeHoldOrderId,
@@ -285,10 +291,24 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         extraQty: Int = 1
     ): Pair<Boolean, String?> {
         val currentState = uiState.value
+
+        if (menuWithResep.menu.isProdukJadi) {
+            val alreadyInCart = currentState.cartItems
+                .filter { it.menuWithResep.menu.id == menuWithResep.menu.id }
+                .sumOf { it.qty }
+            val currentStok = menuWithResep.menu.stokLangsung.coerceAtLeast(0.0)
+            if (alreadyInCart + extraQty > currentStok + 1e-6) {
+                val sisaBebas = (currentStok - alreadyInCart).coerceAtLeast(0.0)
+                return false to "Stok ${menuWithResep.menu.nama} habis/kurang! Sisa tersedia: ${CurrencyFormatter.formatStok(sisaBebas, "pcs")}."
+            }
+        }
+
         val allocated = currentState.cartAllocatedBahan
         val neededPerUnit = mutableMapOf<Long, Double>()
-        menuWithResep.resepList.forEach { r ->
-            neededPerUnit[r.bahan.id] = (neededPerUnit[r.bahan.id] ?: 0.0) + r.resep.jumlahPakai
+        if (!menuWithResep.menu.isProdukJadi) {
+            menuWithResep.resepList.forEach { r ->
+                neededPerUnit[r.bahan.id] = (neededPerUnit[r.bahan.id] ?: 0.0) + r.resep.jumlahPakai
+            }
         }
         addOns.forEach { ao ->
             ao.resepList.forEach { r ->
@@ -547,8 +567,10 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
     private fun computeAllocatedBahan(cartItems: List<CartItem>): Map<Long, Double> {
         val map = mutableMapOf<Long, Double>()
         for (item in cartItems) {
-            for (r in item.menuWithResep.resepList) {
-                map[r.bahan.id] = (map[r.bahan.id] ?: 0.0) + (r.resep.jumlahPakai * item.qty)
+            if (!item.menuWithResep.menu.isProdukJadi) {
+                for (r in item.menuWithResep.resepList) {
+                    map[r.bahan.id] = (map[r.bahan.id] ?: 0.0) + (r.resep.jumlahPakai * item.qty)
+                }
             }
             for (ao in item.selectedAddOns) {
                 for (r in ao.resepList) {
@@ -559,11 +581,29 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         return map
     }
 
+    private fun computeAllocatedProdukJadi(cartItems: List<CartItem>): Map<Long, Int> {
+        val map = mutableMapOf<Long, Int>()
+        for (item in cartItems) {
+            if (item.menuWithResep.menu.isProdukJadi) {
+                val menuId = item.menuWithResep.menu.id
+                map[menuId] = (map[menuId] ?: 0) + item.qty
+            }
+        }
+        return map
+    }
+
     private fun computeMaxAdditionalPortions(
         menuWithResep: MenuWithResep,
         bahanMap: Map<Long, BahanBaku>,
-        allocatedInCart: Map<Long, Double>
+        allocatedInCart: Map<Long, Double>,
+        allocatedProdukJadi: Map<Long, Int>
     ): Int {
+        if (menuWithResep.menu.isProdukJadi) {
+            val currentStok = menuWithResep.menu.stokLangsung.coerceAtLeast(0.0)
+            val alreadyInCart = allocatedProdukJadi[menuWithResep.menu.id] ?: 0
+            val freeStok = (currentStok - alreadyInCart).coerceAtLeast(0.0)
+            return floor(freeStok + 1e-6).toInt().coerceAtLeast(0)
+        }
         if (menuWithResep.resepList.isEmpty()) return 999
         var minPortions = Int.MAX_VALUE
         for (r in menuWithResep.resepList) {

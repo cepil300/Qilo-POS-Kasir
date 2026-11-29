@@ -2,11 +2,11 @@ package com.example
 
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -98,6 +98,7 @@ import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
+import com.example.ui.screens.AccountSelectionScreen
 import com.example.ui.screens.BahanScreen
 import com.example.ui.screens.BerandaScreen
 import com.example.ui.screens.HistoriScreen
@@ -124,9 +125,11 @@ import com.example.ui.viewmodel.BahanViewModel
 import com.example.ui.viewmodel.BerandaViewModel
 import com.example.ui.viewmodel.HistoriViewModel
 import com.example.ui.viewmodel.KasirViewModel
+import com.example.ui.viewmodel.LaporanMainTab
 import com.example.ui.viewmodel.MenuViewModel
 import com.example.ui.viewmodel.PengaturanPage
 import com.example.ui.viewmodel.PengaturanViewModel
+import com.example.ui.viewmodel.PeriodeFilter
 import com.example.ui.viewmodel.PosViewModelFactory
 
 enum class PosNavTab(
@@ -141,7 +144,7 @@ enum class PosNavTab(
     STOK("Stok", Icons.Filled.Inventory2, Icons.Outlined.Inventory2)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -164,6 +167,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val pengaturan by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = PengaturanToko())
+            val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
             val themeMode = AppThemeMode.fromCode(pengaturan.themeMode)
             val accentTheme = AppAccentTheme.fromCode(pengaturan.accentTheme)
             val isDark = when (themeMode) {
@@ -173,6 +177,7 @@ class MainActivity : ComponentActivity() {
             }
 
             var showSplash by rememberSaveable { mutableStateOf(true) }
+            var isSessionUnlocked by rememberSaveable { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
                 if (showSplash) {
@@ -181,7 +186,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val useDarkBars = isDark && !showSplash
+            val useDarkBars = isDark && !showSplash && isSessionUnlocked
             LaunchedEffect(useDarkBars) {
                 enableEdgeToEdge(
                     statusBarStyle = if (useDarkBars) {
@@ -197,32 +202,91 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            KopiKasirTheme(
-                darkTheme = isDark,
-                accentTheme = accentTheme
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    KopiKasirPosApp(factory = factory, repository = repository)
-
-                    AnimatedVisibility(
-                        visible = showSplash,
-                        exit = fadeOut(animationSpec = tween(durationMillis = 320))
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (!isSessionUnlocked) {
+                    KopiKasirTheme(
+                        darkTheme = false,
+                        accentTheme = accentTheme
                     ) {
-                        Box(
+                        AccountSelectionScreen(
+                            pengaturan = pengaturan,
+                            activeKaryawanList = activeKaryawanList,
+                            onCreateOwnerPin = { newPin, namaToko, securityQuestion, securityAnswer ->
+                                val created = repository.createOwnerPin(
+                                    newPin = newPin,
+                                    namaToko = namaToko,
+                                    securityQuestion = securityQuestion,
+                                    securityAnswer = securityAnswer
+                                )
+                                if (created) {
+                                    isSessionUnlocked = true
+                                }
+                                created
+                            },
+                            onVerifyOwnerPin = { inputPin ->
+                                val ok = repository.switchToOwner(inputPin)
+                                if (ok) {
+                                    isSessionUnlocked = true
+                                }
+                                ok
+                            },
+                            onVerifySecurityAnswer = { answer ->
+                                repository.verifyOwnerSecurityAnswer(answer)
+                            },
+                            onResetOwnerPinWithAnswer = { answer, newPin ->
+                                val ok = repository.resetOwnerPinWithSecurityAnswer(answer, newPin)
+                                if (ok) {
+                                    isSessionUnlocked = true
+                                }
+                                ok
+                            },
+                            onLoginOwnerBiometric = {
+                                val ok = repository.switchToOwnerWithBiometric()
+                                if (ok) {
+                                    isSessionUnlocked = true
+                                }
+                                ok
+                            },
+                            onVerifyKaryawanPin = { karyawan, inputPin ->
+                                val ok = repository.verifyAndSwitchToKaryawan(karyawan.id, inputPin)
+                                if (ok) {
+                                    isSessionUnlocked = true
+                                }
+                                ok
+                            }
+                        )
+                    }
+                } else {
+                    KopiKasirTheme(
+                        darkTheme = isDark,
+                        accentTheme = accentTheme
+                    ) {
+                        KopiKasirPosApp(
+                            factory = factory,
+                            repository = repository,
+                            onLockToAccountPicker = { isSessionUnlocked = false }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showSplash,
+                    exit = fadeOut(animationSpec = tween(durationMillis = 320))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_qilo_splash),
+                            contentDescription = "Logo Splash Qilo",
+                            contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .fillMaxSize()
-                                .background(Color.White),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_qilo_splash),
-                                contentDescription = "Logo Splash Qilo",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.72f)
-                                    .widthIn(max = 320.dp)
-                            )
-                        }
+                                .fillMaxWidth(0.72f)
+                                .widthIn(max = 320.dp)
+                        )
                     }
                 }
             }
@@ -233,7 +297,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun KopiKasirPosApp(
     factory: PosViewModelFactory,
-    repository: PosRepository
+    repository: PosRepository,
+    onLockToAccountPicker: () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(PosNavTab.BERANDA) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
@@ -329,6 +394,11 @@ fun KopiKasirPosApp(
                 SettingsFullPage(
                     pengaturanViewModel = pengaturanViewModel,
                     onBack = { showSettingsScreen = false },
+                    onLogout = {
+                        showSettingsScreen = false
+                        pengaturanViewModel.openPage(null)
+                        onLockToAccountPicker()
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -340,7 +410,7 @@ fun KopiKasirPosApp(
                     topBar = {
                         if (selectedTab != PosNavTab.BERANDA || isKaryawanMode) {
                             PortraitRoleStatusBar(
-                                storeName = pengaturan.namaToko.ifBlank { "KopiKasir" },
+                                storeName = "Qilo Pos Kasir",
                                 roleLabel = roleLabel,
                                 isKaryawanMode = isKaryawanMode,
                                 onModeClick = ::onOpenModeBadge,
@@ -372,7 +442,11 @@ fun KopiKasirPosApp(
                                     onNavigateTab = ::onTabClick,
                                     onOpenSettings = ::onSettingsClick,
                                     activeRoleLabel = roleLabel,
-                                    onOpenModeSwitch = ::onOpenModeBadge
+                                    onOpenModeSwitch = ::onOpenModeBadge,
+                                    onOpenMonthlyOmzetReport = {
+                                        historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
+                                        onTabClick(PosNavTab.HISTORI)
+                                    }
                                 )
                                 PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
                                 PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
@@ -615,6 +689,11 @@ fun KopiKasirPosApp(
                         SettingsFullPage(
                             pengaturanViewModel = pengaturanViewModel,
                             onBack = { showSettingsScreen = false },
+                            onLogout = {
+                                showSettingsScreen = false
+                                pengaturanViewModel.openPage(null)
+                                onLockToAccountPicker()
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else if (isKaryawanMode && (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU)) {
@@ -626,7 +705,11 @@ fun KopiKasirPosApp(
                                 onNavigateTab = ::onTabClick,
                                 onOpenSettings = ::onSettingsClick,
                                 activeRoleLabel = roleLabel,
-                                onOpenModeSwitch = ::onOpenModeBadge
+                                onOpenModeSwitch = ::onOpenModeBadge,
+                                onOpenMonthlyOmzetReport = {
+                                    historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
+                                    onTabClick(PosNavTab.HISTORI)
+                                }
                             )
                             PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
                             PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
@@ -693,8 +776,13 @@ fun KopiKasirPosApp(
                 }
                 verified
             },
-            onCreateOwnerPin = { newPin ->
-                repository.createOwnerPin(newPin)
+            onCreateOwnerPin = { newPin, namaToko, securityQuestion, securityAnswer ->
+                repository.createOwnerPin(
+                    newPin = newPin,
+                    namaToko = namaToko,
+                    securityQuestion = securityQuestion,
+                    securityAnswer = securityAnswer
+                )
             },
             onOpenKaryawanSettings = {
                 showSwitchModeDialog = false
@@ -702,6 +790,12 @@ fun KopiKasirPosApp(
                 pendingOpenSettings = false
                 showSettingsScreen = true
                 pengaturanViewModel.openPage(PengaturanPage.KARYAWAN_PIN)
+            },
+            onSwitchToAccountPicker = {
+                showSwitchModeDialog = false
+                pendingUnlockedTab = null
+                pendingOpenSettings = false
+                onLockToAccountPicker()
             }
         )
     }
@@ -740,7 +834,9 @@ private fun PortraitRoleStatusBar(
                     color = InkDark,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("topbar_fixed_brand_title")
                 )
 
                 Row(
@@ -942,11 +1038,13 @@ private fun QiloSideNavItem(
 private fun SettingsFullPage(
     pengaturanViewModel: PengaturanViewModel,
     onBack: () -> Unit,
+    onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     PengaturanScreen(
         viewModel = pengaturanViewModel,
         onNavigateBack = onBack,
+        onLogout = onLogout,
         modifier = modifier
     )
 }

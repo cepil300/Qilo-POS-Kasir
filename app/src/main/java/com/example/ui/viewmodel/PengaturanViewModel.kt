@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import com.example.util.BackupFileInfo
 import com.example.util.BluetoothPrinterHelper
@@ -35,14 +36,20 @@ enum class PengaturanPage(val title: String) {
     KATEGORI("Kategori Menu"),
     STRUK("Pengaturan Struk"),
     NOTIFIKASI("Notifikasi"),
-    RIWAYAT_BACKUP("Riwayat Backup"),
+    RIWAYAT_BACKUP("Backup"),
     RESTORE_DATA("Restore Data"),
     PERANGKAT("Printer Bluetooth"),
     RESET_DATA("Pemeliharaan & Reset")
 }
 
+enum class KaryawanPinSubPage(val title: String) {
+    OWNER_PIN("Ubah PIN Owner"),
+    KARYAWAN_PIN("Ubah PIN Karyawan")
+}
+
 data class PengaturanUiState(
     val activePage: PengaturanPage? = null,
+    val karyawanPinSubPage: KaryawanPinSubPage? = null,
     val kategoriList: List<Kategori> = emptyList(),
     val karyawanList: List<Karyawan> = emptyList(),
     val newKategoriInput: String = "",
@@ -59,6 +66,7 @@ data class PengaturanUiState(
 
 private data class PengaturanDraft(
     val activePage: PengaturanPage? = null,
+    val karyawanPinSubPage: KaryawanPinSubPage? = null,
     val newKategoriInput: String = "",
     val editedPengaturan: PengaturanToko? = null,
     val backupFiles: List<BackupFileInfo> = emptyList(),
@@ -84,6 +92,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     ) { kategoriList, karyawanList, storedPengaturan, draft ->
         PengaturanUiState(
             activePage = draft.activePage,
+            karyawanPinSubPage = draft.karyawanPinSubPage,
             kategoriList = kategoriList,
             karyawanList = karyawanList,
             newKategoriInput = draft.newKategoriInput,
@@ -104,7 +113,11 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     )
 
     fun openPage(page: PengaturanPage?) {
-        draftState.update { it.copy(activePage = page) }
+        draftState.update { it.copy(activePage = page, karyawanPinSubPage = null) }
+    }
+
+    fun openKaryawanPinSubPage(subPage: KaryawanPinSubPage?) {
+        draftState.update { it.copy(karyawanPinSubPage = subPage) }
     }
 
     fun clearFeedback() {
@@ -158,6 +171,21 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun updateKaryawanPin(karyawan: Karyawan, newPin: String, onSuccess: () -> Unit = {}) {
+        val cleanPin = newPin.filter { it.isDigit() }
+        if (cleanPin.length !in 4..6) {
+            draftState.update { it.copy(feedbackMessage = "PIN kasir harus terdiri dari 4 sampai 6 digit angka.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.updateKaryawan(karyawan.copy(pin = cleanPin))
+            draftState.update {
+                it.copy(feedbackMessage = "PIN karyawan '${karyawan.nama}' berhasil diperbarui.")
+            }
+            onSuccess()
+        }
+    }
+
     fun deleteKaryawan(karyawan: Karyawan) {
         viewModelScope.launch {
             repository.deleteKaryawan(karyawan)
@@ -165,9 +193,19 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
-    fun createOwnerPin(newPin: String, confirmPin: String, onSuccess: () -> Unit = {}) {
+    fun createOwnerPin(
+        newPin: String,
+        confirmPin: String,
+        namaToko: String = "",
+        securityQuestion: String = "",
+        securityAnswer: String = "",
+        onSuccess: () -> Unit = {}
+    ) {
         val cleanNew = newPin.filter { it.isDigit() }
         val cleanConfirm = confirmPin.filter { it.isDigit() }
+        val cleanStore = namaToko.trim()
+        val cleanQuestion = securityQuestion.trim()
+        val cleanAnswer = securityAnswer.trim()
 
         if (cleanNew.length != 6) {
             draftState.update { it.copy(feedbackMessage = "PIN Owner harus tepat 6 digit angka.") }
@@ -177,9 +215,18 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             draftState.update { it.copy(feedbackMessage = "Konfirmasi PIN Owner tidak cocok.") }
             return
         }
+        if (cleanQuestion.isNotBlank() && cleanAnswer.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Jawaban pertanyaan keamanan wajib diisi.") }
+            return
+        }
 
         viewModelScope.launch {
-            val created = repository.createOwnerPin(cleanNew)
+            val created = repository.createOwnerPin(
+                newPin = cleanNew,
+                namaToko = cleanStore,
+                securityQuestion = cleanQuestion,
+                securityAnswer = cleanAnswer
+            )
             if (created) {
                 draftState.update {
                     it.copy(
@@ -190,6 +237,45 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 onSuccess()
             } else {
                 draftState.update { it.copy(feedbackMessage = "PIN Owner sudah ada. Gunakan ubah PIN.") }
+            }
+        }
+    }
+
+    fun updateOwnerSecurityQuestion(
+        currentPin: String,
+        question: String,
+        answer: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        val cleanPin = currentPin.filter { it.isDigit() }
+        val cleanQuestion = question.trim()
+        val cleanAnswer = answer.trim()
+
+        if (cleanPin.length != 6) {
+            draftState.update { it.copy(feedbackMessage = "Masukkan 6 digit PIN Owner saat ini.") }
+            return
+        }
+        if (cleanQuestion.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Pertanyaan keamanan wajib diisi.") }
+            return
+        }
+        if (cleanAnswer.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Jawaban keamanan wajib diisi.") }
+            return
+        }
+
+        viewModelScope.launch {
+            val updated = repository.updateOwnerSecurityQuestion(cleanPin, cleanQuestion, cleanAnswer)
+            if (updated) {
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        feedbackMessage = "Pertanyaan keamanan Lupa PIN berhasil disimpan."
+                    )
+                }
+                onSuccess()
+            } else {
+                draftState.update { it.copy(feedbackMessage = "PIN Owner saat ini tidak sesuai.") }
             }
         }
     }
@@ -226,6 +312,12 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 draftState.update { it.copy(feedbackMessage = "PIN Owner lama tidak sesuai.") }
             }
         }
+    }
+
+    fun verifyOwnerPin(inputPin: String): Boolean {
+        val current = uiState.value.pengaturan
+        val cleanPin = inputPin.filter { it.isDigit() }
+        return current.hasOwnerPin() && current.ownerPin == cleanPin
     }
 
     // --- Manajemen Kategori ---

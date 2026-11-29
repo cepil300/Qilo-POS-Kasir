@@ -116,6 +116,20 @@ class PosRepository(
         return true
     }
 
+    suspend fun verifyAndSwitchToKaryawan(karyawanId: Long, inputPin: String): Boolean {
+        val current = getPengaturanOnce()
+        if (!current.hasOwnerPin()) return false
+        val karyawan = karyawanDao.getKaryawanById(karyawanId) ?: return false
+        if (!karyawan.isActive || karyawan.pin != inputPin) return false
+        savePengaturan(
+            current.copy(
+                activeRole = "KARYAWAN",
+                activeKaryawanNama = karyawan.nama.trim().ifBlank { "Karyawan" }
+            )
+        )
+        return true
+    }
+
     suspend fun switchToOwner(inputPin: String): Boolean {
         val current = getPengaturanOnce()
         if (!current.hasOwnerPin() || current.ownerPin != inputPin) return false
@@ -128,11 +142,82 @@ class PosRepository(
         return true
     }
 
-    suspend fun createOwnerPin(newPin: String): Boolean {
+    suspend fun switchToOwnerWithBiometric(): Boolean {
+        val current = getPengaturanOnce()
+        if (!current.hasOwnerPin()) return false
+        savePengaturan(
+            current.copy(
+                activeRole = "OWNER",
+                activeKaryawanNama = "Owner"
+            )
+        )
+        return true
+    }
+
+    suspend fun createOwnerPin(
+        newPin: String,
+        namaToko: String = "",
+        securityQuestion: String = "",
+        securityAnswer: String = ""
+    ): Boolean {
         val current = getPengaturanOnce()
         if (current.hasOwnerPin()) return false
         if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
-        savePengaturan(current.copy(ownerPin = newPin))
+        val cleanNamaToko = namaToko.trim()
+        val cleanQuestion = securityQuestion.trim()
+        val cleanAnswer = securityAnswer.trim()
+        savePengaturan(
+            current.copy(
+                namaToko = if (cleanNamaToko.isNotBlank()) cleanNamaToko else current.namaToko,
+                ownerPin = newPin,
+                securityQuestion = cleanQuestion,
+                securityAnswer = cleanAnswer,
+                activeRole = "OWNER",
+                activeKaryawanNama = "Owner"
+            )
+        )
+        return true
+    }
+
+    suspend fun verifyOwnerSecurityAnswer(answer: String): Boolean {
+        val current = getPengaturanOnce()
+        if (!current.hasOwnerPin()) return false
+        if (current.securityQuestion.isBlank() || current.securityAnswer.isBlank()) return false
+        return current.securityAnswer.trim().equals(answer.trim(), ignoreCase = true)
+    }
+
+    suspend fun resetOwnerPinWithSecurityAnswer(answer: String, newPin: String): Boolean {
+        val current = getPengaturanOnce()
+        if (!current.hasOwnerPin()) return false
+        if (current.securityQuestion.isBlank() || current.securityAnswer.isBlank()) return false
+        if (!current.securityAnswer.trim().equals(answer.trim(), ignoreCase = true)) return false
+        if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
+        savePengaturan(
+            current.copy(
+                ownerPin = newPin,
+                activeRole = "OWNER",
+                activeKaryawanNama = "Owner"
+            )
+        )
+        return true
+    }
+
+    suspend fun updateOwnerSecurityQuestion(
+        currentPin: String,
+        securityQuestion: String,
+        securityAnswer: String
+    ): Boolean {
+        val current = getPengaturanOnce()
+        if (!current.hasOwnerPin() || current.ownerPin != currentPin) return false
+        val cleanQuestion = securityQuestion.trim()
+        val cleanAnswer = securityAnswer.trim()
+        if (cleanQuestion.isBlank() || cleanAnswer.isBlank()) return false
+        savePengaturan(
+            current.copy(
+                securityQuestion = cleanQuestion,
+                securityAnswer = cleanAnswer
+            )
+        )
         return true
     }
 
@@ -155,7 +240,11 @@ class PosRepository(
         hargaJual: Long,
         komposisi: List<Pair<Long, Double>>,
         hasAddOn: Boolean = false,
-        allowedAddOnIds: List<Long> = emptyList()
+        allowedAddOnIds: List<Long> = emptyList(),
+        isProdukJadi: Boolean = false,
+        stokLangsung: Double = 0.0,
+        stokMinimumLangsung: Double = 5.0,
+        hppLangsung: Long = 0L
     ): Long = menuDao.saveMenuWithResep(
         menuId = menuId,
         nama = nama,
@@ -163,7 +252,31 @@ class PosRepository(
         hargaJual = hargaJual,
         komposisi = komposisi,
         hasAddOn = hasAddOn,
-        allowedAddOnIds = allowedAddOnIds
+        allowedAddOnIds = allowedAddOnIds,
+        isProdukJadi = isProdukJadi,
+        stokLangsung = stokLangsung,
+        stokMinimumLangsung = stokMinimumLangsung,
+        hppLangsung = hppLangsung
+    )
+
+    suspend fun restockProdukJadi(
+        menuId: Long,
+        jumlahTambah: Double,
+        hargaBeliPerPcs: Long
+    ): Menu = menuDao.restockProdukJadi(
+        menuId = menuId,
+        jumlahTambah = jumlahTambah,
+        hargaBeliPerPcs = hargaBeliPerPcs
+    )
+
+    suspend fun catatWasteProdukJadi(
+        menuId: Long,
+        jumlahRusak: Double,
+        alasan: String
+    ): LogWaste = menuDao.catatWasteProdukJadi(
+        menuId = menuId,
+        jumlahRusak = jumlahRusak,
+        alasan = alasan
     )
 
     suspend fun deleteMenu(menu: Menu) = menuDao.deleteMenu(menu)

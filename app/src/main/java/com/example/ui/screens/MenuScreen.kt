@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Delete
@@ -55,6 +56,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -79,13 +83,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.Kategori
+import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuWithResep
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.CaramelAccent
@@ -110,6 +118,7 @@ import com.example.ui.viewmodel.MenuItemType
 import com.example.ui.viewmodel.MenuUiState
 import com.example.ui.viewmodel.MenuViewModel
 import com.example.util.CurrencyFormatter
+import java.util.Locale
 import kotlin.math.roundToLong
 
 @Composable
@@ -122,6 +131,8 @@ fun MenuScreen(
 
     var pendingDeleteMenu by remember { mutableStateOf<MenuWithResep?>(null) }
     var pendingDeleteAddOn by remember { mutableStateOf<AddOnWithResep?>(null) }
+    var restockProdukTarget by remember { mutableStateOf<Menu?>(null) }
+    var wasteProdukTarget by remember { mutableStateOf<Menu?>(null) }
     var portraitShowForm by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
@@ -173,7 +184,7 @@ fun MenuScreen(
                             .height(44.dp)
                     ) {
                         Text(
-                            text = if (uiState.editingId == null) "+ Buat Resep" else "Edit Resep",
+                            text = if (uiState.editingId == null) "+ Buat Menu" else "Edit Menu",
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -197,6 +208,8 @@ fun MenuScreen(
                             portraitShowForm = true
                         },
                         onDeleteMenu = { pendingDeleteMenu = it },
+                        onRestockProdukJadi = { restockProdukTarget = it },
+                        onWasteProdukJadi = { wasteProdukTarget = it },
                         onEditAddOn = {
                             viewModel.startEditAddOn(it)
                             portraitShowForm = true
@@ -215,7 +228,7 @@ fun MenuScreen(
                     .padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // KOLOM KIRI (44% lebar): Form Input/Edit Resep Menu & Add-on
+                // KOLOM KIRI (44% lebar): Form Input/Edit Resep Menu, Produk Jadi & Add-on
                 MenuRecipeFormPanel(
                     uiState = uiState,
                     viewModel = viewModel,
@@ -230,6 +243,8 @@ fun MenuScreen(
                     onTabChange = viewModel::onActiveListTabChange,
                     onEditMenu = viewModel::startEditMenu,
                     onDeleteMenu = { pendingDeleteMenu = it },
+                    onRestockProdukJadi = { restockProdukTarget = it },
+                    onWasteProdukJadi = { wasteProdukTarget = it },
                     onEditAddOn = viewModel::startEditAddOn,
                     onDeleteAddOn = { pendingDeleteAddOn = it },
                     modifier = Modifier
@@ -247,11 +262,42 @@ fun MenuScreen(
         )
     }
 
+    restockProdukTarget?.let { menu ->
+        RestockProdukJadiDialog(
+            menu = menu,
+            onDismiss = { restockProdukTarget = null },
+            onConfirm = { jumlahTambah, hargaBeliPerPcs ->
+                viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs)
+                restockProdukTarget = null
+            }
+        )
+    }
+
+    wasteProdukTarget?.let { menu ->
+        WasteProdukJadiDialog(
+            menu = menu,
+            isKaryawanMode = false,
+            onDismiss = { wasteProdukTarget = null },
+            onConfirm = { jumlahRusak, alasan ->
+                viewModel.catatWasteProdukJadi(menu, jumlahRusak, alasan)
+                wasteProdukTarget = null
+            }
+        )
+    }
+
     pendingDeleteMenu?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDeleteMenu = null },
             title = { Text("Hapus Menu?") },
-            text = { Text("Menu '${item.menu.nama}' dan resepnya akan dihapus permanen.") },
+            text = {
+                Text(
+                    if (item.menu.isProdukJadi) {
+                        "Produk jadi '${item.menu.nama}' akan dihapus permanen."
+                    } else {
+                        "Menu '${item.menu.nama}' dan resepnya akan dihapus permanen."
+                    }
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -301,6 +347,8 @@ private fun MenuRecipeFormPanel(
     var editingKategori by remember { mutableStateOf<Kategori?>(null) }
     var deletingKategori by remember { mutableStateOf<Kategori?>(null) }
 
+    val isProdukJadiMode = uiState.formType == MenuItemType.MENU_UTAMA && uiState.isProdukJadi
+
     Surface(
         modifier = modifier,
         color = CardSurfaceLight,
@@ -318,15 +366,25 @@ private fun MenuRecipeFormPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (uiState.editingId == null) "Buat Menu / Add-on Baru" else "Edit ${uiState.formType.label}",
+                        text = if (uiState.editingId == null) {
+                            "Buat Menu / Add-on Baru"
+                        } else if (isProdukJadiMode) {
+                            "Edit Produk Jadi"
+                        } else {
+                            "Edit ${uiState.formType.label}"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = EspressoDark
                     )
                     Text(
-                        text = "Atur komposisi bahan baku untuk kalkulasi HPP otomatis",
+                        text = if (isProdukJadiMode) {
+                            "Input stok, harga beli, dan harga jual barang tanpa racikan"
+                        } else {
+                            "Atur komposisi bahan baku untuk kalkulasi HPP otomatis"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondaryMocha
                     )
@@ -374,19 +432,79 @@ private fun MenuRecipeFormPanel(
                     }
                 }
 
+                // Segmented Button 2 opsi: Menu Racikan (Pakai Resep) vs Produk Jadi (Tanpa Racikan)
+                if (uiState.formType == MenuItemType.MENU_UTAMA) {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SegmentedButton(
+                            selected = !uiState.isProdukJadi,
+                            onClick = { viewModel.onIsProdukJadiChange(false) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = SageGreenContainer,
+                                activeContentColor = EmeraldDeep,
+                                activeBorderColor = SageGreen,
+                                inactiveContainerColor = CardSurfaceLight,
+                                inactiveContentColor = EspressoDark,
+                                inactiveBorderColor = OutlineWarm
+                            ),
+                            modifier = Modifier.testTag("menu_mode_racikan")
+                        ) {
+                            Text(
+                                text = "Menu Racikan (Pakai Resep)",
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                        SegmentedButton(
+                            selected = uiState.isProdukJadi,
+                            onClick = { viewModel.onIsProdukJadiChange(true) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = SageGreenContainer,
+                                activeContentColor = EmeraldDeep,
+                                activeBorderColor = SageGreen,
+                                inactiveContainerColor = CardSurfaceLight,
+                                inactiveContentColor = EspressoDark,
+                                inactiveBorderColor = OutlineWarm
+                            ),
+                            modifier = Modifier.testTag("menu_mode_produk_jadi")
+                        ) {
+                            Text(
+                                text = "Produk Jadi (Tanpa Racikan)",
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = uiState.namaInput,
                     onValueChange = viewModel::onNamaChange,
                     label = {
                         Text(
-                            if (uiState.formType == MenuItemType.MENU_UTAMA) "Nama Menu"
-                            else "Nama Varian / Add-on"
+                            when {
+                                uiState.formType == MenuItemType.ADD_ON -> "Nama Varian / Add-on"
+                                uiState.isProdukJadi -> "Nama Produk Jadi"
+                                else -> "Nama Menu"
+                            }
                         )
                     },
                     placeholder = {
                         Text(
-                            if (uiState.formType == MenuItemType.MENU_UTAMA) "Misal: Caramel Macchiato"
-                            else "Misal: Extra Espresso Shot"
+                            when {
+                                uiState.formType == MenuItemType.ADD_ON -> "Misal: Extra Espresso Shot"
+                                uiState.isProdukJadi -> "Misal: Teh Botol, Chitato, Indomie Goreng"
+                                else -> "Misal: Caramel Macchiato"
+                            }
                         )
                     },
                     singleLine = true,
@@ -482,7 +600,7 @@ private fun MenuRecipeFormPanel(
                             else "Harga Tambahan (Rp)"
                         )
                     },
-                    placeholder = { Text("25000") },
+                    placeholder = { Text(if (isProdukJadiMode) "5000" else "25000") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier
@@ -490,7 +608,7 @@ private fun MenuRecipeFormPanel(
                         .testTag("menu_price_input")
                 )
 
-                if (uiState.formType == MenuItemType.MENU_UTAMA) {
+                if (uiState.formType == MenuItemType.MENU_UTAMA && !uiState.isProdukJadi) {
                     Surface(
                         color = WarmCreamSurface.copy(alpha = 0.6f),
                         shape = MaterialTheme.shapes.medium,
@@ -591,134 +709,186 @@ private fun MenuRecipeFormPanel(
 
                 HorizontalDivider(color = OutlineWarm)
 
-                Text(
-                    text = "Komposisi Bahan Baku (Resep per 1 Porsi)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = EspressoDark
-                )
-
-                // Dropdown pilih bahan baku + takaran
-                ExposedDropdownMenuBox(
-                    expanded = bahanDropdownExpanded,
-                    onExpandedChange = { bahanDropdownExpanded = !bahanDropdownExpanded }
-                ) {
-                    val selectedText = uiState.selectedBahanForAdd?.let {
-                        "${it.nama} (${it.satuan})"
-                    } ?: "Belum ada bahan baku"
-
-                    OutlinedTextField(
-                        value = selectedText,
-                        onValueChange = {},
-                        readOnly = true,
-                        label = { Text("Pilih Bahan Baku") },
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = bahanDropdownExpanded)
-                        },
-                        modifier = Modifier
-                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            .fillMaxWidth()
+                if (isProdukJadiMode) {
+                    Text(
+                        text = "Stok & Harga Modal Produk Jadi (Per Pcs)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark
                     )
 
-                    ExposedDropdownMenu(
-                        expanded = bahanDropdownExpanded,
-                        onDismissRequest = { bahanDropdownExpanded = false }
+                    OutlinedTextField(
+                        value = uiState.hppLangsungInput,
+                        onValueChange = viewModel::onHppLangsungChange,
+                        label = { Text("Harga Modal / Beli per Pcs (Rp)") },
+                        placeholder = { Text("3200") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("produk_jadi_hpp_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        uiState.allBahan.forEach { bahan ->
-                            DropdownMenuItem(
-                                text = {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text("${bahan.nama} (${bahan.satuan})")
-                                        Text(
-                                            text = CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan),
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontSize = 12.sp,
-                                            color = TextSecondaryMocha
-                                        )
+                        OutlinedTextField(
+                            value = uiState.stokLangsungInput,
+                            onValueChange = viewModel::onStokLangsungChange,
+                            label = {
+                                Text(if (uiState.editingId == null) "Jumlah Stok Awal (Pcs)" else "Stok Saat Ini (Pcs)")
+                            },
+                            placeholder = { Text("24") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("produk_jadi_stok_input")
+                        )
+
+                        OutlinedTextField(
+                            value = uiState.stokMinimumLangsungInput,
+                            onValueChange = viewModel::onStokMinimumLangsungChange,
+                            label = { Text("Batas Stok Minimum (Pcs)") },
+                            placeholder = { Text("5") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("produk_jadi_min_stok_input")
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Komposisi Bahan Baku (Resep per 1 Porsi)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark
+                    )
+
+                    // Dropdown pilih bahan baku + takaran
+                    ExposedDropdownMenuBox(
+                        expanded = bahanDropdownExpanded,
+                        onExpandedChange = { bahanDropdownExpanded = !bahanDropdownExpanded }
+                    ) {
+                        val selectedText = uiState.selectedBahanForAdd?.let {
+                            "${it.nama} (${it.satuan})"
+                        } ?: "Belum ada bahan baku"
+
+                        OutlinedTextField(
+                            value = selectedText,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Pilih Bahan Baku") },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = bahanDropdownExpanded)
+                            },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                        )
+
+                        ExposedDropdownMenu(
+                            expanded = bahanDropdownExpanded,
+                            onDismissRequest = { bahanDropdownExpanded = false }
+                        ) {
+                            uiState.allBahan.forEach { bahan ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text("${bahan.nama} (${bahan.satuan})")
+                                            Text(
+                                                text = CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan),
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 12.sp,
+                                                color = TextSecondaryMocha
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        viewModel.onSelectBahanForRecipe(bahan)
+                                        bahanDropdownExpanded = false
                                     }
-                                },
-                                onClick = {
-                                    viewModel.onSelectBahanForRecipe(bahan)
-                                    bahanDropdownExpanded = false
-                                }
-                            )
+                                )
+                            }
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val unitLabel = uiState.selectedBahanForAdd?.satuan ?: "gram/pcs"
-                    OutlinedTextField(
-                        value = uiState.takaranInput,
-                        onValueChange = viewModel::onTakaranChange,
-                        label = { Text("Takaran ($unitLabel)") },
-                        placeholder = { Text("18") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("recipe_qty_input")
-                    )
-
-                    Button(
-                        onClick = viewModel::addIngredientToRecipe,
-                        colors = ButtonDefaults.buttonColors(containerColor = CaramelAccent),
-                        modifier = Modifier
-                            .height(52.dp)
-                            .testTag("add_ingredient_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Tambah Bahan")
+                        val unitLabel = uiState.selectedBahanForAdd?.satuan ?: "gram/pcs"
+                        OutlinedTextField(
+                            value = uiState.takaranInput,
+                            onValueChange = viewModel::onTakaranChange,
+                            label = { Text("Takaran ($unitLabel)") },
+                            placeholder = { Text("18") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("recipe_qty_input")
+                        )
+
+                        Button(
+                            onClick = viewModel::addIngredientToRecipe,
+                            colors = ButtonDefaults.buttonColors(containerColor = CaramelAccent),
+                            modifier = Modifier
+                                .height(52.dp)
+                                .testTag("add_ingredient_button")
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Tambah Bahan")
+                        }
                     }
-                }
 
-                // Daftar Bahan yang sudah dimasukkan
-                if (uiState.resepDraft.isNotEmpty()) {
-                    Surface(
-                        color = WarmCreamSurface,
-                        shape = MaterialTheme.shapes.small,
-                        border = BorderStroke(1.dp, OutlineWarm),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            uiState.resepDraft.forEach { item ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.bahan.nama,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = EspressoDark
-                                        )
-                                        Text(
-                                            text = "${CurrencyFormatter.formatStok(item.jumlahPakai, item.bahan.satuan)} • Modal ${CurrencyFormatter.formatRupiah(item.subtotalModal)}",
-                                            fontFamily = JetBrainsMonoFamily,
-                                            fontSize = 11.sp,
-                                            color = TextSecondaryMocha
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { viewModel.removeIngredientFromRecipe(item.bahan.id) },
-                                        modifier = Modifier.size(36.dp)
+                    // Daftar Bahan yang sudah dimasukkan
+                    if (uiState.resepDraft.isNotEmpty()) {
+                        Surface(
+                            color = WarmCreamSurface,
+                            shape = MaterialTheme.shapes.small,
+                            border = BorderStroke(1.dp, OutlineWarm),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                uiState.resepDraft.forEach { item ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            Icons.Filled.Delete,
-                                            contentDescription = "Hapus bahan dari resep",
-                                            tint = TerracottaRed,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.bahan.nama,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = EspressoDark
+                                            )
+                                            Text(
+                                                text = "${CurrencyFormatter.formatStok(item.jumlahPakai, item.bahan.satuan)} • Modal ${CurrencyFormatter.formatRupiah(item.subtotalModal)}",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 11.sp,
+                                                color = TextSecondaryMocha
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.removeIngredientFromRecipe(item.bahan.id) },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Filled.Delete,
+                                                contentDescription = "Hapus bahan dari resep",
+                                                tint = TerracottaRed,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -742,7 +912,11 @@ private fun MenuRecipeFormPanel(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Estimasi HPP / Porsi", style = MaterialTheme.typography.bodySmall, color = EspressoDark)
+                            Text(
+                                text = if (isProdukJadiMode) "Harga Modal / Pcs" else "Estimasi HPP / Porsi",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EspressoDark
+                            )
                             Text(
                                 text = CurrencyFormatter.formatRupiah(uiState.estimasiHpp),
                                 fontFamily = JetBrainsMonoFamily,
@@ -755,7 +929,7 @@ private fun MenuRecipeFormPanel(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Estimasi Laba Kotor",
+                                text = if (isProdukJadiMode) "Laba Kotor per Pcs" else "Estimasi Laba Kotor",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isProfitable) SageGreen else TerracottaRed
@@ -774,6 +948,10 @@ private fun MenuRecipeFormPanel(
             HorizontalDivider(color = OutlineWarm)
 
             Box(modifier = Modifier.padding(12.dp)) {
+                val saveTargetLabel = when {
+                    isProdukJadiMode -> "Produk Jadi"
+                    else -> uiState.formType.label
+                }
                 Button(
                     onClick = viewModel::saveItem,
                     colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
@@ -786,7 +964,7 @@ private fun MenuRecipeFormPanel(
                     Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (uiState.editingId == null) "Simpan ${uiState.formType.label}" else "Perbarui ${uiState.formType.label}",
+                        text = if (uiState.editingId == null) "Simpan $saveTargetLabel" else "Perbarui $saveTargetLabel",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1048,6 +1226,8 @@ private fun MenuAndAddOnListPanel(
     onTabChange: (MenuItemType) -> Unit,
     onEditMenu: (MenuWithResep) -> Unit,
     onDeleteMenu: (MenuWithResep) -> Unit,
+    onRestockProdukJadi: (Menu) -> Unit,
+    onWasteProdukJadi: (Menu) -> Unit,
     onEditAddOn: (AddOnWithResep) -> Unit,
     onDeleteAddOn: (AddOnWithResep) -> Unit,
     modifier: Modifier = Modifier
@@ -1097,25 +1277,50 @@ private fun MenuAndAddOnListPanel(
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(uiState.menuList, key = { it.menu.id }) { mwr ->
-                            val hpp = mwr.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
-                            val laba = mwr.menu.hargaJual - hpp
-                            val addOnInfo = if (mwr.menu.hasAddOn && mwr.allowedAddOns.isNotEmpty()) {
-                                "Add-on: ${mwr.allowedAddOns.joinToString(", ") { it.nama }}"
+                            val menu = mwr.menu
+                            val hpp = if (menu.isProdukJadi) {
+                                menu.hppLangsung
                             } else {
-                                "Tanpa Add-on (langsung masuk keranjang)"
+                                mwr.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
+                            }
+                            val laba = menu.hargaJual - hpp
+                            val stokCountText = if (menu.stokLangsung % 1.0 == 0.0) {
+                                menu.stokLangsung.toInt().toString()
+                            } else {
+                                String.format(Locale.US, "%.1f", menu.stokLangsung)
+                            }
+                            val isLowStock = menu.isProdukJadi && menu.stokLangsung <= menu.stokMinimumLangsung
+                            val produkJadiBadgeText = if (menu.isProdukJadi) {
+                                "Produk Jadi • Stok: $stokCountText pcs"
+                            } else null
+                            val addOnInfo = when {
+                                menu.isProdukJadi -> "Barang kemasan / langsung jual tanpa resep racikan"
+                                menu.hasAddOn && mwr.allowedAddOns.isNotEmpty() ->
+                                    "Add-on: ${mwr.allowedAddOns.joinToString(", ") { it.nama }}"
+                                else -> "Tanpa Add-on (langsung masuk keranjang)"
                             }
                             RecipeSummaryCard(
-                                title = mwr.menu.nama,
-                                badge = mwr.menu.kategori,
-                                hargaJual = mwr.menu.hargaJual,
+                                title = menu.nama,
+                                badge = menu.kategori,
+                                produkJadiBadge = produkJadiBadgeText,
+                                isLowProdukJadi = isLowStock,
+                                isProdukJadi = menu.isProdukJadi,
+                                hargaJual = menu.hargaJual,
                                 hpp = hpp,
                                 laba = laba,
-                                ingredients = mwr.resepList.map {
+                                ingredients = if (menu.isProdukJadi) emptyList() else mwr.resepList.map {
                                     "${it.bahan.nama}: ${CurrencyFormatter.formatStok(it.resep.jumlahPakai, it.bahan.satuan)}"
                                 },
                                 addOnNote = addOnInfo,
                                 onEdit = { onEditMenu(mwr) },
-                                onDelete = { onDeleteMenu(mwr) }
+                                onDelete = { onDeleteMenu(mwr) },
+                                onRestock = if (menu.isProdukJadi) {
+                                    { onRestockProdukJadi(menu) }
+                                } else null,
+                                onWaste = if (menu.isProdukJadi) {
+                                    { onWasteProdukJadi(menu) }
+                                } else null,
+                                menuIdForTestTag = menu.id
                             )
                         }
                     }
@@ -1156,17 +1361,25 @@ private fun MenuAndAddOnListPanel(
 private fun RecipeSummaryCard(
     title: String,
     badge: String,
+    produkJadiBadge: String? = null,
+    isLowProdukJadi: Boolean = false,
+    isProdukJadi: Boolean = false,
     hargaJual: Long,
     hpp: Long,
     laba: Long,
     ingredients: List<String>,
     addOnNote: String? = null,
     onEdit: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    onRestock: (() -> Unit)? = null,
+    onWaste: (() -> Unit)? = null,
+    menuIdForTestTag: Long = 0L
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = SubtleGrayBg),
-        border = BorderStroke(1.dp, OutlineWarm),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isLowProdukJadi) TerracottaContainer.copy(alpha = 0.25f) else SubtleGrayBg
+        ),
+        border = BorderStroke(1.dp, if (isLowProdukJadi) TerracottaRed.copy(alpha = 0.45f) else OutlineWarm),
         shape = MaterialTheme.shapes.medium
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1221,12 +1434,31 @@ private fun RecipeSummaryCard(
                 }
             }
 
+            if (!produkJadiBadge.isNullOrBlank()) {
+                Surface(
+                    color = if (isLowProdukJadi) AmberWarningContainer else SageGreenContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isLowProdukJadi) AmberWarning.copy(alpha = 0.45f) else SageGreen.copy(alpha = 0.35f)
+                    )
+                ) {
+                    Text(
+                        text = produkJadiBadge,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isLowProdukJadi) AmberWarning else EmeraldDeep,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 MetricMiniLabel("Harga Jual", CurrencyFormatter.formatRupiah(hargaJual), CaramelAccent)
-                MetricMiniLabel("HPP", CurrencyFormatter.formatRupiah(hpp), TextSecondaryMocha)
+                MetricMiniLabel(if (isProdukJadi) "Modal / Pcs" else "HPP", CurrencyFormatter.formatRupiah(hpp), TextSecondaryMocha)
                 MetricMiniLabel("Laba Kotor", CurrencyFormatter.formatRupiah(laba), if (laba >= 0) SageGreen else TerracottaRed)
             }
 
@@ -1241,9 +1473,48 @@ private fun RecipeSummaryCard(
                 Text(
                     text = addOnNote,
                     style = MaterialTheme.typography.labelSmall,
-                    color = CaramelAccent,
+                    color = if (isProdukJadi) TextSecondaryMocha else CaramelAccent,
                     fontWeight = FontWeight.Medium
                 )
+            }
+
+            if (isProdukJadi && (onRestock != null || onWaste != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onRestock != null) {
+                        Button(
+                            onClick = onRestock,
+                            colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .testTag("restock_menu_$menuIdForTestTag")
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("+ Restock", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (onWaste != null) {
+                        OutlinedButton(
+                            onClick = onWaste,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberWarning),
+                            border = BorderStroke(1.dp, AmberWarning),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .testTag("waste_menu_$menuIdForTestTag")
+                        ) {
+                            Icon(Icons.Filled.RemoveCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("- Waste", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
     }

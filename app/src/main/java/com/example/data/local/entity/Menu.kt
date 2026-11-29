@@ -15,7 +15,11 @@ data class Menu(
     val kategori: String = "Kopi",
     val hargaJual: Long,
     val isActive: Boolean = true,
-    val hasAddOn: Boolean = false
+    val hasAddOn: Boolean = false,
+    val isProdukJadi: Boolean = false,
+    val stokLangsung: Double = 0.0,
+    val stokMinimumLangsung: Double = 5.0,
+    val hppLangsung: Long = 0L
 )
 
 @Entity(
