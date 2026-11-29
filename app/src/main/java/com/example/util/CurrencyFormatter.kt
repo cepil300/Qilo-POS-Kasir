@@ -15,6 +15,11 @@ object CurrencyFormatter {
         return prefix + rupiahFormat.format(kotlin.math.abs(amount))
     }
 
+    fun formatRupiahCompact(amount: Long): String {
+        val prefix = if (amount < 0) "-Rp" else "Rp"
+        return prefix + rupiahFormat.format(kotlin.math.abs(amount))
+    }
+
     fun formatRupiah(amount: Double): String {
         val rounded = kotlin.math.round(amount).toLong()
         return formatRupiah(rounded)
@@ -92,6 +97,19 @@ object CurrencyFormatter {
         cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
         val end = dayEnd(cal)
         return start to end
+    }
+
+    fun getMonthRangeForTimestamp(timestampMillis: Long): Triple<Int, Int, Pair<Long, Long>> {
+        val cal = Calendar.getInstance().apply {
+            timeInMillis = timestampMillis
+            set(Calendar.DAY_OF_MONTH, 1)
+        }
+        val year = cal.get(Calendar.YEAR)
+        val monthZeroBased = cal.get(Calendar.MONTH)
+        val start = dayStart(cal)
+        cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+        val end = dayEnd(cal)
+        return Triple(year, monthZeroBased, start to end)
     }
 
     fun formatShortDateRange(startMillis: Long, endMillis: Long): String {

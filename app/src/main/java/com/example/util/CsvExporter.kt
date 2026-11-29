@@ -14,9 +14,13 @@ import java.util.Locale
 
 object CsvExporter {
 
+    private const val SEP = ";"
+    private const val CRLF = "\r\n"
+
     fun exportAndShareReport(
         context: Context,
         periodLabel: String,
+        monthlyRecap: MonthlyCashFlowRecap,
         transaksiList: List<TransaksiWithDetails>,
         pengeluaranList: List<PengeluaranKas>,
         wasteList: List<LogWaste>
@@ -29,15 +33,89 @@ object CsvExporter {
             val csvFile = File(exportDir, "Laporan_KopiKasir_$fileStamp.csv")
 
             val sb = StringBuilder()
-            // UTF-8 BOM agar Excel langsung membaca karakter UTF-8 dengan benar
-            sb.append('\uFEFF')
 
-            sb.appendLine("LAPORAN KEUANGAN KOPIKASIR - $periodLabel")
-            sb.appendLine("Diekspor pada,${escapeCsv(CurrencyFormatter.formatDateTime(System.currentTimeMillis()))}")
-            sb.appendLine()
+            // Baris metadata paling atas agar Microsoft Excel wilayah Indonesia otomatis memisahkan kolom dengan titik koma (;)
+            sb.append("sep=").append(SEP).append(CRLF)
 
-            sb.appendLine("RIWAYAT TRANSAKSI PENJUALAN")
-            sb.appendLine("No Struk,Waktu,Pelanggan,Metode Bayar,Item Pesanan,Subtotal,Diskon,Total Penjualan,Total HPP,Laba Kotor Transaksi,Uang Diterima,Kembalian")
+            // =========================================================================
+            // BAGIAN 1: TABEL REKAP HARIAN 1 BULAN (Tanggal 1 s/d akhir bulan)
+            // =========================================================================
+            sb.append(csvRow(listOf(escapeText("REKAP HARIAN ${monthlyRecap.monthYearTitle}")))).append(CRLF)
+            sb.append(
+                csvRow(
+                    listOf(
+                        escapeText("TGL"),
+                        escapeText("TUNAI"),
+                        escapeText("QRIS"),
+                        escapeText("CASH OUT"),
+                        escapeText("QRIS OUT"),
+                        escapeText("TOTAL"),
+                        escapeText("CATATAN")
+                    )
+                )
+            ).append(CRLF)
+
+            monthlyRecap.rows.forEach { row ->
+                sb.append(
+                    csvRow(
+                        listOf(
+                            row.dayOfMonth.toString(),
+                            row.tunai.toString(),
+                            row.qris.toString(),
+                            row.kasKecilCash.toString(),
+                            row.kasKecilQris.toString(),
+                            row.total.toString(),
+                            escapeText(row.catatan)
+                        )
+                    )
+                ).append(CRLF)
+            }
+
+            // Baris Summary TOTAL (angka murni agar siap pakai rumus =SUM(...) di Excel/Sheets)
+            sb.append(
+                csvRow(
+                    listOf(
+                        escapeText("TOTAL"),
+                        monthlyRecap.totalTunai.toString(),
+                        monthlyRecap.totalQris.toString(),
+                        monthlyRecap.totalKasKecilCash.toString(),
+                        monthlyRecap.totalKasKecilQris.toString(),
+                        monthlyRecap.grandTotal.toString(),
+                        escapeText("")
+                    )
+                )
+            ).append(CRLF)
+
+            val netCash = monthlyRecap.totalTunai - monthlyRecap.totalKasKecilCash
+            val netQris = monthlyRecap.totalQris - monthlyRecap.totalKasKecilQris
+            val netTotal = netCash + netQris
+
+            sb.append(CRLF)
+            sb.append(csvRow(listOf(escapeText("TOTAL AKHIR BERSIH")))).append(CRLF)
+            sb.append(csvRow(listOf(escapeText("CASH"), escapeText("QRIS"), escapeText("TOTAL")))).append(CRLF)
+            sb.append(csvRow(listOf(netCash.toString(), netQris.toString(), netTotal.toString()))).append(CRLF)
+
+            // Pemisah baris kosong antar tabel
+            sb.append(CRLF)
+
+            // =========================================================================
+            // BAGIAN 2: TABEL RINCIAN TRANSAKSI
+            // =========================================================================
+            sb.append(csvRow(listOf(escapeText("RINCIAN TRANSAKSI ($periodLabel)")))).append(CRLF)
+            sb.append(
+                csvRow(
+                    listOf(
+                        escapeText("No Struk"),
+                        escapeText("Tanggal & Waktu"),
+                        escapeText("Kasir"),
+                        escapeText("Metode Bayar"),
+                        escapeText("Daftar Item"),
+                        escapeText("Total Penjualan"),
+                        escapeText("Total HPP"),
+                        escapeText("Keuntungan Bersih")
+                    )
+                )
+            ).append(CRLF)
 
             transaksiList.forEach { twd ->
                 val t = twd.transaksi
@@ -45,55 +123,72 @@ object CsvExporter {
                     val addOnText = if (d.addOnsSummary.isNotBlank()) " (${d.addOnsSummary})" else ""
                     "${d.qty}x ${d.namaMenu}$addOnText"
                 }
-                val laba = t.totalBayar - t.totalHpp
-                sb.appendLine(
-                    listOf(
-                        escapeCsv(t.nomorStruk),
-                        escapeCsv(CurrencyFormatter.formatDateTime(t.waktuTransaksi)),
-                        escapeCsv(t.namaPelanggan.ifBlank { "Umum" }),
-                        escapeCsv(t.metodePembayaran),
-                        escapeCsv(itemsText),
-                        t.subtotal.toString(),
-                        t.diskonRupiah.toString(),
-                        t.totalBayar.toString(),
-                        t.totalHpp.toString(),
-                        laba.toString(),
-                        t.uangDiterima.toString(),
-                        t.kembalian.toString()
-                    ).joinToString(",")
-                )
+                val keuntunganBersih = t.totalBayar - t.totalHpp
+                val kasirLabel = if (t.namaPelanggan.isNotBlank()) "Kasir (${t.namaPelanggan})" else "Kasir Utama"
+
+                sb.append(
+                    csvRow(
+                        listOf(
+                            escapeText(t.nomorStruk),
+                            escapeText(CurrencyFormatter.formatDateTime(t.waktuTransaksi)),
+                            escapeText(kasirLabel),
+                            escapeText(t.metodePembayaran),
+                            escapeText(itemsText),
+                            t.totalBayar.toString(),
+                            t.totalHpp.toString(),
+                            keuntunganBersih.toString()
+                        )
+                    )
+                ).append(CRLF)
             }
 
             if (pengeluaranList.isNotEmpty()) {
-                sb.appendLine()
-                sb.appendLine("PENGELUARAN KAS KECIL")
-                sb.appendLine("Waktu,Keterangan,Nominal")
+                sb.append(CRLF)
+                sb.append(csvRow(listOf(escapeText("RINCIAN PENGELUARAN KAS KECIL ($periodLabel)")))).append(CRLF)
+                sb.append(csvRow(listOf(escapeText("Tanggal & Waktu"), escapeText("Metode"), escapeText("Keterangan"), escapeText("Nominal")))).append(CRLF)
                 pengeluaranList.forEach { p ->
-                    sb.appendLine(
-                        listOf(
-                            escapeCsv(CurrencyFormatter.formatDateTime(p.waktu)),
-                            escapeCsv(p.keterangan),
-                            p.nominal.toString()
-                        ).joinToString(",")
-                    )
+                    val metodeLabel = if (p.metodePembayaran.equals("QRIS", ignoreCase = true)) "QRIS Out" else "Cash Out"
+                    sb.append(
+                        csvRow(
+                            listOf(
+                                escapeText(CurrencyFormatter.formatDateTime(p.waktu)),
+                                escapeText(metodeLabel),
+                                escapeText(p.keterangan),
+                                p.nominal.toString()
+                            )
+                        )
+                    ).append(CRLF)
                 }
             }
 
             if (wasteList.isNotEmpty()) {
-                sb.appendLine()
-                sb.appendLine("LOG BAHAN RUSAK / WASTE")
-                sb.appendLine("Waktu,Nama Bahan,Jumlah,Satuan,Alasan,Nilai Kerugian HPP")
-                wasteList.forEach { w ->
-                    sb.appendLine(
+                sb.append(CRLF)
+                sb.append(csvRow(listOf(escapeText("LOG BAHAN RUSAK / WASTE ($periodLabel)")))).append(CRLF)
+                sb.append(
+                    csvRow(
                         listOf(
-                            escapeCsv(CurrencyFormatter.formatDateTime(w.waktu)),
-                            escapeCsv(w.namaBahan),
-                            w.jumlahRusak.toString(),
-                            escapeCsv(w.satuan),
-                            escapeCsv(w.alasan),
-                            w.nilaiKerugianHpp.toString()
-                        ).joinToString(",")
+                            escapeText("Tanggal & Waktu"),
+                            escapeText("Nama Bahan"),
+                            escapeText("Jumlah"),
+                            escapeText("Satuan"),
+                            escapeText("Alasan"),
+                            escapeText("Nilai Kerugian HPP")
+                        )
                     )
+                ).append(CRLF)
+                wasteList.forEach { w ->
+                    sb.append(
+                        csvRow(
+                            listOf(
+                                escapeText(CurrencyFormatter.formatDateTime(w.waktu)),
+                                escapeText(w.namaBahan),
+                                w.jumlahRusak.toString(),
+                                escapeText(w.satuan),
+                                escapeText(w.alasan),
+                                w.nilaiKerugianHpp.toString()
+                            )
+                        )
+                    ).append(CRLF)
                 }
             }
 
@@ -114,7 +209,7 @@ object CsvExporter {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
-            val chooser = Intent.createChooser(shareIntent, "Bagikan Laporan CSV").apply {
+            val chooser = Intent.createChooser(shareIntent, "Bagikan Laporan Excel/CSV").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
@@ -124,8 +219,15 @@ object CsvExporter {
         }
     }
 
-    private fun escapeCsv(value: String): String {
-        val escaped = value.replace("\"", "\"\"")
-        return "\"$escaped\""
+    private fun csvRow(columns: List<String>): String = columns.joinToString(SEP)
+
+    private fun escapeText(value: String): String {
+        val sanitized = value
+            .replace("\r\n", " ")
+            .replace('\n', ' ')
+            .replace('\r', ' ')
+            .replace("\"", "\"\"")
+            .trim()
+        return "\"$sanitized\""
     }
 }

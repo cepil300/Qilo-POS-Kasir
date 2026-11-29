@@ -21,7 +21,7 @@ private val KopiKasirShapes = Shapes(
 @Composable
 fun KopiKasirTheme(
     darkTheme: Boolean = false,
-    accentTheme: AppAccentTheme = AppAccentTheme.EMERALD,
+    accentTheme: AppAccentTheme = AppAccentTheme.QILO_BLUE,
     content: @Composable () -> Unit
 ) {
     val palette = buildKopiKasirPalette(isDark = darkTheme, accent = accentTheme)
@@ -54,9 +54,14 @@ fun KopiKasirTheme(
             onErrorContainer = palette.danger
         )
     } else {
+        val lightOnPrimary = if (accentTheme == AppAccentTheme.QILO_MINT) {
+            Color(0xFF042F21)
+        } else {
+            Color.White
+        }
         lightColorScheme(
             primary = palette.primary,
-            onPrimary = Color.White,
+            onPrimary = lightOnPrimary,
             primaryContainer = palette.container,
             onPrimaryContainer = palette.deep,
             secondary = palette.deep,

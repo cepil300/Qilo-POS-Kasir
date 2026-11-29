@@ -35,9 +35,10 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -139,10 +141,9 @@ fun HistoriScreen(
         val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Header: Laporan + Export CSV + Export PDF + Riwayat + Refresh
+            // Top Header: Laporan + Export PDF + Riwayat + Refresh
             LaporanTopHeader(
                 onOpenRiwayat = { viewModel.onSelectMainTab(LaporanMainTab.RIWAYAT) },
-                onExportCsv = { viewModel.exportCsv(context) },
                 onExportPdf = { viewModel.exportPdf(context) },
                 onRefresh = viewModel::refreshLaporan
             )
@@ -331,8 +332,8 @@ fun HistoriScreen(
     if (showKasKecilDialog) {
         CatatKasKecilDialog(
             onDismiss = { showKasKecilDialog = false },
-            onConfirm = { keterangan, nominal ->
-                viewModel.tambahPengeluaranKas(keterangan, nominal)
+            onConfirm = { keterangan, nominal, metode ->
+                viewModel.tambahPengeluaranKas(keterangan, nominal, metode)
                 showKasKecilDialog = false
             }
         )
@@ -350,7 +351,6 @@ fun HistoriScreen(
 @Composable
 private fun LaporanTopHeader(
     onOpenRiwayat: () -> Unit,
-    onExportCsv: () -> Unit,
     onExportPdf: () -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -387,35 +387,6 @@ private fun LaporanTopHeader(
                         contentDescription = "Riwayat Transaksi",
                         tint = InkDark
                     )
-                }
-
-                Surface(
-                    onClick = onExportCsv,
-                    shape = RoundedCornerShape(10.dp),
-                    color = NeutralChipSurface,
-                    border = BorderStroke(1.dp, BorderLight),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag("export_csv_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Description,
-                            contentDescription = "Ekspor CSV",
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "CSV",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = InkDark
-                        )
-                    }
                 }
 
                 Surface(
@@ -945,6 +916,7 @@ private fun KasKecilRowCard(
     pengeluaran: PengeluaranKas,
     onDelete: () -> Unit
 ) {
+    val isQris = pengeluaran.metodePembayaran.equals("QRIS", ignoreCase = true)
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = SubtleGrayBg,
@@ -957,13 +929,36 @@ private fun KasKecilRowCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = pengeluaran.keterangan,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = EspressoDark
-                )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = pengeluaran.keterangan,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        color = if (isQris) WarmCreamSurface else MintContainer,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = if (isQris) "QRIS" else "Cash",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isQris) EspressoDark else EmeraldDeep,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 Text(
                     text = CurrencyFormatter.formatDateTime(pengeluaran.waktu),
                     style = MaterialTheme.typography.bodySmall,
@@ -1042,29 +1037,93 @@ private fun EmptyHistoryBox(message: String) {
 @Composable
 private fun CatatKasKecilDialog(
     onDismiss: () -> Unit,
-    onConfirm: (String, Long) -> Unit
+    onConfirm: (String, Long, String) -> Unit
 ) {
     var keterangan by remember { mutableStateOf("") }
     var nominalText by remember { mutableStateOf("") }
+    var metodePembayaran by remember { mutableStateOf("Cash") }
     val nominal = nominalText.filter { it.isDigit() }.toLongOrNull() ?: 0L
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Catat Pengeluaran Kas Kecil") },
+        containerColor = CanvasWhite,
+        title = { Text("Catat Pengeluaran Kas Kecil", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Pengeluaran operasional harian ini akan mengurangi estimasi uang tunai di laci kasir dan keuntungan bersih.",
+                    text = if (metodePembayaran == "QRIS") {
+                        "Pengeluaran via QRIS dicatat sebagai QRIS Out dan mengurangi keuntungan bersih tanpa memotong tunai di laci."
+                    } else {
+                        "Pengeluaran via Cash dicatat sebagai Cash Out dan mengurangi estimasi uang tunai di laci kasir."
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryMocha
+                    color = InkMuted
                 )
+
+                Text(
+                    text = "Metode Pengeluaran",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkDark
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    val methods = listOf(
+                        Triple("Cash", Icons.Outlined.Payments, "kas_kecil_metode_cash"),
+                        Triple("QRIS", Icons.Outlined.QrCode2, "kas_kecil_metode_qris")
+                    )
+                    methods.forEach { (label, icon, tag) ->
+                        val selected = metodePembayaran == label
+                        Surface(
+                            onClick = { metodePembayaran = label },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) MintContainer else NeutralChipSurface,
+                            border = BorderStroke(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) EmeraldPrimary else BorderLight
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag(tag)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    tint = if (selected) EmeraldDeep else InkMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) EmeraldDeep else InkDark
+                                )
+                            }
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = keterangan,
                     onValueChange = { keterangan = it },
                     label = { Text("Keterangan Pengeluaran") },
                     placeholder = { Text("Misal: Beli Es Batu Tambahan, Bayar Parkir") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("kas_kecil_keterangan_input")
                 )
                 OutlinedTextField(
                     value = nominalText,
@@ -1073,15 +1132,21 @@ private fun CatatKasKecilDialog(
                     placeholder = { Text("25000") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("kas_kecil_nominal_input")
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(keterangan, nominal) },
+                onClick = { onConfirm(keterangan, nominal, metodePembayaran) },
                 enabled = keterangan.isNotBlank() && nominal > 0L,
-                colors = ButtonDefaults.buttonColors(containerColor = CaramelAccent)
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier.testTag("kas_kecil_save_button")
             ) {
                 Text("Simpan Pengeluaran")
             }

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "KopiKasir"
+rootProject.name = "Qilo"
 
 include(":app")

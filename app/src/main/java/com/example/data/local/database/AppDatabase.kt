@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
         PengeluaranKas::class,
         LogWaste::class
     ],
-    version = 4,
+    version = 6,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -153,7 +153,19 @@ WiFi: KopiKasir_Guest / kopi1234',
         private val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN themeMode TEXT NOT NULL DEFAULT 'LIGHT'")
-                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN accentTheme TEXT NOT NULL DEFAULT 'EMERALD'")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN accentTheme TEXT NOT NULL DEFAULT 'QILO_BLUE'")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE pengaturan_toko SET accentTheme = 'QILO_BLUE' WHERE accentTheme IN ('BLUE', 'EMERALD')")
+            }
+        }
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengeluaran_kas ADD COLUMN metodePembayaran TEXT NOT NULL DEFAULT 'Cash'")
             }
         }
 
@@ -164,7 +176,7 @@ WiFi: KopiKasir_Guest / kopi1234',
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())
                     .build()

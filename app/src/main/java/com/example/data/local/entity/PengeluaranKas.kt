@@ -8,7 +8,8 @@ data class PengeluaranKas(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val waktu: Long = System.currentTimeMillis(),
     val keterangan: String,
-    val nominal: Long
+    val nominal: Long,
+    val metodePembayaran: String = "Cash"
 )
 
 @Entity(tableName = "log_waste")

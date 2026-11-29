@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bluetooth
@@ -213,7 +214,6 @@ fun PengaturanScreen(
                             uiState = uiState,
                             selectedPage = null,
                             onSelectPage = { page -> viewModel.openPage(page) },
-                            onBackupNow = { viewModel.backupNow(context) },
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxWidth()
@@ -247,7 +247,6 @@ fun PengaturanScreen(
                             uiState = uiState,
                             selectedPage = activePage,
                             onSelectPage = { page -> viewModel.openPage(page) },
-                            onBackupNow = { viewModel.backupNow(context) },
                             modifier = Modifier
                                 .weight(0.38f)
                                 .fillMaxHeight()
@@ -318,9 +317,10 @@ private fun SettingsOverviewList(
     uiState: PengaturanUiState,
     selectedPage: PengaturanPage?,
     onSelectPage: (PengaturanPage) -> Unit,
-    onBackupNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    var showExitConfirmDialog by remember { mutableStateOf(false) }
     val p = uiState.pengaturan
     val lastBackupSubtitle = if (p.lastBackupAt > 0L) {
         "Terakhir: ${CurrencyFormatter.formatDateTime(p.lastBackupAt)}"
@@ -413,15 +413,6 @@ private fun SettingsOverviewList(
                     isSelected = false,
                     onClick = { onSelectPage(PengaturanPage.RIWAYAT_BACKUP) },
                     testTag = "settings_row_backup_status"
-                )
-                SettingsRowDivider()
-                SettingsRowItem(
-                    icon = Icons.Outlined.Backup,
-                    title = if (uiState.isBackingUp) "Membuat Backup..." else "Backup Sekarang",
-                    subtitle = null,
-                    isSelected = false,
-                    onClick = { if (!uiState.isBackingUp) onBackupNow() },
-                    testTag = "settings_row_backup_now"
                 )
                 SettingsRowDivider()
                 SettingsRowItem(
@@ -550,6 +541,70 @@ private fun SettingsOverviewList(
                 }
             }
         }
+
+        // Bottom Button: Keluar Aplikasi
+        item {
+            Surface(
+                onClick = { showExitConfirmDialog = true },
+                shape = RoundedCornerShape(14.dp),
+                color = CanvasWhite,
+                border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("settings_row_exit_app")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                        contentDescription = null,
+                        tint = TerracottaRed,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Keluar Aplikasi",
+                        color = TerracottaRed,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp
+                    )
+                }
+            }
+        }
+    }
+
+    if (showExitConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirmDialog = false },
+            containerColor = CanvasWhite,
+            title = { Text("Keluar dari Qilo?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Yakin ingin menutup aplikasi sekarang?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showExitConfirmDialog = false
+                        (context as? Activity)?.finishAffinity()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                    modifier = Modifier.testTag("confirm_exit_app_button")
+                ) {
+                    Text("Keluar", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirmDialog = false }) {
+                    Text("Batal", color = InkMuted)
+                }
+            }
+        )
     }
 }
 
@@ -972,7 +1027,7 @@ private fun TampilanPanel(
                                             Icon(
                                                 imageVector = Icons.Filled.Check,
                                                 contentDescription = "Terpilih",
-                                                tint = Color.White,
+                                                tint = if (accent == AppAccentTheme.QILO_MINT) Color(0xFF042F21) else Color.White,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }

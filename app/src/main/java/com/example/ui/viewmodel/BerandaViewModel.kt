@@ -102,12 +102,15 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         val hppTerpakai = transaksiToday.sumOf { it.transaksi.totalHpp }
         val nilaiWaste = wasteToday.sumOf { it.nilaiKerugianHpp }
         val totalHppGabungan = hppTerpakai + nilaiWaste
+        val pengeluaranCashHariIni = pengeluaranToday
+            .filter { !it.metodePembayaran.equals("QRIS", ignoreCase = true) }
+            .sumOf { it.nominal }
         val pengeluaranHariIni = pengeluaranToday.sumOf { it.nominal }
 
         val labaKotor = penjualanHariIni - hppTerpakai
         val labaBersih = penjualanHariIni - totalHppGabungan - pengeluaranHariIni
         val arusKasBersih = penjualanHariIni - pengeluaranHariIni
-        val estimasiTunaiDiLaci = omzetTunai - pengeluaranHariIni
+        val estimasiTunaiDiLaci = omzetTunai - pengeluaranCashHariIni
 
         val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() }
         val lowStockCount = allBahan.count { it.stok <= it.batasMinimum }
@@ -136,7 +139,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
                 id = "exp_${exp.id}",
                 type = BerandaActivityType.PENGELUARAN,
                 title = "Pengeluaran",
-                subtitle = exp.keterangan,
+                subtitle = "${exp.keterangan} (${exp.metodePembayaran})",
                 amount = exp.nominal,
                 isInflow = false,
                 timestamp = exp.waktu
@@ -187,20 +190,26 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         initialValue = BerandaUiState()
     )
 
-    fun tambahPengeluaranKas(keterangan: String, nominal: Long) {
+    fun tambahPengeluaranKas(
+        keterangan: String,
+        nominal: Long,
+        metodePembayaran: String = "Cash"
+    ) {
         val cleanKet = keterangan.trim()
         if (cleanKet.isBlank() || nominal <= 0L) {
             feedbackMessage.value = "Isi keterangan dan nominal pengeluaran (> 0)."
             return
         }
+        val cleanMetode = if (metodePembayaran.equals("QRIS", ignoreCase = true)) "QRIS" else "Cash"
         viewModelScope.launch {
             repository.insertPengeluaranKas(
                 PengeluaranKas(
                     keterangan = cleanKet,
-                    nominal = nominal
+                    nominal = nominal,
+                    metodePembayaran = cleanMetode
                 )
             )
-            feedbackMessage.value = "Pengeluaran '$cleanKet' berhasil dicatat."
+            feedbackMessage.value = "Pengeluaran '$cleanKet' ($cleanMetode) berhasil dicatat."
         }
     }
 

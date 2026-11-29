@@ -20,25 +20,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.CallMade
 import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.AddBox
-import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.PointOfSale
@@ -47,15 +42,12 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -80,7 +72,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -121,7 +112,6 @@ fun BerandaScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var isCashflowExpanded by rememberSaveable { mutableStateOf(false) }
-    var showAddExpenseDialog by rememberSaveable { mutableStateOf(false) }
     var showCashflowInfoDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
@@ -170,10 +160,6 @@ fun BerandaScreen(
                             verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             RingkasanHariIniSection(uiState = uiState, columns = 2)
-                            AksiCepatSection(
-                                onNavigateTab = onNavigateTab,
-                                onOpenAddExpense = { showAddExpenseDialog = true }
-                            )
                             ArusKasSection(
                                 uiState = uiState,
                                 isExpanded = isCashflowExpanded,
@@ -204,9 +190,9 @@ fun BerandaScreen(
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 RingkasanHariIniSection(uiState = uiState, columns = 2)
-                                AksiCepatSection(
-                                    onNavigateTab = onNavigateTab,
-                                    onOpenAddExpense = { showAddExpenseDialog = true }
+                                NilaiStokCard(
+                                    uiState = uiState,
+                                    onClick = { onNavigateTab(PosNavTab.STOK) }
                                 )
                             }
                             Column(
@@ -219,10 +205,6 @@ fun BerandaScreen(
                                     onToggleExpand = { isCashflowExpanded = !isCashflowExpanded },
                                     onInfoClick = { showCashflowInfoDialog = true }
                                 )
-                                NilaiStokCard(
-                                    uiState = uiState,
-                                    onClick = { onNavigateTab(PosNavTab.STOK) }
-                                )
                                 AktivitasTerakhirSection(
                                     aktivitas = uiState.aktivitasTerakhir,
                                     onSeeAllClick = { onNavigateTab(PosNavTab.HISTORI) }
@@ -233,16 +215,6 @@ fun BerandaScreen(
                 }
             }
         }
-    }
-
-    if (showAddExpenseDialog) {
-        BerandaAddExpenseDialog(
-            onDismiss = { showAddExpenseDialog = false },
-            onSave = { keterangan, nominal ->
-                viewModel.tambahPengeluaranKas(keterangan, nominal)
-                showAddExpenseDialog = false
-            }
-        )
     }
 
     if (showCashflowInfoDialog) {
@@ -601,163 +573,6 @@ private fun SummaryMetricCard(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AksiCepatSection(
-    onNavigateTab: (PosNavTab) -> Unit,
-    onOpenAddExpense: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "Aksi Cepat",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = InkDark,
-            fontSize = 17.sp
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            QuickPrimaryPill(
-                label = "Catat Penjualan",
-                icon = Icons.Outlined.PointOfSale,
-                containerColor = MintContainer,
-                contentColor = EmeraldDeep,
-                borderColor = EmeraldPrimary.copy(alpha = 0.28f),
-                onClick = { onNavigateTab(PosNavTab.KASIR) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("quick_action_kasir")
-            )
-            QuickPrimaryPill(
-                label = "Kelola Menu",
-                icon = Icons.Outlined.Coffee,
-                containerColor = CanvasWhite,
-                contentColor = InkDark,
-                borderColor = BorderLight,
-                onClick = { onNavigateTab(PosNavTab.MENU) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("quick_action_menu")
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            QuickSecondaryTile(
-                label = "Tambah Stok",
-                icon = Icons.Outlined.AddBox,
-                onClick = { onNavigateTab(PosNavTab.STOK) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("quick_action_stok")
-            )
-            QuickSecondaryTile(
-                label = "Pengeluaran",
-                icon = Icons.Outlined.ReceiptLong,
-                onClick = onOpenAddExpense,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("quick_action_pengeluaran")
-            )
-            QuickSecondaryTile(
-                label = "Riwayat",
-                icon = Icons.Default.History,
-                onClick = { onNavigateTab(PosNavTab.HISTORI) },
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("quick_action_riwayat")
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickPrimaryPill(
-    label: String,
-    icon: ImageVector,
-    containerColor: Color,
-    contentColor: Color,
-    borderColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = modifier.heightIn(min = 50.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = label,
-                color = contentColor,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickSecondaryTile(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = CanvasWhite,
-        border = BorderStroke(1.dp, BorderLight),
-        modifier = modifier.heightIn(min = 72.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = EmeraldPrimary,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = label,
-                color = InkDark,
-                fontWeight = FontWeight.Medium,
-                fontSize = 12.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }
@@ -1227,66 +1042,3 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
     }
 }
 
-@Composable
-private fun BerandaAddExpenseDialog(
-    onDismiss: () -> Unit,
-    onSave: (keterangan: String, nominal: Long) -> Unit
-) {
-    var keterangan by remember { mutableStateOf("") }
-    var nominalText by remember { mutableStateOf("") }
-    val nominal = nominalText.filter { it.isDigit() }.toLongOrNull() ?: 0L
-    val isValid = keterangan.trim().isNotEmpty() && nominal > 0L
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = CanvasWhite,
-        title = {
-            Text(
-                text = "Catat Pengeluaran Kas",
-                fontWeight = FontWeight.Bold,
-                color = InkDark
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = keterangan,
-                    onValueChange = { keterangan = it },
-                    label = { Text("Keterangan (mis. Beli Es Batu)") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("beranda_expense_note_input")
-                )
-                OutlinedTextField(
-                    value = nominalText,
-                    onValueChange = { nominalText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Nominal (Rp)") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("beranda_expense_amount_input")
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(keterangan, nominal) },
-                enabled = isValid,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = EmeraldPrimary,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier.testTag("beranda_expense_save_button")
-            ) {
-                Text("Simpan")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal", color = InkMuted)
-            }
-        }
-    )
-}

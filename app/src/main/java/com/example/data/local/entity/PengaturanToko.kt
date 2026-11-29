@@ -18,5 +18,5 @@ data class PengaturanToko(
     val notifStokMenipis: Boolean = true,
     val lastBackupAt: Long = 0L,
     val themeMode: String = "LIGHT",
-    val accentTheme: String = "EMERALD"
+    val accentTheme: String = "QILO_BLUE"
 )

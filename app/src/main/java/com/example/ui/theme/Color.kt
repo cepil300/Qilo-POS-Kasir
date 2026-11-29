@@ -29,6 +29,30 @@ enum class AppAccentTheme(
     val darkContainer: Color,
     val darkIndicator: Color
 ) {
+    QILO_BLUE(
+        code = "QILO_BLUE",
+        label = "Biru Qilo",
+        lightPrimary = Color(0xFF00A2E8),
+        lightDeep = Color(0xFF0077B6),
+        lightContainer = Color(0xFFE0F5FE),
+        lightIndicator = Color(0xFFBBE8FC),
+        darkPrimary = Color(0xFF38BDF8),
+        darkDeep = Color(0xFF7DD3FC),
+        darkContainer = Color(0xFF0C2D42),
+        darkIndicator = Color(0xFF124261)
+    ),
+    QILO_MINT(
+        code = "QILO_MINT",
+        label = "Hijau Mint",
+        lightPrimary = Color(0xFF00E5A3),
+        lightDeep = Color(0xFF008F63),
+        lightContainer = Color(0xFFD9FFF3),
+        lightIndicator = Color(0xFFB0FCE3),
+        darkPrimary = Color(0xFF00E5A3),
+        darkDeep = Color(0xFF6EE7B7),
+        darkContainer = Color(0xFF0A3628),
+        darkIndicator = Color(0xFF104F3B)
+    ),
     EMERALD(
         code = "EMERALD",
         label = "Hijau Emerald",
@@ -55,7 +79,7 @@ enum class AppAccentTheme(
     ),
     COFFEE(
         code = "COFFEE",
-        label = "Kopi Espresso",
+        label = "Coklat Kopi",
         lightPrimary = Color(0xFF8B5A2B),
         lightDeep = Color(0xFF6F451F),
         lightContainer = Color(0xFFF5E6D3),
@@ -104,7 +128,7 @@ enum class AppAccentTheme(
 
     companion object {
         fun fromCode(code: String): AppAccentTheme =
-            entries.find { it.code.equals(code, ignoreCase = true) } ?: EMERALD
+            entries.find { it.code.equals(code, ignoreCase = true) } ?: QILO_BLUE
     }
 }
 
@@ -168,7 +192,7 @@ fun buildKopiKasirPalette(
 }
 
 val LocalKopiKasirPalette = staticCompositionLocalOf {
-    buildKopiKasirPalette(isDark = false, accent = AppAccentTheme.EMERALD)
+    buildKopiKasirPalette(isDark = false, accent = AppAccentTheme.QILO_BLUE)
 }
 
 // Dynamic Semantic Tokens backed by LocalKopiKasirPalette

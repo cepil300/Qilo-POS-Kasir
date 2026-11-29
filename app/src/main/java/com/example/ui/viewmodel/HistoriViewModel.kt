@@ -12,12 +12,14 @@ import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.repository.PosRepository
 import com.example.util.CsvExporter
 import com.example.util.CurrencyFormatter
+import com.example.util.MonthlyRecapBuilder
 import com.example.util.PdfReportGenerator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -79,6 +81,8 @@ data class FinancialSummary(
     val nilaiWaste: Long = 0L,
     val totalHppGabungan: Long = 0L,
     val totalKasKecil: Long = 0L,
+    val totalKasKecilCash: Long = 0L,
+    val totalKasKecilQris: Long = 0L,
     val labaKotor: Long = 0L,
     val keuntunganBersih: Long = 0L,
     val arusKasBersih: Long = 0L,
@@ -184,11 +188,17 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         val hppTerpakai = transaksiList.sumOf { it.transaksi.totalHpp }
         val nilaiWaste = wasteList.sumOf { it.nilaiKerugianHpp }
         val totalHppGabungan = hppTerpakai + nilaiWaste
-        val totalKasKecil = pengeluaranList.sumOf { it.nominal }
+        val totalKasKecilCash = pengeluaranList
+            .filter { !it.metodePembayaran.equals("QRIS", ignoreCase = true) }
+            .sumOf { it.nominal }
+        val totalKasKecilQris = pengeluaranList
+            .filter { it.metodePembayaran.equals("QRIS", ignoreCase = true) }
+            .sumOf { it.nominal }
+        val totalKasKecil = totalKasKecilCash + totalKasKecilQris
         val labaKotor = omzetKotor - hppTerpakai
         val keuntunganBersih = omzetKotor - totalHppGabungan - totalKasKecil
         val arusKasBersih = omzetKotor - totalKasKecil
-        val estimasiTunai = omzetTunai - totalKasKecil
+        val estimasiTunai = omzetTunai - totalKasKecilCash
         val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() }
 
         // Hitung Laba per Produk
@@ -270,6 +280,8 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
                 nilaiWaste = nilaiWaste,
                 totalHppGabungan = totalHppGabungan,
                 totalKasKecil = totalKasKecil,
+                totalKasKecilCash = totalKasKecilCash,
+                totalKasKecilQris = totalKasKecilQris,
                 labaKotor = labaKotor,
                 keuntunganBersih = keuntunganBersih,
                 arusKasBersih = arusKasBersih,
@@ -336,20 +348,26 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         feedbackMessage.value = null
     }
 
-    fun tambahPengeluaranKas(keterangan: String, nominal: Long) {
+    fun tambahPengeluaranKas(
+        keterangan: String,
+        nominal: Long,
+        metodePembayaran: String = "Cash"
+    ) {
         val cleanKet = keterangan.trim()
         if (cleanKet.isBlank() || nominal <= 0L) {
             feedbackMessage.value = "Isi keterangan dan nominal pengeluaran kas kecil (> 0)."
             return
         }
+        val cleanMetode = if (metodePembayaran.equals("QRIS", ignoreCase = true)) "QRIS" else "Cash"
         viewModelScope.launch {
             repository.insertPengeluaranKas(
                 PengeluaranKas(
                     keterangan = cleanKet,
-                    nominal = nominal
+                    nominal = nominal,
+                    metodePembayaran = cleanMetode
                 )
             )
-            feedbackMessage.value = "Pengeluaran kas kecil '$cleanKet' berhasil dicatat."
+            feedbackMessage.value = "Pengeluaran kas kecil '$cleanKet' ($cleanMetode) berhasil dicatat."
         }
     }
 
@@ -360,46 +378,99 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    private fun targetMonthReferenceTimestamp(state: HistoriUiState): Long {
+        return when (state.selectedPeriod) {
+            PeriodeFilter.HARI_INI -> System.currentTimeMillis()
+            PeriodeFilter.KEMARIN -> CurrencyFormatter.getYesterdayRange().first
+            PeriodeFilter.MINGGU_INI -> CurrencyFormatter.getThisWeekRange().second
+            PeriodeFilter.BULAN_INI -> CurrencyFormatter.getThisMonthRange().first
+            PeriodeFilter.BULAN_LALU -> CurrencyFormatter.getLastMonthRange().first
+            PeriodeFilter.RENTANG_TANGGAL -> state.customEndMillis
+        }
+    }
+
     fun exportCsv(context: Context) {
         val state = uiState.value
-        if (state.transaksiList.isEmpty() && state.pengeluaranList.isEmpty() && state.wasteList.isEmpty()) {
-            feedbackMessage.value = "Belum ada data pada periode '${state.periodDisplayLabel}' untuk diekspor."
-            return
-        }
-        val result = CsvExporter.exportAndShareReport(
-            context = context,
-            periodLabel = state.periodDisplayLabel,
-            transaksiList = state.transaksiList,
-            pengeluaranList = state.pengeluaranList,
-            wasteList = state.wasteList
-        )
-        result.onSuccess {
-            feedbackMessage.value = "Laporan CSV berhasil dibuat dan siap dibagikan."
-        }.onFailure { e ->
-            feedbackMessage.value = "Gagal mengekspor CSV: ${e.localizedMessage}"
+        viewModelScope.launch {
+            val refTs = targetMonthReferenceTimestamp(state)
+            val (year, monthZeroBased, monthRange) = CurrencyFormatter.getMonthRangeForTimestamp(refTs)
+            val monthTransaksi = repository.getTransaksiByPeriod(monthRange.first, monthRange.second).first()
+            val monthPengeluaran = repository.getPengeluaranKasByPeriod(monthRange.first, monthRange.second).first()
+
+            if (state.transaksiList.isEmpty() &&
+                state.pengeluaranList.isEmpty() &&
+                state.wasteList.isEmpty() &&
+                monthTransaksi.isEmpty() &&
+                monthPengeluaran.isEmpty()
+            ) {
+                feedbackMessage.value = "Belum ada data pada periode '${state.periodDisplayLabel}' untuk diekspor."
+                return@launch
+            }
+
+            val monthlyRecap = MonthlyRecapBuilder.build(
+                year = year,
+                monthZeroBased = monthZeroBased,
+                transaksiList = monthTransaksi,
+                pengeluaranList = monthPengeluaran
+            )
+
+            val result = CsvExporter.exportAndShareReport(
+                context = context,
+                periodLabel = state.periodDisplayLabel,
+                monthlyRecap = monthlyRecap,
+                transaksiList = state.transaksiList,
+                pengeluaranList = state.pengeluaranList,
+                wasteList = state.wasteList
+            )
+            result.onSuccess {
+                feedbackMessage.value = "Laporan Excel/CSV berhasil dibuat dan siap dibagikan."
+            }.onFailure { e ->
+                feedbackMessage.value = "Gagal mengekspor CSV: ${e.localizedMessage}"
+            }
         }
     }
 
     fun exportPdf(context: Context) {
         val state = uiState.value
-        if (state.transaksiList.isEmpty() && state.pengeluaranList.isEmpty() && state.wasteList.isEmpty()) {
-            feedbackMessage.value = "Belum ada data pada periode '${state.periodDisplayLabel}' untuk diekspor."
-            return
-        }
-        val result = PdfReportGenerator.exportAndShareReport(
-            context = context,
-            pengaturan = state.pengaturanToko,
-            periodLabel = state.periodDisplayLabel,
-            summary = state.summary,
-            productProfits = state.labaPerProduk,
-            transaksiList = state.transaksiList,
-            pengeluaranList = state.pengeluaranList,
-            wasteList = state.wasteList
-        )
-        result.onSuccess {
-            feedbackMessage.value = "Laporan PDF berhasil dibuat dan siap dibagikan."
-        }.onFailure { e ->
-            feedbackMessage.value = "Gagal mengekspor PDF: ${e.localizedMessage}"
+        viewModelScope.launch {
+            val refTs = targetMonthReferenceTimestamp(state)
+            val (year, monthZeroBased, monthRange) = CurrencyFormatter.getMonthRangeForTimestamp(refTs)
+            val monthTransaksi = repository.getTransaksiByPeriod(monthRange.first, monthRange.second).first()
+            val monthPengeluaran = repository.getPengeluaranKasByPeriod(monthRange.first, monthRange.second).first()
+
+            if (state.transaksiList.isEmpty() &&
+                state.pengeluaranList.isEmpty() &&
+                state.wasteList.isEmpty() &&
+                monthTransaksi.isEmpty() &&
+                monthPengeluaran.isEmpty()
+            ) {
+                feedbackMessage.value = "Belum ada data pada periode '${state.periodDisplayLabel}' untuk diekspor."
+                return@launch
+            }
+
+            val monthlyRecap = MonthlyRecapBuilder.build(
+                year = year,
+                monthZeroBased = monthZeroBased,
+                transaksiList = monthTransaksi,
+                pengeluaranList = monthPengeluaran
+            )
+
+            val result = PdfReportGenerator.exportAndShareReport(
+                context = context,
+                pengaturan = state.pengaturanToko,
+                periodLabel = state.periodDisplayLabel,
+                summary = state.summary,
+                productProfits = state.labaPerProduk,
+                transaksiList = state.transaksiList,
+                pengeluaranList = state.pengeluaranList,
+                wasteList = state.wasteList,
+                monthlyRecap = monthlyRecap
+            )
+            result.onSuccess {
+                feedbackMessage.value = "Laporan PDF berhasil dibuat dan siap dibagikan."
+            }.onFailure { e ->
+                feedbackMessage.value = "Gagal mengekspor PDF: ${e.localizedMessage}"
+            }
         }
     }
 }

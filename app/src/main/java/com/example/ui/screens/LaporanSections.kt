@@ -380,7 +380,8 @@ fun LaporanRingkasanContent(
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             LaporanKeyValueRow("Penjualan tunai", CurrencyFormatter.formatRupiah(s.omzetTunai))
                             LaporanKeyValueRow("Penjualan QRIS", CurrencyFormatter.formatRupiah(s.omzetQris))
-                            LaporanKeyValueRow("Biaya operasional (Kas Kecil)", CurrencyFormatter.formatRupiah(s.totalKasKecil))
+                            LaporanKeyValueRow("Kas Kecil (Cash Out)", CurrencyFormatter.formatRupiah(s.totalKasKecilCash))
+                            LaporanKeyValueRow("Kas Kecil QRIS (QRIS Out)", CurrencyFormatter.formatRupiah(s.totalKasKecilQris))
                             LaporanKeyValueRow("Estimasi tunai di laci", CurrencyFormatter.formatRupiah(s.estimasiTunaiDiLaci))
                         }
                     }
