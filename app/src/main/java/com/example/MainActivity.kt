@@ -413,8 +413,7 @@ fun KopiKasirPosApp(
                                 storeName = "Qilo Pos Kasir",
                                 roleLabel = roleLabel,
                                 isKaryawanMode = isKaryawanMode,
-                                onModeClick = ::onOpenModeBadge,
-                                onSettingsClick = ::onSettingsClick
+                                onModeClick = ::onOpenModeBadge
                             )
                         }
                     },
@@ -608,62 +607,45 @@ fun KopiKasirPosApp(
                             )
                         }
 
-                        HorizontalDivider(
-                            color = BorderLight,
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                        if (selectedTab == PosNavTab.BERANDA && !isKaryawanMode) {
+                            HorizontalDivider(
+                                color = BorderLight,
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
 
-                        NavigationRailItem(
-                            selected = showSettingsScreen && !isKaryawanMode,
-                            onClick = ::onSettingsClick,
-                            icon = {
-                                val iconView: @Composable () -> Unit = {
+                            NavigationRailItem(
+                                selected = showSettingsScreen,
+                                onClick = ::onSettingsClick,
+                                icon = {
                                     Icon(
-                                        imageVector = if (showSettingsScreen && !isKaryawanMode) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                        contentDescription = if (isKaryawanMode) "Pengaturan (Terkunci PIN Owner)" else "Pengaturan",
-                                        tint = if (isKaryawanMode) InkMuted.copy(alpha = 0.55f) else if (showSettingsScreen) EmeraldDeep else InkMuted,
+                                        imageVector = if (showSettingsScreen) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                        contentDescription = "Pengaturan",
+                                        tint = if (showSettingsScreen) EmeraldDeep else InkMuted,
                                         modifier = Modifier.size(22.dp)
                                     )
-                                }
-                                if (isKaryawanMode) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
-                                                Icon(
-                                                    imageVector = Icons.Filled.Lock,
-                                                    contentDescription = "Terkunci",
-                                                    modifier = Modifier.size(9.dp)
-                                                )
-                                            }
-                                        }
-                                    ) {
-                                        iconView()
-                                    }
-                                } else {
-                                    iconView()
-                                }
-                            },
-                            label = {
-                                Text(
-                                    text = "Setelan",
-                                    fontSize = 10.sp,
-                                    fontWeight = if (showSettingsScreen && !isKaryawanMode) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isKaryawanMode) InkMuted.copy(alpha = 0.6f) else if (showSettingsScreen) EmeraldPrimary else InkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            },
-                            alwaysShowLabel = true,
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = EmeraldDeep,
-                                selectedTextColor = EmeraldPrimary,
-                                indicatorColor = MintIndicator,
-                                unselectedIconColor = InkMuted,
-                                unselectedTextColor = InkMuted
-                            ),
-                            modifier = Modifier.testTag("nav_PENGATURAN")
-                        )
+                                },
+                                label = {
+                                    Text(
+                                        text = "Setelan",
+                                        fontSize = 10.sp,
+                                        fontWeight = if (showSettingsScreen) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (showSettingsScreen) EmeraldPrimary else InkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                alwaysShowLabel = true,
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = EmeraldDeep,
+                                    selectedTextColor = EmeraldPrimary,
+                                    indicatorColor = MintIndicator,
+                                    unselectedIconColor = InkMuted,
+                                    unselectedTextColor = InkMuted
+                                ),
+                                modifier = Modifier.testTag("nav_PENGATURAN")
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
@@ -806,8 +788,7 @@ private fun PortraitRoleStatusBar(
     storeName: String,
     roleLabel: String,
     isKaryawanMode: Boolean,
-    onModeClick: () -> Unit,
-    onSettingsClick: () -> Unit
+    onModeClick: () -> Unit
 ) {
     Surface(
         color = CanvasWhite,
@@ -823,7 +804,7 @@ private fun PortraitRoleStatusBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                    .padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -839,75 +820,37 @@ private fun PortraitRoleStatusBar(
                         .testTag("topbar_fixed_brand_title")
                 )
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                Surface(
+                    onClick = onModeClick,
+                    shape = RoundedCornerShape(50),
+                    color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isKaryawanMode) AmberWarning.copy(alpha = 0.55f) else EmeraldPrimary.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("portrait_mode_switch_button")
                 ) {
-                    Surface(
-                        onClick = onModeClick,
-                        shape = RoundedCornerShape(50),
-                        color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isKaryawanMode) AmberWarning.copy(alpha = 0.55f) else EmeraldPrimary.copy(alpha = 0.35f)
-                        ),
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .testTag("portrait_mode_switch_button")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
-                                contentDescription = null,
-                                tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Owner",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onSettingsClick,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("portrait_settings_button")
-                    ) {
-                        if (isKaryawanMode) {
-                            BadgedBox(
-                                badge = {
-                                    Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Lock,
-                                            contentDescription = "Terkunci",
-                                            modifier = Modifier.size(9.dp)
-                                        )
-                                    }
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Settings,
-                                    contentDescription = "Pengaturan (Terkunci PIN Owner)",
-                                    tint = InkMuted
-                                )
-                            }
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.Settings,
-                                contentDescription = "Pengaturan",
-                                tint = InkDark
-                            )
-                        }
+                        Icon(
+                            imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
+                            contentDescription = null,
+                            tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Owner",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

@@ -693,12 +693,6 @@ private fun OwnerLoginDialog(
     var statusError by remember { mutableStateOf<String?>(null) }
     var isVerifying by remember { mutableStateOf(false) }
 
-    LaunchedEffect(biometricAvailability) {
-        if (biometricAvailability == BiometricAvailability.AVAILABLE) {
-            onTriggerBiometric { err -> statusError = err }
-        }
-    }
-
     fun appendDigit(digit: Char) {
         if (isVerifying || pinInput.length >= 6) return
         statusError = null

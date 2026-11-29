@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToLong
 
 enum class StokSubTab(val label: String) {
     BAHAN_BAKU("Bahan Baku"),
@@ -39,6 +40,16 @@ data class BahanUiState(
 ) {
     val isKaryawanMode: Boolean
         get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
+
+    val persenStokMenipis: Int
+        get() = pengaturanToko.persenStokMenipis.coerceIn(1, 99)
+
+    val lowBahanCount: Int
+        get() = allBahan.count { it.stok <= it.batasMinimum + 1e-6 }
+
+    val lowProdukJadiCount: Int
+        get() = allProdukJadi.count { it.stokLangsung <= it.stokMinimumLangsung + 1e-6 }
+
     val jumlahParsed: Double
         get() = jumlahStokInput.toDoubleOrNull() ?: 0.0
 
@@ -47,6 +58,9 @@ data class BahanUiState(
 
     val previewStokBaru: Double
         get() = (matchedExisting?.stok ?: 0.0) + jumlahParsed
+
+    val previewBatasMinimumBaru: Double
+        get() = ((previewStokBaru * persenStokMenipis / 100.0) * 10.0).roundToLong() / 10.0
 
     val previewModalBaru: Double
         get() {
@@ -96,7 +110,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
         val filteredBahan = allBahan.filter { b ->
             val matchSearch = d.searchQuery.isBlank() || b.nama.contains(d.searchQuery, ignoreCase = true)
-            val matchLow = !d.onlyLowStock || b.stok <= b.batasMinimum
+            val matchLow = !d.onlyLowStock || b.stok <= b.batasMinimum + 1e-6
             matchSearch && matchLow
         }
 
@@ -108,7 +122,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             val matchSearch = d.searchQuery.isBlank() ||
                 m.nama.contains(d.searchQuery, ignoreCase = true) ||
                 m.kategori.contains(d.searchQuery, ignoreCase = true)
-            val matchLow = !d.onlyLowStock || m.stokLangsung <= m.stokMinimumLangsung
+            val matchLow = !d.onlyLowStock || m.stokLangsung <= m.stokMinimumLangsung + 1e-6
             matchSearch && matchLow
         }
 

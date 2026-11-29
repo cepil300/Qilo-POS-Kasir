@@ -18,6 +18,7 @@ import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
+import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuAddOnCrossRef
@@ -46,9 +47,10 @@ import kotlinx.coroutines.withContext
         HoldOrder::class,
         PengeluaranKas::class,
         LogWaste::class,
+        LogStok::class,
         Karyawan::class
     ],
-    version = 10,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -215,6 +217,34 @@ WiFi: KopiKasir_Guest / kopi1234',
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS log_stok (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        itemId INTEGER NOT NULL,
+                        namaItem TEXT NOT NULL,
+                        satuan TEXT NOT NULL,
+                        tipeAksi TEXT NOT NULL,
+                        kategoriItem TEXT NOT NULL,
+                        jumlahTambah REAL NOT NULL,
+                        stokSebelum REAL NOT NULL,
+                        stokSesudah REAL NOT NULL,
+                        totalHargaBeli INTEGER NOT NULL,
+                        waktu INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN persenStokMenipis INTEGER NOT NULL DEFAULT 20")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -231,7 +261,9 @@ WiFi: KopiKasir_Guest / kopi1234',
                         MIGRATION_6_7,
                         MIGRATION_7_8,
                         MIGRATION_8_9,
-                        MIGRATION_9_10
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())

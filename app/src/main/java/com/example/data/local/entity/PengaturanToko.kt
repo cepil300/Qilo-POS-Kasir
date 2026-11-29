@@ -16,6 +16,7 @@ data class PengaturanToko(
     val defaultPrinterAddress: String = "",
     val defaultKasirGrid: Boolean = false,
     val notifStokMenipis: Boolean = true,
+    val persenStokMenipis: Int = 20,
     val lastBackupAt: Long = 0L,
     val themeMode: String = "LIGHT",
     val accentTheme: String = "QILO_BLUE",

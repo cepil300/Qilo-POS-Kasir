@@ -11,10 +11,17 @@ import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
+import com.example.ui.viewmodel.PengaturanViewModel
 import com.example.util.BluetoothPrinterHelper
 import com.example.util.PdfReceiptGenerator
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import java.io.File
+import java.io.FileOutputStream
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -459,5 +466,62 @@ class ExampleRobolectricTest {
         }
         assertTrue(thrown)
         assertEquals(12.0, menuDao.getMenuById(cikiId)!!.stokLangsung, 0.001)
+    }
+
+    @Test
+    fun `pengaturan logo upload downscales safely and handles invalid uri without crash`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = PosRepository(
+            bahanBakuDao = db.bahanBakuDao(),
+            menuDao = db.menuDao(),
+            transaksiDao = db.transaksiDao(),
+            kategoriDao = db.kategoriDao(),
+            pengaturanDao = db.pengaturanDao(),
+            karyawanDao = db.karyawanDao()
+        )
+        repo.savePengaturan(PengaturanToko(namaToko = "Kedai Uji", ownerPin = "123456"))
+
+        val viewModel = PengaturanViewModel(repo)
+
+        // Create a large 1200x800 PNG in cacheDir and import via file:// Uri
+        val rawFile = File(context.cacheDir, "test_large_logo.png")
+        val rawBitmap = Bitmap.createBitmap(1200, 800, Bitmap.Config.ARGB_8888)
+        FileOutputStream(rawFile).use { out ->
+            rawBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        rawBitmap.recycle()
+
+        viewModel.saveLogoFromUri(context, Uri.fromFile(rawFile))
+        repeat(40) {
+            if (repo.getPengaturanOnce().logoPath.isNotBlank()) return@repeat
+            delay(50L)
+        }
+
+        val saved = repo.getPengaturanOnce()
+        assertTrue(saved.logoPath.isNotBlank())
+        assertTrue(saved.tampilkanLogo)
+        assertEquals("Kedai Uji", saved.namaToko)
+        assertEquals("123456", saved.ownerPin)
+
+        val savedFile = File(saved.logoPath)
+        assertTrue(savedFile.exists())
+        val decoded = BitmapFactory.decodeFile(savedFile.absolutePath)
+        assertTrue(decoded.width <= 512 && decoded.height <= 512)
+        decoded.recycle()
+
+        // Invalid / non-existent Uri should not crash and should keep existing logo intact
+        viewModel.saveLogoFromUri(context, Uri.fromFile(File(context.cacheDir, "does_not_exist.png")))
+        delay(200L)
+        assertEquals(saved.logoPath, repo.getPengaturanOnce().logoPath)
+
+        // Remove logo clears logoPath and deletes file
+        viewModel.removeLogo(context)
+        repeat(40) {
+            if (repo.getPengaturanOnce().logoPath.isBlank()) return@repeat
+            delay(50L)
+        }
+        assertEquals("", repo.getPengaturanOnce().logoPath)
+        assertFalse(savedFile.exists())
+        rawFile.delete()
     }
 }

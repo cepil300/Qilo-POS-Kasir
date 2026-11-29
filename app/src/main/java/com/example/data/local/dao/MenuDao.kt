@@ -9,6 +9,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.local.entity.AddOn
 import com.example.data.local.entity.AddOnWithResep
+import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuAddOnCrossRef
@@ -49,14 +50,22 @@ interface MenuDao {
     @Delete
     suspend fun deleteMenu(menu: Menu)
 
-    @Query("UPDATE menu SET stokLangsung = :stokBaru, hppLangsung = :hppBaru WHERE id = :menuId")
-    suspend fun updateStokDanHppProdukJadi(menuId: Long, stokBaru: Double, hppBaru: Long)
+    @Query("UPDATE menu SET stokLangsung = :stokBaru, hppLangsung = :hppBaru, stokMinimumLangsung = :stokMinimumBaru WHERE id = :menuId")
+    suspend fun updateStokDanHppDanMinimumProdukJadi(
+        menuId: Long,
+        stokBaru: Double,
+        hppBaru: Long,
+        stokMinimumBaru: Double
+    )
 
     @Query("UPDATE menu SET stokLangsung = :stokBaru WHERE id = :menuId")
     suspend fun updateStokLangsung(menuId: Long, stokBaru: Double)
 
     @Insert
     suspend fun insertLogWaste(logWaste: LogWaste): Long
+
+    @Insert
+    suspend fun insertLogStok(logStok: LogStok): Long
 
     @Insert
     suspend fun insertResepMenu(resepList: List<ResepMenu>)
@@ -102,11 +111,13 @@ interface MenuDao {
         val cleanStok = if (isProdukJadi) stokLangsung.coerceAtLeast(0.0) else 0.0
         val cleanMinStok = if (isProdukJadi) stokMinimumLangsung.coerceAtLeast(0.0) else 5.0
         val cleanHpp = if (isProdukJadi) hppLangsung.coerceAtLeast(0L) else 0L
+        val cleanNama = nama.trim()
+        val now = System.currentTimeMillis()
 
         val targetId = if (menuId == null || menuId == 0L) {
-            insertMenu(
+            val newId = insertMenu(
                 Menu(
-                    nama = nama.trim(),
+                    nama = cleanNama,
                     kategori = kategori,
                     hargaJual = hargaJual,
                     hasAddOn = hasAddOn,
@@ -116,11 +127,29 @@ interface MenuDao {
                     hppLangsung = cleanHpp
                 )
             )
+            if (isProdukJadi && cleanStok > 0.0) {
+                insertLogStok(
+                    LogStok(
+                        itemId = newId,
+                        namaItem = cleanNama,
+                        satuan = "pcs",
+                        tipeAksi = "INPUT_STOK",
+                        kategoriItem = "Produk Jadi",
+                        jumlahTambah = cleanStok,
+                        stokSebelum = 0.0,
+                        stokSesudah = cleanStok,
+                        totalHargaBeli = (cleanStok * cleanHpp).roundToLong(),
+                        waktu = now
+                    )
+                )
+            }
+            newId
         } else {
+            val previousMenu = getMenuById(menuId)
             updateMenu(
                 Menu(
                     id = menuId,
-                    nama = nama.trim(),
+                    nama = cleanNama,
                     kategori = kategori,
                     hargaJual = hargaJual,
                     hasAddOn = hasAddOn,
@@ -132,6 +161,26 @@ interface MenuDao {
             )
             deleteResepMenuByMenuId(menuId)
             deleteMenuAddOnRefsByMenuId(menuId)
+            if (isProdukJadi && cleanStok > 0.0) {
+                val prevStok = if (previousMenu?.isProdukJadi == true) previousMenu.stokLangsung.coerceAtLeast(0.0) else 0.0
+                val delta = cleanStok - prevStok
+                if (delta > 0.0) {
+                    insertLogStok(
+                        LogStok(
+                            itemId = menuId,
+                            namaItem = cleanNama,
+                            satuan = "pcs",
+                            tipeAksi = if (previousMenu?.isProdukJadi == true && prevStok > 0.0) "RESTOCK" else "INPUT_STOK",
+                            kategoriItem = "Produk Jadi",
+                            jumlahTambah = delta,
+                            stokSebelum = prevStok,
+                            stokSesudah = cleanStok,
+                            totalHargaBeli = (delta * cleanHpp).roundToLong(),
+                            waktu = now
+                        )
+                    )
+                }
+            }
             menuId
         }
         if (!isProdukJadi && komposisi.isNotEmpty()) {
@@ -157,7 +206,8 @@ interface MenuDao {
     suspend fun restockProdukJadi(
         menuId: Long,
         jumlahTambah: Double,
-        hargaBeliPerPcs: Long
+        hargaBeliPerPcs: Long,
+        persenStokMenipis: Int = 20
     ): Menu {
         require(jumlahTambah > 0.0) { "Jumlah restock harus lebih dari 0" }
         require(hargaBeliPerPcs >= 0L) { "Harga beli tidak valid" }
@@ -175,11 +225,28 @@ interface MenuDao {
         } else {
             hargaBeliPerPcs
         }
+        val cleanPersen = persenStokMenipis.coerceIn(1, 99)
+        val stokMinimumBaru = ((totalStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
 
-        updateStokDanHppProdukJadi(menuId, totalStokBaru, hppRataRataBaru)
+        updateStokDanHppDanMinimumProdukJadi(menuId, totalStokBaru, hppRataRataBaru, stokMinimumBaru)
+        insertLogStok(
+            LogStok(
+                itemId = existing.id,
+                namaItem = existing.nama,
+                satuan = "pcs",
+                tipeAksi = "RESTOCK",
+                kategoriItem = "Produk Jadi",
+                jumlahTambah = jumlahTambah,
+                stokSebelum = stokLama,
+                stokSesudah = totalStokBaru,
+                totalHargaBeli = (jumlahTambah * hargaBeliPerPcs).roundToLong(),
+                waktu = System.currentTimeMillis()
+            )
+        )
         return existing.copy(
             stokLangsung = totalStokBaru,
-            hppLangsung = hppRataRataBaru
+            hppLangsung = hppRataRataBaru,
+            stokMinimumLangsung = stokMinimumBaru
         )
     }
 

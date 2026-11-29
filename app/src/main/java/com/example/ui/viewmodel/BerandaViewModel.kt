@@ -126,8 +126,8 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
 
         val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() } +
             allMenu.filter { it.menu.isProdukJadi }.sumOf { (it.menu.stokLangsung * it.menu.hppLangsung).roundToLong() }
-        val lowStockCount = allBahan.count { it.stok <= it.batasMinimum } +
-            allMenu.count { it.menu.isProdukJadi && it.menu.stokLangsung <= it.menu.stokMinimumLangsung }
+        val lowStockCount = allBahan.count { it.stok <= it.batasMinimum + 1e-6 } +
+            allMenu.count { it.menu.isProdukJadi && it.menu.stokLangsung <= it.menu.stokMinimumLangsung + 1e-6 }
 
         val recentSales = allTransaksi.take(5).map { tw ->
             val firstMenu = tw.details.firstOrNull()?.namaMenu ?: "Pesanan"

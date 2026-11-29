@@ -8,6 +8,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.roundToLong
@@ -42,6 +43,15 @@ interface BahanBakuDao {
     @Query("SELECT * FROM log_waste WHERE waktu >= :startTime AND waktu <= :endTime ORDER BY waktu DESC")
     fun getLogWasteByPeriod(startTime: Long, endTime: Long): Flow<List<LogWaste>>
 
+    @Insert
+    suspend fun insertLogStok(logStok: LogStok): Long
+
+    @Query("SELECT * FROM log_stok ORDER BY waktu DESC")
+    fun getAllLogStok(): Flow<List<LogStok>>
+
+    @Query("SELECT * FROM log_stok WHERE waktu >= :startTime AND waktu <= :endTime ORDER BY waktu DESC")
+    fun getLogStokByPeriod(startTime: Long, endTime: Long): Flow<List<LogStok>>
+
     /**
      * Menyimpan bahan baku baru atau melakukan restock otomatis dengan Weighted Average Cost:
      * ((Sisa Stok Lama * Modal Lama) + Total Harga Beli Baru) / (Sisa Stok Lama + Jumlah Stok Baru)
@@ -51,7 +61,8 @@ interface BahanBakuDao {
         nama: String,
         satuan: String,
         jumlahStokBaru: Double,
-        totalHargaBeliBaru: Double
+        totalHargaBeliBaru: Double,
+        persenStokMenipis: Int = 20
     ): BahanBaku {
         require(jumlahStokBaru > 0.0) { "Jumlah stok harus lebih dari 0" }
         require(totalHargaBeliBaru >= 0.0) { "Harga beli tidak valid" }
@@ -59,18 +70,34 @@ interface BahanBakuDao {
         val cleanNama = nama.trim()
         val existing = getBahanByNamaIgnoreCase(cleanNama)
         val now = System.currentTimeMillis()
+        val cleanPersen = persenStokMenipis.coerceIn(1, 99)
 
         return if (existing == null) {
             val modalPerSatuan = totalHargaBeliBaru / jumlahStokBaru
+            val batasMenipis = ((jumlahStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
             val newBahan = BahanBaku(
                 nama = cleanNama,
                 satuan = satuan,
                 stok = jumlahStokBaru,
                 hargaModalPerSatuan = modalPerSatuan,
-                batasMinimum = if (satuan.equals("pcs", ignoreCase = true)) 15.0 else 150.0,
+                batasMinimum = batasMenipis,
                 updatedAt = now
             )
             val id = insertBahan(newBahan)
+            insertLogStok(
+                LogStok(
+                    itemId = id,
+                    namaItem = cleanNama,
+                    satuan = satuan,
+                    tipeAksi = "INPUT_STOK",
+                    kategoriItem = "Bahan Baku",
+                    jumlahTambah = jumlahStokBaru,
+                    stokSebelum = 0.0,
+                    stokSesudah = jumlahStokBaru,
+                    totalHargaBeli = totalHargaBeliBaru.roundToLong(),
+                    waktu = now
+                )
+            )
             newBahan.copy(id = id)
         } else {
             val stokLama = existing.stok.coerceAtLeast(0.0)
@@ -80,12 +107,28 @@ interface BahanBakuDao {
             } else {
                 existing.hargaModalPerSatuan
             }
+            val batasMenipisBaru = ((totalStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
             val updated = existing.copy(
                 stok = totalStokBaru,
                 hargaModalPerSatuan = weightedAverageCost,
+                batasMinimum = batasMenipisBaru,
                 updatedAt = now
             )
             updateBahan(updated)
+            insertLogStok(
+                LogStok(
+                    itemId = existing.id,
+                    namaItem = existing.nama,
+                    satuan = existing.satuan,
+                    tipeAksi = "RESTOCK",
+                    kategoriItem = "Bahan Baku",
+                    jumlahTambah = jumlahStokBaru,
+                    stokSebelum = stokLama,
+                    stokSesudah = totalStokBaru,
+                    totalHargaBeli = totalHargaBeliBaru.roundToLong(),
+                    waktu = now
+                )
+            )
             updated
         }
     }
@@ -94,7 +137,8 @@ interface BahanBakuDao {
     suspend fun restockById(
         bahanId: Long,
         jumlahTambah: Double,
-        totalHargaBeliBaru: Double
+        totalHargaBeliBaru: Double,
+        persenStokMenipis: Int = 20
     ): BahanBaku {
         require(jumlahTambah > 0.0) { "Jumlah restock harus lebih dari 0" }
         require(totalHargaBeliBaru >= 0.0) { "Total harga beli tidak valid" }
@@ -102,16 +146,34 @@ interface BahanBakuDao {
         val existing = getBahanById(bahanId)
             ?: throw IllegalArgumentException("Bahan baku tidak ditemukan")
 
+        val now = System.currentTimeMillis()
         val stokLama = existing.stok.coerceAtLeast(0.0)
         val totalStokBaru = stokLama + jumlahTambah
         val weightedAverageCost = ((stokLama * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalStokBaru
+        val cleanPersen = persenStokMenipis.coerceIn(1, 99)
+        val batasMenipisBaru = ((totalStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
 
         val updated = existing.copy(
             stok = totalStokBaru,
             hargaModalPerSatuan = weightedAverageCost,
-            updatedAt = System.currentTimeMillis()
+            batasMinimum = batasMenipisBaru,
+            updatedAt = now
         )
         updateBahan(updated)
+        insertLogStok(
+            LogStok(
+                itemId = existing.id,
+                namaItem = existing.nama,
+                satuan = existing.satuan,
+                tipeAksi = "RESTOCK",
+                kategoriItem = "Bahan Baku",
+                jumlahTambah = jumlahTambah,
+                stokSebelum = stokLama,
+                stokSesudah = totalStokBaru,
+                totalHargaBeli = totalHargaBeliBaru.roundToLong(),
+                waktu = now
+            )
+        )
         return updated
     }
 

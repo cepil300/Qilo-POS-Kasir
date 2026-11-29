@@ -98,10 +98,14 @@ fun ReceiptPreviewCard(
     val t = transaksiWithDetails.transaksi
     val logoBitmap = remember(pengaturanToko.logoPath, pengaturanToko.tampilkanLogo) {
         if (pengaturanToko.tampilkanLogo && pengaturanToko.logoPath.isNotBlank()) {
-            val file = File(pengaturanToko.logoPath)
-            if (file.exists()) {
-                runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
-            } else null
+            try {
+                val file = File(pengaturanToko.logoPath)
+                if (file.exists() && file.length() > 0L) {
+                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                } else null
+            } catch (_: Throwable) {
+                null
+            }
         } else null
     }
 

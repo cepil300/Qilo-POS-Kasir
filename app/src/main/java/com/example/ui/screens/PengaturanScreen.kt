@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -16,6 +20,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,11 +52,15 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -63,9 +73,11 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -74,18 +86,22 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.SettingsBrightness
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,15 +132,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.R
 import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
@@ -240,6 +259,7 @@ fun PengaturanScreen(
                             selectedPage = null,
                             onSelectPage = { page -> viewModel.openPage(page) },
                             onVerifyResetPin = viewModel::verifyOwnerPin,
+                            onShowFeedback = viewModel::showFeedback,
                             onLogout = onLogout,
                             modifier = Modifier
                                 .weight(1f)
@@ -275,6 +295,7 @@ fun PengaturanScreen(
                             selectedPage = activePage,
                             onSelectPage = { page -> viewModel.openPage(page) },
                             onVerifyResetPin = viewModel::verifyOwnerPin,
+                            onShowFeedback = viewModel::showFeedback,
                             onLogout = onLogout,
                             modifier = Modifier
                                 .weight(0.38f)
@@ -298,6 +319,96 @@ fun PengaturanScreen(
                 }
             }
         }
+    }
+
+    uiState.availableUpdate?.let { update ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUpdateDialog,
+            containerColor = CanvasWhite,
+            icon = {
+                Icon(
+                    imageVector = Icons.Outlined.SystemUpdate,
+                    contentDescription = null,
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(28.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Pembaruan Tersedia (v${update.versionName})",
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Surface(
+                        color = MintContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Versi terinstal: v${BuildConfig.VERSION_NAME} → Versi baru: ${update.tagName}",
+                            color = EmeraldDeep,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    Text(
+                        text = "Catatan Pembaruan:",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = InkDark
+                    )
+
+                    Surface(
+                        color = SubtleGrayBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderLight),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                    ) {
+                        Text(
+                            text = update.changelog,
+                            color = InkDark,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.startDownloadAndInstall(context, update) },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_download_update_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Download,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Download & Update Sekarang", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissUpdateDialog) {
+                    Text("Nanti", color = InkMuted)
+                }
+            },
+            modifier = Modifier.testTag("app_update_dialog")
+        )
     }
 }
 
@@ -347,6 +458,7 @@ private fun SettingsOverviewList(
     selectedPage: PengaturanPage?,
     onSelectPage: (PengaturanPage) -> Unit,
     onVerifyResetPin: (String) -> Boolean,
+    onShowFeedback: (String) -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -447,7 +559,11 @@ private fun SettingsOverviewList(
                 SettingsRowItem(
                     icon = Icons.Outlined.Notifications,
                     title = "Notifikasi",
-                    subtitle = if (p.notifStokMenipis) "Peringatan stok menipis aktif" else "Peringatan stok nonaktif",
+                    subtitle = if (p.notifStokMenipis) {
+                        "Peringatan aktif • Trigger menipis ${p.persenStokMenipis}%"
+                    } else {
+                        "Peringatan nonaktif • Trigger menipis ${p.persenStokMenipis}%"
+                    },
                     isSelected = selectedPage == PengaturanPage.NOTIFIKASI,
                     onClick = { onSelectPage(PengaturanPage.NOTIFIKASI) },
                     testTag = "settings_row_notifikasi"
@@ -502,73 +618,59 @@ private fun SettingsOverviewList(
             }
         }
 
-        // Section: PERANGKAT AKTIF
+        // Section: TENTANG APLIKASI
         item {
-            SettingsSectionGroup(title = "PERANGKAT AKTIF") {
-                if (p.defaultPrinterName.isBlank()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectPage(PengaturanPage.PERANGKAT) }
-                            .padding(horizontal = 16.dp, vertical = 18.dp)
-                            .testTag("settings_row_active_device_empty"),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Belum ada data perangkat",
-                            color = InkMuted,
-                            fontSize = 14.sp
-                        )
-                    }
-                } else {
-                    SettingsRowItem(
-                        icon = Icons.Outlined.Print,
-                        title = p.defaultPrinterName,
-                        subtitle = p.defaultPrinterAddress,
-                        isSelected = selectedPage == PengaturanPage.PERANGKAT,
-                        onClick = { onSelectPage(PengaturanPage.PERANGKAT) },
-                        testTag = "settings_row_active_device"
-                    )
-                }
-            }
-        }
-
-        // Section: TENTANG (lewati Langganan / Premium)
-        item {
-            SettingsSectionGroup(title = "TENTANG") {
-                Row(
+            SettingsSectionGroup(title = "TENTANG APLIKASI") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.Info,
+                    title = "Tentang Aplikasi",
+                    subtitle = "Versi Terinstal: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    isSelected = selectedPage == PengaturanPage.TENTANG_APLIKASI,
+                    onClick = { onSelectPage(PengaturanPage.TENTANG_APLIKASI) },
+                    testTag = "settings_row_tentang_aplikasi"
+                )
+                SettingsRowDivider()
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    Box(
+                    Button(
+                        onClick = {
+                            runCatching {
+                                val intent = Intent(
+                                    Intent.ACTION_VIEW,
+                                    Uri.parse("https://saweria.co/adiev")
+                                ).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                context.startActivity(intent)
+                            }.onFailure {
+                                onShowFeedback("Tidak dapat membuka Saweria di perangkat ini.")
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldPrimary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MintContainer),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("settings_support_qilo_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Info,
+                            imageVector = Icons.Filled.Favorite,
                             contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Support Qilo",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
                         )
                     }
-                    Text(
-                        text = "Versi Aplikasi",
-                        color = InkDark,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 15.sp,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                        color = InkMuted,
-                        fontSize = 14.sp
-                    )
                 }
             }
         }
@@ -911,6 +1013,430 @@ private fun PengaturanDetailHost(
         PengaturanPage.RESTORE_DATA -> RestoreDataPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.PERANGKAT -> DevicePrinterPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.RESET_DATA -> ResetDataPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.TENTANG_APLIKASI -> TentangAplikasiPanel(uiState = uiState, viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun TentangAplikasiPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val context = LocalContext.current
+    val saweriaUrl = "https://saweria.co/adiev"
+    val githubUrl = "https://github.com/cepil300/Qilo-POS-Kasir"
+    // Placeholder URL sosial media (bisa diisi langsung saat siap)
+    val whatsappUrl = ""
+    val instagramUrl = ""
+    val threadsUrl = ""
+    val emailUrl = ""
+
+    fun openExternalUrl(url: String, label: String) {
+        if (url.isBlank()) {
+            viewModel.showFeedback("Link $label belum diisi.")
+            return
+        }
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            viewModel.showFeedback("Tidak dapat membuka $label di perangkat ini.")
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CanvasWhite)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        // Header centered: Logo + Qilo POS & Kasir + version
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, BorderLight),
+                modifier = Modifier.size(84.dp)
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_qilo_about_logo),
+                    contentDescription = "Logo Qilo POS & Kasir",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(8.dp)
+                )
+            }
+            Text(
+                text = "Qilo POS & Kasir",
+                color = EmeraldPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 21.sp,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                color = InkMuted,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+        }
+
+        // About Section
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "About",
+                color = InkMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = SubtleGrayBg,
+                border = BorderStroke(1.dp, BorderLight),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "Adiev Notes",
+                        color = InkDark,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                    Text(
+                        text = "Qilo hadir dari pemahaman kami bahwa mengurus penjualan dan menjaga ketersediaan stok sering kali menyita tenaga di balik layar. Kami ingin menjadi teman seperjalanan yang membuat pencatatan harian dan pemantauan stok terasa lebih ringan, tenang, dan tertata, sehingga Anda bisa melangkah dengan penuh kepastian dan mencurahkan energi terbaik untuk melayani pelanggan serta membesarkan usaha Anda.",
+                        color = InkDark.copy(alpha = 0.88f),
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        AboutSocialCircleButton(
+                            icon = Icons.Outlined.Chat,
+                            label = "WhatsApp",
+                            onClick = { openExternalUrl(whatsappUrl, "WhatsApp") },
+                            testTag = "about_social_whatsapp"
+                        )
+                        AboutSocialCircleButton(
+                            icon = Icons.Outlined.PhotoCamera,
+                            label = "Instagram",
+                            onClick = { openExternalUrl(instagramUrl, "Instagram") },
+                            testTag = "about_social_instagram"
+                        )
+                        AboutSocialCircleButton(
+                            icon = Icons.Outlined.AlternateEmail,
+                            label = "Threads",
+                            onClick = { openExternalUrl(threadsUrl, "Threads") },
+                            testTag = "about_social_threads"
+                        )
+                        AboutSocialCircleButton(
+                            icon = Icons.Filled.Email,
+                            label = "Email",
+                            onClick = { openExternalUrl(emailUrl, "Email") },
+                            testTag = "about_social_email"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Support Qilo pill button
+        Button(
+            onClick = { openExternalUrl(saweriaUrl, "Saweria") },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = EmeraldPrimary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("support_qilo_button")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Favorite,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Support Qilo",
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp
+            )
+        }
+
+        // Updates Section
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Updates",
+                color = EmeraldPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = CanvasWhite,
+                border = BorderStroke(1.dp, BorderLight),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !uiState.isCheckingUpdate) {
+                        viewModel.checkForAppUpdate()
+                    }
+                    .testTag("about_check_updates_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (uiState.isCheckingUpdate) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            color = EmeraldPrimary,
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            tint = InkDark,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Text(
+                        text = if (uiState.isCheckingUpdate) "Memeriksa pembaruan..." else "Check for updates",
+                        color = InkDark,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        // GitHub Section
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "GitHub",
+                color = EmeraldPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 4.dp)
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = CanvasWhite,
+                border = BorderStroke(1.dp, BorderLight),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { openExternalUrl(githubUrl, "GitHub") }
+                    .testTag("about_github_row")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Link,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Qilo POS Kasir",
+                            color = InkDark,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = githubUrl,
+                            color = EmeraldPrimary,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutSocialCircleButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(MintContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = EmeraldPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Text(
+            text = label,
+            color = InkMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun rememberSafeImagePickerLauncher(
+    onImageSelected: (Uri) -> Unit,
+    onLaunchError: (String) -> Unit
+): () -> Unit {
+    val context = LocalContext.current
+    var lastLaunchStartMs by remember { mutableStateOf(0L) }
+    var currentCandidateIndex by remember { mutableStateOf(0) }
+
+    fun buildCandidateIntents(): List<Intent> {
+        val list = mutableListOf<Intent>()
+        runCatching {
+            ActivityResultContracts.PickVisualMedia().createIntent(
+                context,
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+            )
+        }.getOrNull()?.let { list += it }
+        list += Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        list += Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        list += Intent(Intent.ACTION_PICK, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+        list += Intent(Intent.ACTION_PICK).apply {
+            setDataAndType(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*")
+        }
+        list += Intent(Intent.ACTION_GET_CONTENT).apply {
+            type = "image/*"
+        }
+        list += Intent.createChooser(
+            Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" },
+            "Pilih Logo Toko"
+        )
+        return list
+    }
+
+    lateinit var launchFromIndex: (Int) -> Unit
+
+    val activityResultLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        val uri = data?.data ?: data?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+        if (uri != null) {
+            onImageSelected(uri)
+        } else if (result.resultCode == Activity.RESULT_OK) {
+            onLaunchError("Gambar tidak dapat dibaca dari aplikasi pemilih.")
+        } else if (System.currentTimeMillis() - lastLaunchStartMs < 250L) {
+            launchFromIndex(currentCandidateIndex + 1)
+        }
+    }
+
+    launchFromIndex = { startIndex ->
+        val candidates = buildCandidateIntents()
+        val pm = context.packageManager
+        var launched = false
+        var lastError: Throwable? = null
+
+        // First pass: prefer candidates that resolve cleanly; second pass: try remaining if none resolved
+        val orderedIndices = buildList {
+            for (i in startIndex until candidates.size) {
+                val resolved = runCatching { candidates[i].resolveActivity(pm) != null }.getOrDefault(false)
+                if (resolved) add(i)
+            }
+            if (isEmpty()) {
+                for (i in startIndex until candidates.size) add(i)
+            }
+        }
+
+        for (idx in orderedIndices) {
+            currentCandidateIndex = idx
+            lastLaunchStartMs = System.currentTimeMillis()
+            val attempt = runCatching {
+                activityResultLauncher.launch(candidates[idx])
+            }
+            if (attempt.isSuccess) {
+                launched = true
+                break
+            } else {
+                lastError = attempt.exceptionOrNull()
+            }
+        }
+
+        if (!launched) {
+            val detail = lastError?.javaClass?.simpleName?.takeIf { it.isNotBlank() }
+            if (detail != null) {
+                onLaunchError("Tidak dapat membuka pemilih gambar ($detail).")
+            } else if (startIndex == 0) {
+                onLaunchError("Tidak ada aplikasi galeri atau file gambar di perangkat ini.")
+            } else {
+                onLaunchError("Pemilih gambar tidak merespons di perangkat ini.")
+            }
+        }
+    }
+
+    return {
+        launchFromIndex(0)
+    }
+}
+
+private fun decodeLogoImageBitmapSafely(path: String): ImageBitmap? {
+    if (path.isBlank()) return null
+    return try {
+        val file = File(path)
+        if (!file.exists() || file.length() <= 0L) return null
+        BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+    } catch (_: Throwable) {
+        null
     }
 }
 
@@ -921,17 +1447,12 @@ private fun ProfilTokoPanel(
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.saveLogoFromUri(context, uri)
-        }
-    }
+    val launchImagePicker = rememberSafeImagePickerLauncher(
+        onImageSelected = { uri -> viewModel.saveLogoFromUri(context, uri) },
+        onLaunchError = viewModel::showFeedback
+    )
     val logoBitmap = remember(p.logoPath) {
-        if (p.logoPath.isNotBlank() && File(p.logoPath).exists()) {
-            runCatching { BitmapFactory.decodeFile(p.logoPath)?.asImageBitmap() }.getOrNull()
-        } else null
+        decodeLogoImageBitmapSafely(p.logoPath)
     }
 
     Column(
@@ -991,16 +1512,29 @@ private fun ProfilTokoPanel(
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
+                            onClick = launchImagePicker,
+                            enabled = !uiState.isSavingLogo,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("profil_pick_logo_button")
                         ) {
-                            Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                            if (uiState.isSavingLogo) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Memproses...")
+                            } else {
+                                Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                            }
                         }
                         if (logoBitmap != null) {
-                            TextButton(onClick = { viewModel.removeLogo(context) }) {
+                            TextButton(
+                                onClick = { viewModel.removeLogo(context) },
+                                enabled = !uiState.isSavingLogo,
+                                modifier = Modifier.testTag("profil_remove_logo_button")
+                            ) {
                                 Text("Hapus", color = TerracottaRed)
                             }
                         }
@@ -1306,12 +1840,23 @@ private fun TampilanPanel(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NotifikasiPanel(
     uiState: PengaturanUiState,
     viewModel: PengaturanViewModel
 ) {
     val p = uiState.pengaturan
+    val presetPercents = listOf(10, 15, 20, 25, 30, 50)
+    var percentInput by remember { mutableStateOf(p.persenStokMenipis.toString()) }
+
+    LaunchedEffect(p.persenStokMenipis) {
+        val currentParsed = percentInput.toIntOrNull()
+        if (currentParsed != p.persenStokMenipis) {
+            percentInput = p.persenStokMenipis.toString()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1358,6 +1903,125 @@ private fun NotifikasiPanel(
                     colors = SwitchDefaults.colors(checkedTrackColor = EmeraldPrimary),
                     modifier = Modifier.testTag("toggle_notif_stok_switch")
                 )
+            }
+        }
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = SubtleGrayBg,
+            border = BorderStroke(1.dp, BorderLight),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Trigger Persentase Stok Menipis (Saat Restock)",
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkDark,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = "Saat input stok baru atau restock, batas kategori Menipis otomatis ditetapkan sebesar persentase ini dari total stok akhir agar item muncul di tab Menipis.",
+                        color = InkMuted,
+                        fontSize = 12.sp
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    presetPercents.forEach { preset ->
+                        val isSelected = p.persenStokMenipis == preset
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                percentInput = preset.toString()
+                                viewModel.onPersenStokMenipisChange(preset)
+                            },
+                            label = {
+                                Text(
+                                    text = "$preset%",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = EmeraldPrimary,
+                                selectedLabelColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("chip_persen_stok_$preset")
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = percentInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(2)
+                            percentInput = digits
+                            val parsed = digits.toIntOrNull()
+                            if (parsed != null && parsed in 1..99) {
+                                viewModel.onPersenStokMenipisChange(parsed)
+                            }
+                        },
+                        label = { Text("Persentase Trigger (1-99%)") },
+                        suffix = { Text("%") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("input_persen_stok_menipis")
+                    )
+
+                    OutlinedButton(
+                        onClick = {
+                            val next = (p.persenStokMenipis - 5).coerceIn(1, 99)
+                            percentInput = next.toString()
+                            viewModel.onPersenStokMenipisChange(next)
+                        },
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("-5%", fontWeight = FontWeight.Bold)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            val next = (p.persenStokMenipis + 5).coerceIn(1, 99)
+                            percentInput = next.toString()
+                            viewModel.onPersenStokMenipisChange(next)
+                        },
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Text("+5%", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                val contohGram = (1000 * p.persenStokMenipis) / 100
+                val contohPcs = ((20.0 * p.persenStokMenipis / 100.0) * 10.0).toLong() / 10.0
+                val contohPcsStr = if (contohPcs % 1.0 == 0.0) contohPcs.toLong().toString() else contohPcs.toString()
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = EmeraldPrimary.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Simulasi (${p.persenStokMenipis}%): Restock hingga 1.000 gram → masuk tab Menipis jika sisa ≤ $contohGram gram • Restock 20 pcs → masuk tab Menipis jika sisa ≤ $contohPcsStr pcs.",
+                        fontSize = 12.sp,
+                        color = InkDark,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
             }
         }
     }
@@ -1826,13 +2490,10 @@ private fun StrukSettingsPanel(
     isPortrait: Boolean
 ) {
     val context = LocalContext.current
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.saveLogoFromUri(context, uri)
-        }
-    }
+    val launchImagePicker = rememberSafeImagePickerLauncher(
+        onImageSelected = { uri -> viewModel.saveLogoFromUri(context, uri) },
+        onLaunchError = viewModel::showFeedback
+    )
 
     val sampleTransaksi = remember {
         val now = System.currentTimeMillis()
@@ -1897,11 +2558,7 @@ private fun StrukSettingsPanel(
                 StrukFormContent(
                     uiState = uiState,
                     viewModel = viewModel,
-                    onPickLogo = {
-                        photoPickerLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    }
+                    onPickLogo = launchImagePicker
                 )
                 HorizontalDivider(color = OutlineWarm)
                 Text(
@@ -1933,11 +2590,7 @@ private fun StrukSettingsPanel(
                     StrukFormContent(
                         uiState = uiState,
                         viewModel = viewModel,
-                        onPickLogo = {
-                            photoPickerLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        }
+                        onPickLogo = launchImagePicker
                     )
                 }
 
@@ -1979,9 +2632,7 @@ private fun StrukFormContent(
     val context = LocalContext.current
     val p = uiState.pengaturan
     val logoBitmap = remember(p.logoPath) {
-        if (p.logoPath.isNotBlank() && File(p.logoPath).exists()) {
-            runCatching { BitmapFactory.decodeFile(p.logoPath)?.asImageBitmap() }.getOrNull()
-        } else null
+        decodeLogoImageBitmapSafely(p.logoPath)
     }
 
     Surface(
@@ -2053,19 +2704,30 @@ private fun StrukFormContent(
 
                 OutlinedButton(
                     onClick = onPickLogo,
+                    enabled = !uiState.isSavingLogo,
                     modifier = Modifier
-                        .height(46.dp)
+                        .height(48.dp)
                         .testTag("pick_logo_button")
                 ) {
-                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                    if (uiState.isSavingLogo) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Memproses...")
+                    } else {
+                        Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                    }
                 }
 
                 if (logoBitmap != null) {
                     IconButton(
                         onClick = { viewModel.removeLogo(context) },
-                        modifier = Modifier.size(44.dp)
+                        enabled = !uiState.isSavingLogo,
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(Icons.Filled.Delete, contentDescription = "Hapus Logo", tint = TerracottaRed)
                     }
@@ -2185,6 +2847,13 @@ private fun DevicePrinterPanel(
             color = EspressoDark
         )
 
+        Text(
+            text = "PERANGKAT AKTIF",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = InkMuted
+        )
+
         Surface(
             color = SubtleGrayBg,
             shape = MaterialTheme.shapes.medium,
@@ -2198,7 +2867,7 @@ private fun DevicePrinterPanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (p.defaultPrinterName.isNotBlank()) p.defaultPrinterName else "Belum ada printer default",
+                        text = if (p.defaultPrinterName.isNotBlank()) p.defaultPrinterName else "Belum ada data perangkat aktif",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = EspressoDark

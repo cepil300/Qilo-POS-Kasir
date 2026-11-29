@@ -3,14 +3,19 @@ package com.example.ui.viewmodel
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
+import com.example.util.AppUpdateHelper
+import com.example.util.AppUpdateInfo
 import com.example.util.BackupFileInfo
 import com.example.util.BluetoothPrinterHelper
 import com.example.util.DatabaseBackupHelper
@@ -26,6 +31,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 
@@ -39,7 +45,8 @@ enum class PengaturanPage(val title: String) {
     RIWAYAT_BACKUP("Backup"),
     RESTORE_DATA("Restore Data"),
     PERANGKAT("Printer Bluetooth"),
-    RESET_DATA("Pemeliharaan & Reset")
+    RESET_DATA("Pemeliharaan & Reset"),
+    TENTANG_APLIKASI("Tentang Aplikasi")
 }
 
 enum class KaryawanPinSubPage(val title: String) {
@@ -56,10 +63,13 @@ data class PengaturanUiState(
     val pengaturan: PengaturanToko = PengaturanToko(),
     val backupFiles: List<BackupFileInfo> = emptyList(),
     val isSavingStruk: Boolean = false,
+    val isSavingLogo: Boolean = false,
     val isTestingPrint: Boolean = false,
     val isBackingUp: Boolean = false,
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: AppUpdateInfo? = null,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -71,10 +81,13 @@ private data class PengaturanDraft(
     val editedPengaturan: PengaturanToko? = null,
     val backupFiles: List<BackupFileInfo> = emptyList(),
     val isSavingStruk: Boolean = false,
+    val isSavingLogo: Boolean = false,
     val isTestingPrint: Boolean = false,
     val isBackingUp: Boolean = false,
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: AppUpdateInfo? = null,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -99,10 +112,13 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             pengaturan = draft.editedPengaturan ?: storedPengaturan,
             backupFiles = draft.backupFiles,
             isSavingStruk = draft.isSavingStruk,
+            isSavingLogo = draft.isSavingLogo,
             isTestingPrint = draft.isTestingPrint,
             isBackingUp = draft.isBackingUp,
             isRestoring = draft.isRestoring,
             isResetting = draft.isResetting,
+            isCheckingUpdate = draft.isCheckingUpdate,
+            availableUpdate = draft.availableUpdate,
             shouldRecreateApp = draft.shouldRecreateApp,
             feedbackMessage = draft.feedbackMessage
         )
@@ -124,8 +140,72 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         draftState.update { it.copy(feedbackMessage = null) }
     }
 
+    fun showFeedback(message: String) {
+        draftState.update { it.copy(feedbackMessage = message) }
+    }
+
     fun consumeRecreateFlag() {
         draftState.update { it.copy(shouldRecreateApp = false) }
+    }
+
+    // --- Cek Update Aplikasi via GitHub Releases ---
+    fun checkForAppUpdate() {
+        if (draftState.value.isCheckingUpdate) return
+        viewModelScope.launch {
+            draftState.update { it.copy(isCheckingUpdate = true) }
+            val result = AppUpdateHelper.checkLatestRelease(BuildConfig.VERSION_NAME)
+            result.onSuccess { updateInfo ->
+                if (updateInfo != null) {
+                    draftState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = updateInfo
+                        )
+                    }
+                } else {
+                    draftState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = null,
+                            feedbackMessage = "Aplikasi sudah menggunakan versi terbaru"
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        feedbackMessage = err.message ?: "Gagal memeriksa pembaruan aplikasi."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        draftState.update { it.copy(availableUpdate = null) }
+    }
+
+    fun startDownloadAndInstall(context: Context, update: AppUpdateInfo) {
+        val started = AppUpdateHelper.downloadAndInstallApk(
+            context = context,
+            apkUrl = update.apkDownloadUrl,
+            fileName = update.fileName
+        )
+        if (started) {
+            draftState.update {
+                it.copy(
+                    availableUpdate = null,
+                    feedbackMessage = "Mengunduh pembaruan ${update.tagName}. Progres tampil di bilah notifikasi."
+                )
+            }
+        } else {
+            draftState.update {
+                it.copy(
+                    feedbackMessage = "Izinkan instalasi dari sumber ini di Pengaturan, lalu ketuk Download & Update lagi."
+                )
+            }
+        }
     }
 
     // --- Manajemen Karyawan & PIN Owner ---
@@ -439,6 +519,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun onTampilkanLogoChange(show: Boolean) = updatePengaturanField({ it.copy(tampilkanLogo = show) }, saveImmediately = true)
     fun onDefaultKasirGridChange(isGrid: Boolean) = updatePengaturanField({ it.copy(defaultKasirGrid = isGrid) }, saveImmediately = true)
     fun onNotifStokMenipisChange(enabled: Boolean) = updatePengaturanField({ it.copy(notifStokMenipis = enabled) }, saveImmediately = true)
+    fun onPersenStokMenipisChange(persen: Int) = updatePengaturanField({ it.copy(persenStokMenipis = persen.coerceIn(1, 99)) }, saveImmediately = true)
     fun onThemeModeChange(themeMode: String) = updatePengaturanField({ it.copy(themeMode = themeMode) }, saveImmediately = true)
     fun onAccentThemeChange(accentTheme: String) = updatePengaturanField({ it.copy(accentTheme = accentTheme) }, saveImmediately = true)
 
@@ -459,40 +540,64 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun saveLogoFromUri(context: Context, uri: Uri) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
-            val savedPath = withContext(Dispatchers.IO) {
-                copyAndScaleLogoToInternalStorage(context, uri)
-            }
-            if (savedPath == null) {
-                draftState.update { it.copy(feedbackMessage = "Gagal membaca gambar logo dari galeri.") }
-                return@launch
-            }
-            val oldPath = uiState.value.pengaturan.logoPath
-            if (oldPath.isNotBlank() && oldPath != savedPath) {
-                runCatching { File(oldPath).delete() }
-            }
-            val updated = uiState.value.pengaturan.copy(
-                logoPath = savedPath,
-                tampilkanLogo = true
-            )
-            autoSaveJob?.cancel()
-            repository.savePengaturan(updated)
-            draftState.update {
-                it.copy(
-                    editedPengaturan = updated,
-                    feedbackMessage = "Logo toko berhasil diperbarui."
+            draftState.update { it.copy(isSavingLogo = true) }
+            try {
+                val savedPath = withTimeoutOrNull(15_000L) {
+                    withContext(Dispatchers.IO) {
+                        copyAndScaleLogoToInternalStorage(appContext, uri)
+                    }
+                }
+                if (savedPath == null) {
+                    draftState.update {
+                        it.copy(
+                            isSavingLogo = false,
+                            feedbackMessage = "Gagal membaca gambar logo. Coba pilih file PNG atau JPG lain."
+                        )
+                    }
+                    return@launch
+                }
+                val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+                val oldPath = basePengaturan.logoPath
+                if (oldPath.isNotBlank() && oldPath != savedPath) {
+                    withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+                }
+                val updated = basePengaturan.copy(
+                    logoPath = savedPath,
+                    tampilkanLogo = true
                 )
+                autoSaveJob?.cancel()
+                repository.savePengaturan(updated)
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = updated,
+                        isSavingLogo = false,
+                        feedbackMessage = "Logo toko berhasil diperbarui."
+                    )
+                }
+            } catch (_: Throwable) {
+                draftState.update {
+                    it.copy(
+                        isSavingLogo = false,
+                        feedbackMessage = "Gagal menyimpan logo toko. Silakan coba gambar lain."
+                    )
+                }
+            } finally {
+                draftState.update { it.copy(isSavingLogo = false) }
             }
         }
     }
 
     fun removeLogo(context: Context) {
+        val appContext = context.applicationContext
         viewModelScope.launch {
-            val oldPath = uiState.value.pengaturan.logoPath
+            val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+            val oldPath = basePengaturan.logoPath
             if (oldPath.isNotBlank()) {
                 withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
             }
-            val updated = uiState.value.pengaturan.copy(logoPath = "", tampilkanLogo = false)
+            val updated = basePengaturan.copy(logoPath = "", tampilkanLogo = false)
             autoSaveJob?.cancel()
             repository.savePengaturan(updated)
             draftState.update {
@@ -724,24 +829,94 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     private fun copyAndScaleLogoToInternalStorage(context: Context, uri: Uri): String? {
+        var decodedBitmap: Bitmap? = null
+        var finalBitmap: Bitmap? = null
         return try {
-            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            var sampleSize = 1
-            while (bounds.outWidth / sampleSize > 512 || bounds.outHeight / sampleSize > 512) {
-                sampleSize *= 2
+            decodedBitmap = decodeScaledBitmapFromUri(context, uri, MAX_LOGO_DIMENSION_PX) ?: return null
+            if (decodedBitmap.width <= 0 || decodedBitmap.height <= 0) return null
+
+            val maxSide = maxOf(decodedBitmap.width, decodedBitmap.height)
+            finalBitmap = if (maxSide > MAX_LOGO_DIMENSION_PX) {
+                val scale = MAX_LOGO_DIMENSION_PX.toFloat() / maxSide.toFloat()
+                val targetW = (decodedBitmap.width * scale).toInt().coerceAtLeast(1)
+                val targetH = (decodedBitmap.height * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decodedBitmap, targetW, targetH, true)
+            } else {
+                decodedBitmap
             }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
-            val destFile = File(context.filesDir, "store_logo_${System.currentTimeMillis()}.png")
+
+            val dir = context.filesDir.apply { mkdirs() }
+            val destFile = File(dir, "store_logo_${System.currentTimeMillis()}.png")
             FileOutputStream(destFile).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                val compressed = finalBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                if (!compressed) {
+                    runCatching { destFile.delete() }
+                    return null
+                }
+                out.flush()
             }
-            bitmap.recycle()
+            if (!destFile.exists() || destFile.length() <= 0L) {
+                runCatching { destFile.delete() }
+                return null
+            }
             destFile.absolutePath
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
+        } finally {
+            if (finalBitmap != null && finalBitmap !== decodedBitmap && !finalBitmap.isRecycled) {
+                runCatching { finalBitmap.recycle() }
+            }
+            if (decodedBitmap != null && !decodedBitmap.isRecycled) {
+                runCatching { decodedBitmap.recycle() }
+            }
         }
+    }
+
+    private fun decodeScaledBitmapFromUri(context: Context, uri: Uri, maxDimPx: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val imageDecoderResult = try {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    if (w > 0 && h > 0) {
+                        val maxSide = maxOf(w, h)
+                        if (maxSide > maxDimPx) {
+                            val scale = maxDimPx.toFloat() / maxSide.toFloat()
+                            decoder.setTargetSize(
+                                (w * scale).toInt().coerceAtLeast(1),
+                                (h * scale).toInt().coerceAtLeast(1)
+                            )
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                null
+            }
+            if (imageDecoderResult != null) return imageDecoderResult
+        }
+
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (bounds.outWidth / sampleSize > maxDimPx * 2 || bounds.outHeight / sampleSize > maxDimPx * 2) {
+            sampleSize *= 2
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, opts)
+        }
+    }
+
+    companion object {
+        private const val MAX_LOGO_DIMENSION_PX = 512
     }
 }

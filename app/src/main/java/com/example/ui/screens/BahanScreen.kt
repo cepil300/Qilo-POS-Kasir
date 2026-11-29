@@ -236,6 +236,7 @@ fun BahanScreen(
         restockTarget?.let { bahan ->
             QuickRestockDialog(
                 bahan = bahan,
+                persenStokMenipis = uiState.persenStokMenipis,
                 onDismiss = { restockTarget = null },
                 onConfirm = { jumlah, totalHarga ->
                     viewModel.quickRestock(bahan, jumlah, totalHarga)
@@ -247,6 +248,7 @@ fun BahanScreen(
         restockProdukTarget?.let { menu ->
             RestockProdukJadiDialog(
                 menu = menu,
+                persenStokMenipis = uiState.persenStokMenipis,
                 onDismiss = { restockProdukTarget = null },
                 onConfirm = { jumlahTambah, hargaBeliPerPcs ->
                     viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs)
@@ -505,6 +507,18 @@ private fun BahanFormPanel(
                                     color = SageGreen
                                 )
                             }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Batas Menipis (${uiState.persenStokMenipis}%)", style = MaterialTheme.typography.bodySmall, color = EspressoDark)
+                                Text(
+                                    text = CurrencyFormatter.formatStok(uiState.previewBatasMinimumBaru, uiState.satuanInput),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberWarning
+                                )
+                            }
                         }
                     }
                 }
@@ -551,11 +565,9 @@ private fun BahanInventoryListPanel(
 ) {
     val isProdukJadiTab = uiState.activeSubTab == StokSubTab.PRODUK_JADI
     val totalCount = if (isProdukJadiTab) uiState.allProdukJadi.size else uiState.allBahan.size
-    val lowStockCount = if (isProdukJadiTab) {
-        uiState.allProdukJadi.count { it.stokLangsung <= it.stokMinimumLangsung }
-    } else {
-        uiState.allBahan.count { it.stok <= it.batasMinimum }
-    }
+    val lowStockCount = if (isProdukJadiTab) uiState.lowProdukJadiCount else uiState.lowBahanCount
+    val otherSubTab = if (isProdukJadiTab) StokSubTab.BAHAN_BAKU else StokSubTab.PRODUK_JADI
+    val otherLowCount = if (isProdukJadiTab) uiState.lowBahanCount else uiState.lowProdukJadiCount
 
     Surface(
         modifier = modifier,
@@ -643,7 +655,8 @@ private fun BahanInventoryListPanel(
                                 labelColor = EspressoDark,
                                 selectedContainerColor = SageGreenContainer,
                                 selectedLabelColor = EmeraldDeep
-                            )
+                            ),
+                            modifier = Modifier.testTag("stok_filter_semua")
                         )
                         FilterChip(
                             selected = uiState.onlyLowStock,
@@ -665,7 +678,8 @@ private fun BahanInventoryListPanel(
                                 labelColor = EspressoDark,
                                 selectedContainerColor = TerracottaRed,
                                 selectedLabelColor = Color.White
-                            )
+                            ),
+                            modifier = Modifier.testTag("stok_filter_menipis")
                         )
                     }
                 } else {
@@ -706,7 +720,8 @@ private fun BahanInventoryListPanel(
                                 labelColor = EspressoDark,
                                 selectedContainerColor = SageGreenContainer,
                                 selectedLabelColor = EmeraldDeep
-                            )
+                            ),
+                            modifier = Modifier.testTag("stok_filter_semua")
                         )
                         FilterChip(
                             selected = uiState.onlyLowStock,
@@ -728,8 +743,38 @@ private fun BahanInventoryListPanel(
                                 labelColor = EspressoDark,
                                 selectedContainerColor = TerracottaRed,
                                 selectedLabelColor = Color.White
-                            )
+                            ),
+                            modifier = Modifier.testTag("stok_filter_menipis")
                         )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Trigger menipis: ≤ ${uiState.persenStokMenipis}% dari stok saat input/restock",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondaryMocha,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (uiState.onlyLowStock && otherLowCount > 0) {
+                        Surface(
+                            color = TerracottaContainer,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.4f)),
+                            modifier = Modifier.clickable { onSubTabChange(otherSubTab) }
+                        ) {
+                            Text(
+                                text = "$otherLowCount ${otherSubTab.label} menipis",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = TerracottaRed,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -763,6 +808,8 @@ private fun BahanInventoryListPanel(
                             Text(
                                 text = if (uiState.allProdukJadi.isEmpty()) {
                                     "Belum ada Produk Jadi. Tambahkan di tab Menu > Produk Jadi (Tanpa Racikan)."
+                                } else if (uiState.onlyLowStock) {
+                                    "Tidak ada produk jadi yang menipis saat ini."
                                 } else {
                                     "Tidak ada produk jadi yang cocok."
                                 },
@@ -793,7 +840,14 @@ private fun BahanInventoryListPanel(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Filled.Inventory2, contentDescription = null, tint = TextSecondaryMocha, modifier = Modifier.size(44.dp))
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("Tidak ada bahan baku yang cocok.", color = TextSecondaryMocha)
+                            Text(
+                                text = if (uiState.onlyLowStock) {
+                                    "Tidak ada bahan baku yang menipis saat ini."
+                                } else {
+                                    "Tidak ada bahan baku yang cocok."
+                                },
+                                color = TextSecondaryMocha
+                            )
                         }
                     }
                 } else {
@@ -828,7 +882,7 @@ private fun BahanInventoryRowCard(
     onWaste: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val isLow = bahan.stok <= bahan.batasMinimum
+    val isLow = bahan.stok <= bahan.batasMinimum + 1e-6
     val isOut = bahan.stok <= 0.0
     val assetValue = (bahan.stok * bahan.hargaModalPerSatuan).roundToLong()
 
@@ -972,7 +1026,7 @@ private fun ProdukJadiInventoryRowCard(
     onRestock: () -> Unit,
     onWaste: () -> Unit
 ) {
-    val isLow = menu.stokLangsung <= menu.stokMinimumLangsung
+    val isLow = menu.stokLangsung <= menu.stokMinimumLangsung + 1e-6
     val isOut = menu.stokLangsung <= 0.0
     val assetValue = (menu.stokLangsung * menu.hppLangsung).roundToLong()
 
@@ -1089,6 +1143,7 @@ private fun ProdukJadiInventoryRowCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BahanInventoryInfoBlock(
     bahan: BahanBaku,
@@ -1127,9 +1182,10 @@ private fun BahanInventoryInfoBlock(
             }
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Column {
                 Text("Sisa Stok", style = MaterialTheme.typography.labelSmall, color = TextSecondaryMocha)
@@ -1139,6 +1195,16 @@ private fun BahanInventoryInfoBlock(
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     color = if (isLow) TerracottaRed else EspressoDark
+                )
+            }
+            Column {
+                Text("Batas Menipis", style = MaterialTheme.typography.labelSmall, color = TextSecondaryMocha)
+                Text(
+                    text = CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = if (isLow) TerracottaRed else AmberWarning
                 )
             }
             if (showCostInfo) {
@@ -1167,6 +1233,7 @@ private fun BahanInventoryInfoBlock(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProdukJadiInventoryInfoBlock(
     menu: Menu,
@@ -1216,9 +1283,10 @@ private fun ProdukJadiInventoryInfoBlock(
             }
         }
 
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Column {
                 Text("Sisa Stok", style = MaterialTheme.typography.labelSmall, color = TextSecondaryMocha)
@@ -1228,6 +1296,16 @@ private fun ProdukJadiInventoryInfoBlock(
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp,
                     color = if (isLow) TerracottaRed else EspressoDark
+                )
+            }
+            Column {
+                Text("Batas Menipis", style = MaterialTheme.typography.labelSmall, color = TextSecondaryMocha)
+                Text(
+                    text = CurrencyFormatter.formatStok(menu.stokMinimumLangsung, "pcs"),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = if (isLow) TerracottaRed else AmberWarning
                 )
             }
             if (showCostInfo) {
@@ -1259,6 +1337,7 @@ private fun ProdukJadiInventoryInfoBlock(
 @Composable
 private fun QuickRestockDialog(
     bahan: BahanBaku,
+    persenStokMenipis: Int = 20,
     onDismiss: () -> Unit,
     onConfirm: (Double, Double) -> Unit
 ) {
@@ -1271,6 +1350,8 @@ private fun QuickRestockDialog(
     val newModal = if (qty > 0.0 && newStok > 0.0) {
         ((bahan.stok * bahan.hargaModalPerSatuan) + totalHarga) / newStok
     } else bahan.hargaModalPerSatuan
+    val cleanPersen = persenStokMenipis.coerceIn(1, 99)
+    val newBatasMenipis = ((newStok * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1300,7 +1381,10 @@ private fun QuickRestockDialog(
                 )
                 if (qty > 0.0 && totalPriceText.isNotBlank()) {
                     Surface(color = SageGreenContainer, shape = MaterialTheme.shapes.small) {
-                        Column(modifier = Modifier.padding(10.dp)) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
                             Text(
                                 text = "Stok baru: ${CurrencyFormatter.formatStok(newStok, bahan.satuan)}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1312,6 +1396,12 @@ private fun QuickRestockDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = SageGreen
+                            )
+                            Text(
+                                text = "Batas menipis ($cleanPersen%): ${CurrencyFormatter.formatStok(newBatasMenipis, bahan.satuan)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberWarning
                             )
                         }
                     }
@@ -1430,6 +1520,7 @@ private fun WasteStockOpnameDialog(
 @Composable
 internal fun RestockProdukJadiDialog(
     menu: Menu,
+    persenStokMenipis: Int = 20,
     onDismiss: () -> Unit,
     onConfirm: (Double, Long) -> Unit
 ) {
@@ -1446,6 +1537,8 @@ internal fun RestockProdukJadiDialog(
     } else {
         menu.hppLangsung
     }
+    val cleanPersen = persenStokMenipis.coerceIn(1, 99)
+    val newStokMin = ((newStok * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1495,6 +1588,12 @@ internal fun RestockProdukJadiDialog(
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = SageGreen
+                            )
+                            Text(
+                                text = "Batas menipis ($cleanPersen%): ${CurrencyFormatter.formatStok(newStokMin, "pcs")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberWarning
                             )
                         }
                     }

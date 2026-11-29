@@ -26,7 +26,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Menghasilkan file PDF Laporan Keuangan KopiKasir (A4):
+ * Menghasilkan file PDF Laporan Keuangan Qilo (A4):
  * - Halaman 1+: Ringkasan Keuangan, Laba per Produk, Rincian Transaksi, Kas Kecil, Waste
  * - Halaman 2 (dan 3 jika lanjut): Tabel Rekap Cash Flow Harian 1 Bulan (Tanggal 1 s/d akhir bulan)
  */
@@ -55,7 +55,7 @@ object PdfReportGenerator {
                 if (!exists()) mkdirs()
             }
             val fileStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val pdfFile = File(exportDir, "Laporan_KopiKasir_$fileStamp.pdf")
+            val pdfFile = File(exportDir, "Laporan_Qilo_$fileStamp.pdf")
 
             val document = PdfDocument()
             try {
@@ -99,7 +99,7 @@ object PdfReportGenerator {
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(
                     Intent.EXTRA_SUBJECT,
-                    "Laporan Keuangan (${pengaturan.namaToko.ifBlank { "KopiKasir" }} - $periodLabel)"
+                    "Laporan Keuangan (${pengaturan.namaToko.ifBlank { "Qilo" }} - $periodLabel)"
                 )
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -164,15 +164,19 @@ object PdfReportGenerator {
         }
         private val gridBorderPaint = Paint().apply {
             color = Color.parseColor("#111827")
-            strokeWidth = 0.75f
+            strokeWidth = 0.9f
             style = Paint.Style.STROKE
         }
         private val fillCardPaint = Paint().apply {
             color = Color.parseColor("#F5FBF7")
             style = Paint.Style.FILL
         }
-        private val fillHeaderRowPaint = Paint().apply {
-            color = Color.parseColor("#F3F4F6")
+        private val fillWhitePaint = Paint().apply {
+            color = Color.WHITE
+            style = Paint.Style.FILL
+        }
+        private val fillSubtleTotalPaint = Paint().apply {
+            color = Color.parseColor("#F9FAFB")
             style = Paint.Style.FILL
         }
 
@@ -214,7 +218,7 @@ object PdfReportGenerator {
         }
 
         fun writeHeader(pengaturan: PengaturanToko, periodLabel: String) {
-            val storeName = pengaturan.namaToko.ifBlank { "KOPI KASIR" }
+            val storeName = pengaturan.namaToko.ifBlank { "QILO" }
             canvas.drawText(storeName, MARGIN_X, y + 14f, titlePaint)
             y += 20f
             if (pengaturan.alamatDanTelepon.isNotBlank()) {
@@ -273,56 +277,97 @@ object PdfReportGenerator {
         }
 
         fun writeProductProfitSection(products: List<ProductProfitStat>) {
-            ensureSpace(50f)
+            ensureSpace(56f)
             canvas.drawText("LABA PER PRODUK (${products.size})", MARGIN_X, y + 10f, sectionPaint)
             y += 16f
-            drawTableHeader(
-                listOf(
-                    Triple("Nama Menu", MARGIN_X + 6f, false),
-                    Triple("Terjual", MARGIN_X + 260f, true),
-                    Triple("Omzet", MARGIN_X + 390f, true),
-                    Triple("Laba Kotor", PAGE_WIDTH - MARGIN_X - 6f, true)
-                )
-            )
+
+            val colWidths = floatArrayOf(213f, 70f, 120f, 120f)
+            val headers = listOf("Nama Menu", "Terjual", "Omzet", "Laba Kotor")
+            drawGridHeaderRow(MARGIN_X, colWidths, headers, headerHeight = 24f, textSize = 9.8f)
+
+            val cellTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                textSize = 8.6f
+                textAlign = Paint.Align.LEFT
+            }
+
             products.forEach { item ->
-                ensureSpace(18f)
-                canvas.drawText(ellipsize(item.namaMenu, 34), MARGIN_X + 6f, y + 11f, bodyPaint)
-                canvas.drawText("${item.qtyTerjual}x", MARGIN_X + 260f, y + 11f, rightBodyPaint)
-                canvas.drawText(CurrencyFormatter.formatRupiah(item.totalPenjualan), MARGIN_X + 390f, y + 11f, rightBodyPaint)
-                canvas.drawText(CurrencyFormatter.formatRupiah(item.laba), PAGE_WIDTH - MARGIN_X - 6f, y + 11f, rightBoldPaint)
-                y += 16f
-                canvas.drawLine(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, borderPaint)
-                y += 2f
+                val rowHeight = 22f
+                if (y + rowHeight > PAGE_HEIGHT - MARGIN_BOTTOM) {
+                    startNewPage()
+                    drawGridHeaderRow(MARGIN_X, colWidths, headers, headerHeight = 24f, textSize = 9.8f)
+                }
+                val values = listOf(
+                    ellipsize(item.namaMenu, 34),
+                    "${item.qtyTerjual}",
+                    CurrencyFormatter.formatRupiahCompact(item.totalPenjualan),
+                    CurrencyFormatter.formatRupiahCompact(item.laba)
+                )
+                drawGridDataRow(MARGIN_X, colWidths, values, rowHeight, cellTextPaint)
             }
             y += 12f
         }
 
         fun writeTransaksiSection(transaksiList: List<TransaksiWithDetails>) {
-            ensureSpace(50f)
+            ensureSpace(56f)
             canvas.drawText("DAFTAR TRANSAKSI PENJUALAN (${transaksiList.size})", MARGIN_X, y + 10f, sectionPaint)
             y += 16f
-            drawTableHeader(
-                listOf(
-                    Triple("No. Struk & Waktu", MARGIN_X + 6f, false),
-                    Triple("Metode", MARGIN_X + 250f, false),
-                    Triple("HPP", MARGIN_X + 365f, true),
-                    Triple("Total", PAGE_WIDTH - MARGIN_X - 6f, true)
-                )
-            )
+
+            val colWidths = floatArrayOf(233f, 80f, 105f, 105f)
+            val headers = listOf("No. Struk & Waktu", "Metode", "HPP", "Total")
+            drawGridHeaderRow(MARGIN_X, colWidths, headers, headerHeight = 24f, textSize = 9.5f)
+
+            val cellTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                textSize = 8.3f
+                textAlign = Paint.Align.LEFT
+            }
+
             transaksiList.forEach { twd ->
-                ensureSpace(26f)
+                val rowHeight = 30f
+                if (y + rowHeight > PAGE_HEIGHT - MARGIN_BOTTOM) {
+                    startNewPage()
+                    drawGridHeaderRow(MARGIN_X, colWidths, headers, headerHeight = 24f, textSize = 9.5f)
+                }
                 val t = twd.transaksi
                 val kasirName = t.namaKasir.ifBlank { "Owner" }
                 val itemsSummary = twd.details.joinToString(", ") { "${it.qty}x ${it.namaMenu}" }
-                canvas.drawText("${t.nomorStruk} • ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}", MARGIN_X + 6f, y + 10f, boldBodyPaint)
-                canvas.drawText(t.metodePembayaran, MARGIN_X + 250f, y + 10f, bodyPaint)
-                canvas.drawText(CurrencyFormatter.formatRupiah(t.totalHpp), MARGIN_X + 365f, y + 10f, rightBodyPaint)
-                canvas.drawText(CurrencyFormatter.formatRupiah(t.totalBayar), PAGE_WIDTH - MARGIN_X - 6f, y + 10f, rightBoldPaint)
-                y += 13f
-                canvas.drawText(ellipsize("Kasir: $kasirName • $itemsSummary", 72), MARGIN_X + 6f, y + 8f, mutedPaint)
-                y += 12f
-                canvas.drawLine(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, borderPaint)
-                y += 2f
+
+                var cursorX = MARGIN_X
+                for (i in colWidths.indices) {
+                    val right = cursorX + colWidths[i]
+                    canvas.drawRect(cursorX, y, right, y + rowHeight, fillWhitePaint)
+                    canvas.drawRect(cursorX, y, right, y + rowHeight, gridBorderPaint)
+                    cursorX = right
+                }
+
+                canvas.drawText(
+                    "${t.nomorStruk} • ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}",
+                    MARGIN_X + 6f,
+                    y + 12f,
+                    cellTextPaint
+                )
+                canvas.drawText(
+                    ellipsize("Kasir: $kasirName • $itemsSummary", 42),
+                    MARGIN_X + 6f,
+                    y + 23f,
+                    mutedPaint
+                )
+                val midBaselineY = y + (rowHeight / 2f) + 3.0f
+                canvas.drawText(t.metodePembayaran, MARGIN_X + colWidths[0] + 6f, midBaselineY, cellTextPaint)
+                canvas.drawText(
+                    CurrencyFormatter.formatRupiahCompact(t.totalHpp),
+                    MARGIN_X + colWidths[0] + colWidths[1] + 6f,
+                    midBaselineY,
+                    cellTextPaint
+                )
+                canvas.drawText(
+                    CurrencyFormatter.formatRupiahCompact(t.totalBayar),
+                    MARGIN_X + colWidths[0] + colWidths[1] + colWidths[2] + 6f,
+                    midBaselineY,
+                    cellTextPaint
+                )
+                y += rowHeight
             }
             y += 12f
         }
@@ -391,102 +436,57 @@ object PdfReportGenerator {
                 cursorX += colWidths[i]
             }
 
-            val titleCenteredPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            val titleLeftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#169B56")
+                textSize = 12f
+                typeface = Typeface.DEFAULT_BOLD
+                textAlign = Paint.Align.LEFT
+            }
+            val headerCellPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#111827")
-                textSize = 14f
-                typeface = Typeface.DEFAULT_BOLD
+                textSize = 8.8f
+                typeface = Typeface.DEFAULT
                 textAlign = Paint.Align.CENTER
             }
-            val headerWhitePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 8.4f
-                typeface = Typeface.DEFAULT_BOLD
-            }
-            val cellTglNormalPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            val cellTglPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.parseColor("#111827")
-                textSize = 8.6f
-                typeface = Typeface.DEFAULT_BOLD
+                textSize = 8.2f
+                typeface = Typeface.DEFAULT
                 textAlign = Paint.Align.CENTER
             }
-            val cellTglRedPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.WHITE
-                textSize = 8.6f
-                typeface = Typeface.DEFAULT_BOLD
-                textAlign = Paint.Align.CENTER
-            }
-            val cellTunaiPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#15803D")
-                textSize = 8.2f
-                textAlign = Paint.Align.RIGHT
-            }
-            val cellQrisPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1D4ED8")
-                textSize = 8.2f
-                textAlign = Paint.Align.RIGHT
-            }
-            val cellCashOutPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#DC2626")
-                textSize = 8.2f
-                textAlign = Paint.Align.RIGHT
-            }
-            val cellQrisOutPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#C2410C")
-                textSize = 8.2f
-                textAlign = Paint.Align.RIGHT
+            val cellValuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                textSize = 8.1f
+                typeface = Typeface.DEFAULT
+                textAlign = Paint.Align.LEFT
             }
             val cellNotePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#1F2937")
+                color = Color.parseColor("#111827")
                 textSize = 8.0f
+                typeface = Typeface.DEFAULT
             }
 
             fun drawRecapTitle(isContinuation: Boolean) {
                 val titleText = if (isContinuation) {
-                    "REKAP HARIAN ${recap.monthYearTitle} (LANJUTAN)"
+                    "REKAP BULANAN ${recap.monthYearTitle} (LANJUTAN)"
                 } else {
-                    "REKAP HARIAN ${recap.monthYearTitle}"
+                    "REKAP BULANAN ${recap.monthYearTitle}"
                 }
-                canvas.drawText(titleText, PAGE_WIDTH / 2f, y + 13f, titleCenteredPaint)
-                y += 24f
+                canvas.drawText(titleText, TABLE_MARGIN_X, y + 12f, titleLeftPaint)
+                y += 20f
             }
 
             fun drawRecapHeaderRow() {
-                val headerHeight = 23f
+                val headerHeight = 25f
                 val headers = listOf("TGL", "TUNAI", "QRIS", "CASH OUT", "QRIS OUT", "TOTAL", "CATATAN")
-                val headerColors = intArrayOf(
-                    Color.parseColor("#1D4ED8"), // TGL (Biru)
-                    Color.parseColor("#1D4ED8"), // TUNAI (Biru)
-                    Color.parseColor("#1D4ED8"), // QRIS (Biru)
-                    Color.parseColor("#991B1B"), // CASH OUT (Merah tua)
-                    Color.parseColor("#C2410C"), // QRIS OUT (Oranye merah tua)
-                    Color.parseColor("#0F766E"), // TOTAL (Biru/Hijau tua)
-                    Color.parseColor("#1D4ED8")  // CATATAN (Biru)
-                )
                 for (i in headers.indices) {
                     val left = colLefts[i]
                     val right = left + colWidths[i]
-                    val fillPaint = Paint().apply {
-                        color = headerColors[i]
-                        style = Paint.Style.FILL
-                    }
-                    canvas.drawRect(left, y, right, y + headerHeight, fillPaint)
+                    canvas.drawRect(left, y, right, y + headerHeight, fillWhitePaint)
                     canvas.drawRect(left, y, right, y + headerHeight, gridBorderPaint)
 
-                    val p = TextPaint(headerWhitePaint)
-                    val textY = y + (headerHeight / 2f) + 3.0f
-                    when (i) {
-                        0 -> {
-                            p.textAlign = Paint.Align.CENTER
-                            canvas.drawText(headers[i], (left + right) / 2f, textY, p)
-                        }
-                        6 -> {
-                            p.textAlign = Paint.Align.LEFT
-                            canvas.drawText(headers[i], left + 5f, textY, p)
-                        }
-                        else -> {
-                            p.textAlign = Paint.Align.RIGHT
-                            canvas.drawText(headers[i], right - 4.5f, textY, p)
-                        }
-                    }
+                    val textY = y + (headerHeight / 2f) + 3.2f
+                    canvas.drawText(headers[i], (left + right) / 2f, textY, headerCellPaint)
                 }
                 y += headerHeight
             }
@@ -506,7 +506,7 @@ object PdfReportGenerator {
                 } else {
                     null
                 }
-                val rowHeight = maxOf(19.5f, (noteLayout?.height?.toFloat() ?: 0f) + 7f)
+                val rowHeight = maxOf(20.5f, (noteLayout?.height?.toFloat() ?: 0f) + 8f)
 
                 if (y + rowHeight > PAGE_HEIGHT - MARGIN_BOTTOM) {
                     startNewPage()
@@ -514,20 +514,10 @@ object PdfReportGenerator {
                     drawRecapHeaderRow()
                 }
 
-                val whiteBgPaint = Paint().apply {
-                    color = Color.WHITE
-                    style = Paint.Style.FILL
-                }
-                val redTglBgPaint = Paint().apply {
-                    color = Color.parseColor("#DC2626")
-                    style = Paint.Style.FILL
-                }
-
                 for (i in 0 until 7) {
                     val left = colLefts[i]
                     val right = left + colWidths[i]
-                    val bgPaint = if (i == 0 && row.isRedHighlight) redTglBgPaint else whiteBgPaint
-                    canvas.drawRect(left, y, right, y + rowHeight, bgPaint)
+                    canvas.drawRect(left, y, right, y + rowHeight, fillWhitePaint)
                     canvas.drawRect(left, y, right, y + rowHeight, gridBorderPaint)
                 }
 
@@ -538,53 +528,42 @@ object PdfReportGenerator {
                     row.dayOfMonth.toString(),
                     (colLefts[0] + colLefts[0] + colWidths[0]) / 2f,
                     baselineY,
-                    if (row.isRedHighlight) cellTglRedPaint else cellTglNormalPaint
+                    cellTglPaint
                 )
                 // 2. TUNAI
                 canvas.drawText(
                     CurrencyFormatter.formatRupiahCompact(row.tunai),
-                    colLefts[1] + colWidths[1] - 4.5f,
+                    colLefts[1] + 5f,
                     baselineY,
-                    cellTunaiPaint
+                    cellValuePaint
                 )
                 // 3. QRIS
                 canvas.drawText(
                     CurrencyFormatter.formatRupiahCompact(row.qris),
-                    colLefts[2] + colWidths[2] - 4.5f,
+                    colLefts[2] + 5f,
                     baselineY,
-                    cellQrisPaint
+                    cellValuePaint
                 )
                 // 4. CASH OUT (Kas Kecil Cash)
                 canvas.drawText(
                     CurrencyFormatter.formatRupiahCompact(row.kasKecilCash),
-                    colLefts[3] + colWidths[3] - 4.5f,
+                    colLefts[3] + 5f,
                     baselineY,
-                    cellCashOutPaint
+                    cellValuePaint
                 )
                 // 5. QRIS OUT (Kas Kecil QRIS)
                 canvas.drawText(
                     CurrencyFormatter.formatRupiahCompact(row.kasKecilQris),
-                    colLefts[4] + colWidths[4] - 4.5f,
+                    colLefts[4] + 5f,
                     baselineY,
-                    cellQrisOutPaint
+                    cellValuePaint
                 )
                 // 6. TOTAL
-                val totalColor = when {
-                    row.total < 0L -> Color.parseColor("#DC2626")
-                    row.total > 0L -> Color.parseColor("#111827")
-                    else -> Color.parseColor("#4B5563")
-                }
-                val cellTotalPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = totalColor
-                    textSize = 8.3f
-                    typeface = Typeface.DEFAULT_BOLD
-                    textAlign = Paint.Align.RIGHT
-                }
                 canvas.drawText(
                     CurrencyFormatter.formatRupiahCompact(row.total),
-                    colLefts[5] + colWidths[5] - 4.5f,
+                    colLefts[5] + 5f,
                     baselineY,
-                    cellTotalPaint
+                    cellValuePaint
                 )
                 // 7. CATATAN
                 if (noteLayout != null) {
@@ -606,15 +585,6 @@ object PdfReportGenerator {
                 drawRecapHeaderRow()
             }
 
-            val summaryBgColors = intArrayOf(
-                Color.parseColor("#E5E7EB"), // TGL: Abu-abu muda
-                Color.parseColor("#16A34A"), // TUNAI: Hijau
-                Color.parseColor("#2563EB"), // QRIS: Biru
-                Color.parseColor("#991B1B"), // CASH OUT: Merah tua
-                Color.parseColor("#C2410C"), // QRIS OUT: Oranye merah tua
-                Color.parseColor("#0F766E"), // TOTAL: Hijau/Biru tua tebal
-                Color.parseColor("#E5E7EB")  // CATATAN: Abu-abu muda
-            )
             val summaryTexts = listOf(
                 "TOTAL",
                 CurrencyFormatter.formatRupiahCompact(recap.totalTunai),
@@ -625,24 +595,23 @@ object PdfReportGenerator {
                 ""
             )
 
+            val summaryBoldPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                typeface = Typeface.DEFAULT_BOLD
+            }
+
             for (i in 0 until 7) {
                 val left = colLefts[i]
                 val right = left + colWidths[i]
-                val fillPaint = Paint().apply {
-                    color = summaryBgColors[i]
-                    style = Paint.Style.FILL
-                }
-                canvas.drawRect(left, y, right, y + summaryHeight, fillPaint)
+                canvas.drawRect(left, y, right, y + summaryHeight, fillSubtleTotalPaint)
                 canvas.drawRect(left, y, right, y + summaryHeight, gridBorderPaint)
 
-                val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                val p = TextPaint(summaryBoldPaint).apply {
                     textSize = when (i) {
-                        0 -> 7.8f
-                        5 -> 8.5f
-                        else -> 8.2f
+                        0 -> 7.6f
+                        5 -> 8.2f
+                        else -> 8.0f
                     }
-                    typeface = Typeface.DEFAULT_BOLD
-                    color = if (i == 0 || i == 6) Color.parseColor("#111827") else Color.WHITE
                 }
                 val textY = y + (summaryHeight / 2f) + 3.0f
                 when (i) {
@@ -652,8 +621,8 @@ object PdfReportGenerator {
                     }
                     6 -> Unit
                     else -> {
-                        p.textAlign = Paint.Align.RIGHT
-                        canvas.drawText(summaryTexts[i], right - 4.5f, textY, p)
+                        p.textAlign = Paint.Align.LEFT
+                        canvas.drawText(summaryTexts[i], left + 5f, textY, p)
                     }
                 }
             }
@@ -667,12 +636,11 @@ object PdfReportGenerator {
             val netTableNeededHeight = 76f
             if (y + netTableNeededHeight > PAGE_HEIGHT - MARGIN_BOTTOM) {
                 startNewPage()
-                drawRecapTitle(isContinuation = true)
             }
 
             val netTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#111827")
-                textSize = 9.5f
+                color = Color.parseColor("#169B56")
+                textSize = 10f
                 typeface = Typeface.DEFAULT_BOLD
             }
             canvas.drawText("TOTAL AKHIR BERSIH", TABLE_MARGIN_X, y + 10f, netTitlePaint)
@@ -681,24 +649,15 @@ object PdfReportGenerator {
             val totalTableWidth = colWidths.sum()
             val netColWidth = totalTableWidth / 3f
             val netHeaders = listOf("CASH", "QRIS", "TOTAL")
-            val netHeaderColors = intArrayOf(
-                Color.parseColor("#16A34A"), // CASH (Hijau)
-                Color.parseColor("#2563EB"), // QRIS (Biru)
-                Color.parseColor("#0F766E")  // TOTAL (Hijau/Biru tua)
-            )
-            val netHeaderHeight = 21f
+            val netHeaderHeight = 23f
             for (i in 0 until 3) {
                 val left = TABLE_MARGIN_X + (i * netColWidth)
                 val right = if (i == 2) TABLE_MARGIN_X + totalTableWidth else left + netColWidth
-                val fillPaint = Paint().apply {
-                    color = netHeaderColors[i]
-                    style = Paint.Style.FILL
-                }
-                canvas.drawRect(left, y, right, y + netHeaderHeight, fillPaint)
+                canvas.drawRect(left, y, right, y + netHeaderHeight, fillWhitePaint)
                 canvas.drawRect(left, y, right, y + netHeaderHeight, gridBorderPaint)
 
-                val hp = TextPaint(headerWhitePaint).apply {
-                    textSize = 9f
+                val hp = TextPaint(headerCellPaint).apply {
+                    textSize = 9.2f
                     textAlign = Paint.Align.CENTER
                 }
                 canvas.drawText(
@@ -711,33 +670,24 @@ object PdfReportGenerator {
             y += netHeaderHeight
 
             val netValues = listOf(netCash, netQris, netTotal)
-            val netValueBaseColors = intArrayOf(
-                Color.parseColor("#15803D"),
-                Color.parseColor("#1D4ED8"),
-                Color.parseColor("#0F766E")
-            )
             val netValueHeight = 25f
             for (i in 0 until 3) {
                 val left = TABLE_MARGIN_X + (i * netColWidth)
                 val right = if (i == 2) TABLE_MARGIN_X + totalTableWidth else left + netColWidth
-                val bgPaint = Paint().apply {
-                    color = if (i == 2) Color.parseColor("#F0FDFA") else Color.WHITE
-                    style = Paint.Style.FILL
-                }
-                canvas.drawRect(left, y, right, y + netValueHeight, bgPaint)
+                canvas.drawRect(left, y, right, y + netValueHeight, fillWhitePaint)
                 canvas.drawRect(left, y, right, y + netValueHeight, gridBorderPaint)
 
                 val value = netValues[i]
                 val vp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = if (i == 2) 10.5f else 9.8f
-                    typeface = Typeface.DEFAULT_BOLD
-                    textAlign = Paint.Align.CENTER
-                    color = if (value < 0L) Color.parseColor("#DC2626") else netValueBaseColors[i]
+                    textSize = 9.5f
+                    typeface = if (i == 2) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                    textAlign = Paint.Align.LEFT
+                    color = Color.parseColor("#111827")
                 }
                 canvas.drawText(
                     CurrencyFormatter.formatRupiahCompact(value),
-                    (left + right) / 2f,
-                    y + (netValueHeight / 2f) + 3.6f,
+                    left + 8f,
+                    y + (netValueHeight / 2f) + 3.4f,
                     vp
                 )
             }
@@ -751,15 +701,52 @@ object PdfReportGenerator {
             y += 10f
         }
 
-        private fun drawTableHeader(columns: List<Triple<String, Float, Boolean>>) {
-            canvas.drawRect(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y + 18f, fillHeaderRowPaint)
-            columns.forEach { (label, x, rightAlign) ->
-                val p = TextPaint(boldBodyPaint).apply {
-                    textAlign = if (rightAlign) Paint.Align.RIGHT else Paint.Align.LEFT
-                }
-                canvas.drawText(label, x, y + 12f, p)
+        private fun drawGridHeaderRow(
+            startX: Float,
+            colWidths: FloatArray,
+            headers: List<String>,
+            headerHeight: Float,
+            textSize: Float
+        ) {
+            val headerTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#111827")
+                this.textSize = textSize
+                typeface = Typeface.DEFAULT
+                textAlign = Paint.Align.CENTER
             }
-            y += 20f
+            var cursorX = startX
+            for (i in headers.indices) {
+                val right = cursorX + colWidths[i]
+                canvas.drawRect(cursorX, y, right, y + headerHeight, fillWhitePaint)
+                canvas.drawRect(cursorX, y, right, y + headerHeight, gridBorderPaint)
+                canvas.drawText(
+                    headers[i],
+                    (cursorX + right) / 2f,
+                    y + (headerHeight / 2f) + 3.4f,
+                    headerTextPaint
+                )
+                cursorX = right
+            }
+            y += headerHeight
+        }
+
+        private fun drawGridDataRow(
+            startX: Float,
+            colWidths: FloatArray,
+            values: List<String>,
+            rowHeight: Float,
+            textPaint: TextPaint
+        ) {
+            var cursorX = startX
+            val baselineY = y + (rowHeight / 2f) + 3.0f
+            for (i in values.indices) {
+                val right = cursorX + colWidths[i]
+                canvas.drawRect(cursorX, y, right, y + rowHeight, fillWhitePaint)
+                canvas.drawRect(cursorX, y, right, y + rowHeight, gridBorderPaint)
+                canvas.drawText(values[i], cursorX + 6f, baselineY, textPaint)
+                cursorX = right
+            }
+            y += rowHeight
         }
 
         private fun ellipsize(text: String, maxChars: Int): String {

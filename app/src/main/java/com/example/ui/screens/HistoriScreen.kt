@@ -53,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -79,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.TransaksiWithDetails
@@ -734,15 +736,12 @@ private fun HistoriListCard(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             val tabIdx = uiState.activeListTab.ordinal
-            val labelFontSize = if (isPortrait) 12.sp else 14.sp
-            TabRow(
-                selectedTabIndex = tabIdx,
-                containerColor = CardSurfaceLight,
-                contentColor = SageGreen
-            ) {
+            val labelFontSize = if (isPortrait) 12.sp else 13.5.sp
+            val tabItems: @Composable () -> Unit = {
                 Tab(
                     selected = uiState.activeListTab == HistoriListTab.TRANSAKSI,
                     onClick = { onSelectTab(HistoriListTab.TRANSAKSI) },
+                    modifier = Modifier.testTag("histori_tab_TRANSAKSI"),
                     text = {
                         Text(
                             "Transaksi (${uiState.transaksiList.size})",
@@ -755,6 +754,7 @@ private fun HistoriListCard(
                 Tab(
                     selected = uiState.activeListTab == HistoriListTab.KAS_KECIL,
                     onClick = { onSelectTab(HistoriListTab.KAS_KECIL) },
+                    modifier = Modifier.testTag("histori_tab_KAS_KECIL"),
                     text = {
                         Text(
                             "Kas (${uiState.pengeluaranList.size})",
@@ -765,8 +765,22 @@ private fun HistoriListCard(
                     }
                 )
                 Tab(
+                    selected = uiState.activeListTab == HistoriListTab.STOK,
+                    onClick = { onSelectTab(HistoriListTab.STOK) },
+                    modifier = Modifier.testTag("histori_tab_STOK"),
+                    text = {
+                        Text(
+                            "Stock (${uiState.stokLogList.size})",
+                            fontSize = labelFontSize,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                )
+                Tab(
                     selected = uiState.activeListTab == HistoriListTab.WASTE,
                     onClick = { onSelectTab(HistoriListTab.WASTE) },
+                    modifier = Modifier.testTag("histori_tab_WASTE"),
                     text = {
                         Text(
                             "Waste (${uiState.wasteList.size})",
@@ -775,6 +789,23 @@ private fun HistoriListCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                )
+            }
+
+            if (isPortrait) {
+                ScrollableTabRow(
+                    selectedTabIndex = tabIdx,
+                    containerColor = CardSurfaceLight,
+                    contentColor = SageGreen,
+                    edgePadding = 6.dp,
+                    tabs = tabItems
+                )
+            } else {
+                TabRow(
+                    selectedTabIndex = tabIdx,
+                    containerColor = CardSurfaceLight,
+                    contentColor = SageGreen,
+                    tabs = tabItems
                 )
             }
 
@@ -814,6 +845,24 @@ private fun HistoriListCard(
                                     pengeluaran = kas,
                                     canDelete = !uiState.isKaryawanMode,
                                     onDelete = { onDeleteKasKecil(kas) }
+                                )
+                            }
+                        }
+                    }
+                }
+                HistoriListTab.STOK -> {
+                    if (uiState.stokLogList.isEmpty()) {
+                        EmptyHistoryBox("Belum ada riwayat input stock atau restock pada periode ini.")
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(uiState.stokLogList, key = { it.id }) { log ->
+                                StockLogRowCard(
+                                    log = log,
+                                    isKaryawanMode = uiState.isKaryawanMode
                                 )
                             }
                         }
@@ -1001,6 +1050,82 @@ private fun KasKecilRowCard(
                         Icon(Icons.Filled.Delete, contentDescription = "Hapus kas kecil", tint = TerracottaRed, modifier = Modifier.size(18.dp))
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StockLogRowCard(
+    log: LogStok,
+    isKaryawanMode: Boolean
+) {
+    val isInputBaru = log.tipeAksi == "INPUT_STOK"
+    val badgeText = if (isInputBaru) "Input Stock" else "Restock"
+    val badgeBg = if (isInputBaru) MintContainer else SageGreenContainer
+    val badgeTextColor = if (isInputBaru) EmeraldDeep else SageGreen
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = SubtleGrayBg,
+        border = BorderStroke(1.dp, OutlineWarm),
+        modifier = Modifier.testTag("stok_log_card_${log.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "${log.namaItem} (+${CurrencyFormatter.formatStok(log.jumlahTambah, log.satuan)})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Surface(
+                        color = badgeBg,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeTextColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                val stokSebelumStr = CurrencyFormatter.formatStok(log.stokSebelum, log.satuan)
+                val stokSesudahStr = CurrencyFormatter.formatStok(log.stokSesudah, log.satuan)
+                val kategoriPrefix = if (log.kategoriItem == "Produk Jadi") "Produk Jadi • " else ""
+                Text(
+                    text = "${kategoriPrefix}Stok: $stokSebelumStr → $stokSesudahStr • ${CurrencyFormatter.formatDateTime(log.waktu)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondaryMocha
+                )
+            }
+            if (!isKaryawanMode && log.totalHargaBeli > 0L) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = CurrencyFormatter.formatRupiah(log.totalHargaBeli),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = EmeraldDeep
+                )
             }
         }
     }

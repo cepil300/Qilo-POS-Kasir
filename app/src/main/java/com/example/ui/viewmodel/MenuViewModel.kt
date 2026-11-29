@@ -50,6 +50,7 @@ data class MenuUiState(
     val allBahan: List<BahanBaku> = emptyList(),
     val menuList: List<MenuWithResep> = emptyList(),
     val addOnList: List<AddOnWithResep> = emptyList(),
+    val persenStokMenipis: Int = 20,
     val feedbackMessage: String? = null
 ) {
     val hargaJualParsed: Long
@@ -90,6 +91,7 @@ private data class MenuFormDraft(
     val hppLangsungInput: String = "",
     val stokLangsungInput: String = "",
     val stokMinimumLangsungInput: String = "5",
+    val stokMinimumEditedManually: Boolean = false,
     val hasAddOn: Boolean = false,
     val selectedAddOnIds: Set<Long> = emptySet(),
     val selectedBahanId: Long? = null,
@@ -99,26 +101,47 @@ private data class MenuFormDraft(
     val feedbackMessage: String? = null
 )
 
+private data class MenuCatalogSnapshot(
+    val bahanList: List<BahanBaku>,
+    val menus: List<MenuWithResep>,
+    val addOns: List<AddOnWithResep>,
+    val kategoriList: List<Kategori>,
+    val persenStokMenipis: Int
+)
+
 class MenuViewModel(private val repository: PosRepository) : ViewModel() {
 
     private val formDraft = MutableStateFlow(MenuFormDraft())
 
-    val uiState: StateFlow<MenuUiState> = combine(
+    private val catalogFlow = combine(
         repository.allBahan,
         repository.allMenuWithResep,
         repository.allAddOnWithResep,
         repository.allKategori,
+        repository.pengaturanToko
+    ) { bahanList, menus, addOns, kategoriList, pengaturan ->
+        MenuCatalogSnapshot(
+            bahanList = bahanList,
+            menus = menus,
+            addOns = addOns,
+            kategoriList = kategoriList,
+            persenStokMenipis = pengaturan.persenStokMenipis.coerceIn(1, 99)
+        )
+    }
+
+    val uiState: StateFlow<MenuUiState> = combine(
+        catalogFlow,
         formDraft
-    ) { bahanList, menus, addOns, kategoriList, draft ->
-        val bahanMap = bahanList.associateBy { it.id }
-        val selectedBahan = draft.selectedBahanId?.let { bahanMap[it] } ?: bahanList.firstOrNull()
+    ) { snapshot, draft ->
+        val bahanMap = snapshot.bahanList.associateBy { it.id }
+        val selectedBahan = draft.selectedBahanId?.let { bahanMap[it] } ?: snapshot.bahanList.firstOrNull()
         val resepRows = draft.resepDraftPairs.mapNotNull { (id, qty) ->
             bahanMap[id]?.let { RecipeIngredientDraft(it, qty) }
         }
         val effectiveKategori = if (draft.kategoriInput.isNotBlank()) {
             draft.kategoriInput
         } else {
-            kategoriList.firstOrNull()?.nama ?: "Kopi"
+            snapshot.kategoriList.firstOrNull()?.nama ?: "Kopi"
         }
 
         MenuUiState(
@@ -137,10 +160,11 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             takaranInput = draft.takaranInput,
             resepDraft = resepRows,
             activeListTab = draft.activeListTab,
-            kategoriList = kategoriList,
-            allBahan = bahanList,
-            menuList = menus,
-            addOnList = addOns,
+            kategoriList = snapshot.kategoriList,
+            allBahan = snapshot.bahanList,
+            menuList = snapshot.menus,
+            addOnList = snapshot.addOns,
+            persenStokMenipis = snapshot.persenStokMenipis,
             feedbackMessage = draft.feedbackMessage
         )
     }.stateIn(
@@ -261,11 +285,30 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onStokLangsungChange(value: String) {
-        formDraft.update { it.copy(stokLangsungInput = value.filter { ch -> ch.isDigit() || ch == '.' }) }
+        val clean = value.filter { ch -> ch.isDigit() || ch == '.' }
+        val persen = uiState.value.persenStokMenipis
+        formDraft.update { current ->
+            val stokParsed = clean.toDoubleOrNull()
+            val autoMin = if (!current.stokMinimumEditedManually && current.editingId == null && stokParsed != null && stokParsed > 0.0) {
+                val threshold = ((stokParsed * persen / 100.0) * 10.0).roundToLong() / 10.0
+                formatQtyInput(threshold)
+            } else {
+                current.stokMinimumLangsungInput
+            }
+            current.copy(
+                stokLangsungInput = clean,
+                stokMinimumLangsungInput = autoMin
+            )
+        }
     }
 
     fun onStokMinimumLangsungChange(value: String) {
-        formDraft.update { it.copy(stokMinimumLangsungInput = value.filter { ch -> ch.isDigit() || ch == '.' }) }
+        formDraft.update {
+            it.copy(
+                stokMinimumLangsungInput = value.filter { ch -> ch.isDigit() || ch == '.' },
+                stokMinimumEditedManually = true
+            )
+        }
     }
 
     fun onHasAddOnChange(enabled: Boolean) {
@@ -342,6 +385,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 hppLangsungInput = if (menu.isProdukJadi) menu.hppLangsung.toString() else "",
                 stokLangsungInput = if (menu.isProdukJadi) formatQtyInput(menu.stokLangsung) else "",
                 stokMinimumLangsungInput = if (menu.isProdukJadi) formatQtyInput(menu.stokMinimumLangsung) else "5",
+                stokMinimumEditedManually = menu.isProdukJadi,
                 hasAddOn = menu.hasAddOn,
                 selectedAddOnIds = menuWithResep.allowedAddOns.map { ao -> ao.id }.toSet(),
                 resepDraftPairs = menuWithResep.resepList.map { r -> r.bahan.id to r.resep.jumlahPakai },
@@ -361,6 +405,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 hppLangsungInput = "",
                 stokLangsungInput = "",
                 stokMinimumLangsungInput = "5",
+                stokMinimumEditedManually = false,
                 hasAddOn = false,
                 selectedAddOnIds = emptySet(),
                 resepDraftPairs = addOnWithResep.resepList.map { r -> r.bahan.id to r.resep.jumlahPakai },
@@ -380,6 +425,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 hppLangsungInput = "",
                 stokLangsungInput = "",
                 stokMinimumLangsungInput = "5",
+                stokMinimumEditedManually = false,
                 hasAddOn = false,
                 selectedAddOnIds = emptySet(),
                 takaranInput = "",
@@ -462,6 +508,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                     hppLangsungInput = "",
                     stokLangsungInput = "",
                     stokMinimumLangsungInput = "5",
+                    stokMinimumEditedManually = false,
                     hasAddOn = false,
                     selectedAddOnIds = emptySet(),
                     takaranInput = "",

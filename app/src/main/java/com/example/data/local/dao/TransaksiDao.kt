@@ -338,6 +338,9 @@ interface TransaksiDao {
     @Query("DELETE FROM log_waste")
     suspend fun deleteAllLogWaste()
 
+    @Query("DELETE FROM log_stok")
+    suspend fun deleteAllLogStok()
+
     @Transaction
     suspend fun clearAllTransaksiData() {
         deleteAllDetailTransaksi()
@@ -345,6 +348,7 @@ interface TransaksiDao {
         deleteAllHoldOrders()
         deleteAllPengeluaranKas()
         deleteAllLogWaste()
+        deleteAllLogStok()
     }
 }
 

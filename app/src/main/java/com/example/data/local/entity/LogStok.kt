@@ -1,0 +1,19 @@
+package com.example.data.local.entity
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "log_stok")
+data class LogStok(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val itemId: Long,
+    val namaItem: String,
+    val satuan: String,
+    val tipeAksi: String, // "INPUT_STOK" atau "RESTOCK"
+    val kategoriItem: String = "Bahan Baku", // "Bahan Baku" atau "Produk Jadi"
+    val jumlahTambah: Double,
+    val stokSebelum: Double,
+    val stokSesudah: Double,
+    val totalHargaBeli: Long,
+    val waktu: Long = System.currentTimeMillis()
+)

@@ -13,6 +13,7 @@ import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
+import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuWithResep
@@ -35,22 +36,43 @@ class PosRepository(
     // Bahan Baku
     val allBahan: Flow<List<BahanBaku>> = bahanBakuDao.getAllBahan()
     val allLogWaste: Flow<List<LogWaste>> = bahanBakuDao.getAllLogWaste()
+    val allLogStok: Flow<List<LogStok>> = bahanBakuDao.getAllLogStok()
 
     fun getLogWasteByPeriod(startTime: Long, endTime: Long): Flow<List<LogWaste>> =
         bahanBakuDao.getLogWasteByPeriod(startTime, endTime)
+
+    fun getLogStokByPeriod(startTime: Long, endTime: Long): Flow<List<LogStok>> =
+        bahanBakuDao.getLogStokByPeriod(startTime, endTime)
 
     suspend fun tambahAtauRestockBahan(
         nama: String,
         satuan: String,
         jumlahStok: Double,
         totalHargaBeli: Double
-    ): BahanBaku = bahanBakuDao.tambahAtauRestockBahan(nama, satuan, jumlahStok, totalHargaBeli)
+    ): BahanBaku {
+        val persen = getPengaturanOnce().persenStokMenipis.coerceIn(1, 99)
+        return bahanBakuDao.tambahAtauRestockBahan(
+            nama = nama,
+            satuan = satuan,
+            jumlahStokBaru = jumlahStok,
+            totalHargaBeliBaru = totalHargaBeli,
+            persenStokMenipis = persen
+        )
+    }
 
     suspend fun restockBahanById(
         bahanId: Long,
         jumlahTambah: Double,
         totalHargaBeli: Double
-    ): BahanBaku = bahanBakuDao.restockById(bahanId, jumlahTambah, totalHargaBeli)
+    ): BahanBaku {
+        val persen = getPengaturanOnce().persenStokMenipis.coerceIn(1, 99)
+        return bahanBakuDao.restockById(
+            bahanId = bahanId,
+            jumlahTambah = jumlahTambah,
+            totalHargaBeliBaru = totalHargaBeli,
+            persenStokMenipis = persen
+        )
+    }
 
     suspend fun catatWasteBahan(
         bahanId: Long,
@@ -263,11 +285,15 @@ class PosRepository(
         menuId: Long,
         jumlahTambah: Double,
         hargaBeliPerPcs: Long
-    ): Menu = menuDao.restockProdukJadi(
-        menuId = menuId,
-        jumlahTambah = jumlahTambah,
-        hargaBeliPerPcs = hargaBeliPerPcs
-    )
+    ): Menu {
+        val persen = getPengaturanOnce().persenStokMenipis.coerceIn(1, 99)
+        return menuDao.restockProdukJadi(
+            menuId = menuId,
+            jumlahTambah = jumlahTambah,
+            hargaBeliPerPcs = hargaBeliPerPcs,
+            persenStokMenipis = persen
+        )
+    }
 
     suspend fun catatWasteProdukJadi(
         menuId: Long,

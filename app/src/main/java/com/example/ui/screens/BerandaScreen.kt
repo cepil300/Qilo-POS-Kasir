@@ -263,8 +263,12 @@ private fun BerandaHeroHeader(
     val storeSub = uiState.pengaturanToko.headerTambahan.ifBlank { "Kasir & Operasional Toko" }
     val logoBitmap = remember(uiState.pengaturanToko.logoPath, uiState.pengaturanToko.tampilkanLogo) {
         if (uiState.pengaturanToko.tampilkanLogo && uiState.pengaturanToko.logoPath.isNotBlank()) {
-            val file = File(uiState.pengaturanToko.logoPath)
-            if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+            try {
+                val file = File(uiState.pengaturanToko.logoPath)
+                if (file.exists() && file.length() > 0L) BitmapFactory.decodeFile(file.absolutePath) else null
+            } catch (_: Throwable) {
+                null
+            }
         } else {
             null
         }

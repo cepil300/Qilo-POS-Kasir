@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
@@ -46,6 +47,7 @@ enum class LaporanMainTab(val label: String) {
 enum class HistoriListTab(val label: String) {
     TRANSAKSI("Transaksi"),
     KAS_KECIL("Kas Kecil"),
+    STOK("Stock"),
     WASTE("Waste")
 }
 
@@ -104,6 +106,7 @@ data class HistoriUiState(
     val waktuPalingRamai: List<PeakHourStat> = emptyList(),
     val transaksiList: List<TransaksiWithDetails> = emptyList(),
     val pengeluaranList: List<PengeluaranKas> = emptyList(),
+    val stokLogList: List<LogStok> = emptyList(),
     val wasteList: List<LogWaste> = emptyList(),
     val selectedTransaksi: TransaksiWithDetails? = null,
     val pengaturanToko: PengaturanToko = PengaturanToko(),
@@ -154,6 +157,10 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         repository.getLogWasteByPeriod(range.first, range.second)
     }
 
+    private val stokLogFlow = periodQuerySpec.flatMapLatest { (_, range, _) ->
+        repository.getLogStokByPeriod(range.first, range.second)
+    }
+
     val uiState: StateFlow<HistoriUiState> = combine(
         activeMainTab,
         periodQuerySpec,
@@ -161,6 +168,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         transaksiFlow,
         pengeluaranFlow,
         wasteFlow,
+        stokLogFlow,
         repository.allBahan,
         repository.allMenuWithResep,
         selectedTransaksiId,
@@ -180,12 +188,14 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         @Suppress("UNCHECKED_CAST")
         val wasteList = values[5] as List<LogWaste>
         @Suppress("UNCHECKED_CAST")
-        val allBahan = values[6] as List<BahanBaku>
+        val stokLogList = values[6] as List<LogStok>
         @Suppress("UNCHECKED_CAST")
-        val allMenus = values[7] as List<MenuWithResep>
-        val selectedId = values[8] as Long?
-        val feedback = values[9] as String?
-        val pengaturanToko = values[10] as PengaturanToko
+        val allBahan = values[7] as List<BahanBaku>
+        @Suppress("UNCHECKED_CAST")
+        val allMenus = values[8] as List<MenuWithResep>
+        val selectedId = values[9] as Long?
+        val feedback = values[10] as String?
+        val pengaturanToko = values[11] as PengaturanToko
 
         val omzetTunai = transaksiList
             .filter { it.transaksi.metodePembayaran == "Tunai" }
@@ -304,6 +314,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
             waktuPalingRamai = waktuPalingRamai,
             transaksiList = transaksiList,
             pengeluaranList = pengeluaranList,
+            stokLogList = stokLogList,
             wasteList = wasteList,
             selectedTransaksi = selectedTransaksi,
             pengaturanToko = pengaturanToko,

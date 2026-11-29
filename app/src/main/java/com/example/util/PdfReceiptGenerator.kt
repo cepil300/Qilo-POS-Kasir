@@ -404,16 +404,17 @@ object PdfReceiptGenerator {
     private fun decodeScaledLogo(path: String, maxWidthPx: Int, maxHeightPx: Int): Bitmap? {
         return try {
             val file = File(path)
-            if (!file.exists()) return null
+            if (!file.exists() || file.length() <= 0L) return null
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, opts)
+            if (opts.outWidth <= 0 || opts.outHeight <= 0) return null
             var sampleSize = 1
             while (opts.outWidth / sampleSize > maxWidthPx * 2 || opts.outHeight / sampleSize > maxHeightPx * 2) {
                 sampleSize *= 2
             }
             val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             BitmapFactory.decodeFile(path, decodeOpts)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
