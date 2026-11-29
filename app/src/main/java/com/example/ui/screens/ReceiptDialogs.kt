@@ -190,6 +190,7 @@ fun ReceiptPreviewCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             ReceiptMetaRow("Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi))
+            ReceiptMetaRow("Kasir", t.namaKasir.ifBlank { "Owner" })
             ReceiptMetaRow("Metode", t.metodePembayaran)
             if (t.namaPelanggan.isNotBlank()) {
                 ReceiptMetaRow("Pelanggan", t.namaPelanggan)

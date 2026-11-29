@@ -107,7 +107,10 @@ data class HistoriUiState(
     val selectedTransaksi: TransaksiWithDetails? = null,
     val pengaturanToko: PengaturanToko = PengaturanToko(),
     val feedbackMessage: String? = null
-)
+) {
+    val isKaryawanMode: Boolean
+        get() = pengaturanToko.activeRole == "KARYAWAN"
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
@@ -120,8 +123,14 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     private val selectedTransaksiId = MutableStateFlow<Long?>(null)
     private val feedbackMessage = MutableStateFlow<String?>(null)
 
-    private val periodQuerySpec = combine(selectedPeriod, customRange, refreshNonce) { period, custom, _ ->
-        val range = when (period) {
+    private val periodQuerySpec = combine(
+        selectedPeriod,
+        customRange,
+        refreshNonce,
+        repository.pengaturanToko
+    ) { period, custom, _, pengaturan ->
+        val effectivePeriod = if (pengaturan.activeRole == "KARYAWAN") PeriodeFilter.HARI_INI else period
+        val range = when (effectivePeriod) {
             PeriodeFilter.HARI_INI -> CurrencyFormatter.getTodayRange()
             PeriodeFilter.KEMARIN -> CurrencyFormatter.getYesterdayRange()
             PeriodeFilter.MINGGU_INI -> CurrencyFormatter.getThisWeekRange()
@@ -129,7 +138,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
             PeriodeFilter.BULAN_LALU -> CurrencyFormatter.getLastMonthRange()
             PeriodeFilter.RENTANG_TANGGAL -> custom
         }
-        Triple(period, range, custom)
+        Triple(effectivePeriod, range, custom)
     }
 
     private val transaksiFlow = periodQuerySpec.flatMapLatest { (_, range, _) ->
@@ -309,10 +318,18 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onSelectPeriod(period: PeriodeFilter) {
+        if (uiState.value.isKaryawanMode) {
+            selectedPeriod.value = PeriodeFilter.HARI_INI
+            return
+        }
         selectedPeriod.value = period
     }
 
     fun onSelectCustomDateRange(startMillis: Long, endMillis: Long) {
+        if (uiState.value.isKaryawanMode) {
+            selectedPeriod.value = PeriodeFilter.HARI_INI
+            return
+        }
         val startCal = Calendar.getInstance().apply {
             timeInMillis = minOf(startMillis, endMillis)
             set(Calendar.HOUR_OF_DAY, 0)
@@ -372,6 +389,10 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun hapusPengeluaranKas(pengeluaran: PengeluaranKas) {
+        if (uiState.value.isKaryawanMode) {
+            feedbackMessage.value = "Mode Karyawan tidak diizinkan menghapus catatan kas kecil."
+            return
+        }
         viewModelScope.launch {
             repository.deletePengeluaranKas(pengeluaran)
             feedbackMessage.value = "Catatan kas kecil dihapus."
@@ -391,6 +412,10 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun exportCsv(context: Context) {
         val state = uiState.value
+        if (state.isKaryawanMode) {
+            feedbackMessage.value = "Ekspor laporan hanya tersedia untuk Mode Owner."
+            return
+        }
         viewModelScope.launch {
             val refTs = targetMonthReferenceTimestamp(state)
             val (year, monthZeroBased, monthRange) = CurrencyFormatter.getMonthRangeForTimestamp(refTs)
@@ -432,6 +457,10 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun exportPdf(context: Context) {
         val state = uiState.value
+        if (state.isKaryawanMode) {
+            feedbackMessage.value = "Ekspor laporan PDF hanya tersedia untuk Mode Owner."
+            return
+        }
         viewModelScope.launch {
             val refTs = targetMonthReferenceTimestamp(state)
             val (year, monthZeroBased, monthRange) = CurrencyFormatter.getMonthRangeForTimestamp(refTs)

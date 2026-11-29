@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.repository.PosRepository
@@ -29,6 +30,7 @@ import java.io.FileOutputStream
 
 enum class PengaturanPage(val title: String) {
     PROFIL_TOKO("Profil Toko"),
+    KARYAWAN_PIN("Manajemen Karyawan & PIN"),
     TAMPILAN("Tampilan"),
     KATEGORI("Kategori Menu"),
     STRUK("Pengaturan Struk"),
@@ -42,6 +44,7 @@ enum class PengaturanPage(val title: String) {
 data class PengaturanUiState(
     val activePage: PengaturanPage? = null,
     val kategoriList: List<Kategori> = emptyList(),
+    val karyawanList: List<Karyawan> = emptyList(),
     val newKategoriInput: String = "",
     val pengaturan: PengaturanToko = PengaturanToko(),
     val backupFiles: List<BackupFileInfo> = emptyList(),
@@ -75,12 +78,14 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
 
     val uiState: StateFlow<PengaturanUiState> = combine(
         repository.allKategori,
+        repository.allKaryawan,
         repository.pengaturanToko,
         draftState
-    ) { kategoriList, storedPengaturan, draft ->
+    ) { kategoriList, karyawanList, storedPengaturan, draft ->
         PengaturanUiState(
             activePage = draft.activePage,
             kategoriList = kategoriList,
+            karyawanList = karyawanList,
             newKategoriInput = draft.newKategoriInput,
             pengaturan = draft.editedPengaturan ?: storedPengaturan,
             backupFiles = draft.backupFiles,
@@ -108,6 +113,90 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun consumeRecreateFlag() {
         draftState.update { it.copy(shouldRecreateApp = false) }
+    }
+
+    // --- Manajemen Karyawan & PIN Owner ---
+    fun addKaryawan(nama: String, pin: String) {
+        val cleanName = nama.trim()
+        val cleanPin = pin.filter { it.isDigit() }
+        if (cleanName.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Nama karyawan wajib diisi.") }
+            return
+        }
+        if (cleanPin.length !in 4..6) {
+            draftState.update { it.copy(feedbackMessage = "PIN kasir harus terdiri dari 4 sampai 6 digit angka.") }
+            return
+        }
+        if (uiState.value.karyawanList.any { it.nama.equals(cleanName, ignoreCase = true) }) {
+            draftState.update { it.copy(feedbackMessage = "Karyawan '$cleanName' sudah terdaftar.") }
+            return
+        }
+        viewModelScope.launch {
+            repository.insertKaryawan(
+                Karyawan(
+                    nama = cleanName,
+                    pin = cleanPin,
+                    isActive = true
+                )
+            )
+            draftState.update { it.copy(feedbackMessage = "Karyawan '$cleanName' berhasil ditambahkan.") }
+        }
+    }
+
+    fun toggleKaryawanActive(karyawan: Karyawan) {
+        viewModelScope.launch {
+            repository.updateKaryawan(karyawan.copy(isActive = !karyawan.isActive))
+            draftState.update {
+                it.copy(
+                    feedbackMessage = if (!karyawan.isActive) {
+                        "Karyawan '${karyawan.nama}' diaktifkan."
+                    } else {
+                        "Karyawan '${karyawan.nama}' dinonaktifkan."
+                    }
+                )
+            }
+        }
+    }
+
+    fun deleteKaryawan(karyawan: Karyawan) {
+        viewModelScope.launch {
+            repository.deleteKaryawan(karyawan)
+            draftState.update { it.copy(feedbackMessage = "Karyawan '${karyawan.nama}' dihapus.") }
+        }
+    }
+
+    fun updateOwnerPin(oldPin: String, newPin: String, confirmPin: String, onSuccess: () -> Unit = {}) {
+        val cleanOld = oldPin.filter { it.isDigit() }
+        val cleanNew = newPin.filter { it.isDigit() }
+        val cleanConfirm = confirmPin.filter { it.isDigit() }
+
+        if (cleanOld.length != 6) {
+            draftState.update { it.copy(feedbackMessage = "Masukkan 6 digit PIN Owner saat ini.") }
+            return
+        }
+        if (cleanNew.length != 6) {
+            draftState.update { it.copy(feedbackMessage = "PIN Owner baru harus tepat 6 digit angka.") }
+            return
+        }
+        if (cleanNew != cleanConfirm) {
+            draftState.update { it.copy(feedbackMessage = "Konfirmasi PIN baru tidak cocok.") }
+            return
+        }
+
+        viewModelScope.launch {
+            val updated = repository.updateOwnerPin(cleanOld, cleanNew)
+            if (updated) {
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        feedbackMessage = "PIN Owner 6 digit berhasil diperbarui."
+                    )
+                }
+                onSuccess()
+            } else {
+                draftState.update { it.copy(feedbackMessage = "PIN Owner lama tidak sesuai.") }
+            }
+        }
     }
 
     // --- Manajemen Kategori ---

@@ -312,13 +312,14 @@ object PdfReportGenerator {
             transaksiList.forEach { twd ->
                 ensureSpace(26f)
                 val t = twd.transaksi
+                val kasirName = t.namaKasir.ifBlank { "Owner" }
                 val itemsSummary = twd.details.joinToString(", ") { "${it.qty}x ${it.namaMenu}" }
                 canvas.drawText("${t.nomorStruk} • ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}", MARGIN_X + 6f, y + 10f, boldBodyPaint)
                 canvas.drawText(t.metodePembayaran, MARGIN_X + 250f, y + 10f, bodyPaint)
                 canvas.drawText(CurrencyFormatter.formatRupiah(t.totalHpp), MARGIN_X + 365f, y + 10f, rightBodyPaint)
                 canvas.drawText(CurrencyFormatter.formatRupiah(t.totalBayar), PAGE_WIDTH - MARGIN_X - 6f, y + 10f, rightBoldPaint)
                 y += 13f
-                canvas.drawText(ellipsize(itemsSummary, 72), MARGIN_X + 6f, y + 8f, mutedPaint)
+                canvas.drawText(ellipsize("Kasir: $kasirName • $itemsSummary", 72), MARGIN_X + 6f, y + 8f, mutedPaint)
                 y += 12f
                 canvas.drawLine(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, borderPaint)
                 y += 2f

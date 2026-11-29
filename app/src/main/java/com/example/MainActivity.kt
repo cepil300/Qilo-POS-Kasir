@@ -11,6 +11,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,17 +44,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -66,6 +73,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,11 +86,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.PengaturanToko
@@ -93,6 +104,9 @@ import com.example.ui.screens.KasirScreen
 import com.example.ui.screens.MenuScreen
 import com.example.ui.screens.PaymentScreen
 import com.example.ui.screens.PengaturanScreen
+import com.example.ui.screens.SwitchModeDialog
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.BorderLight
@@ -110,6 +124,7 @@ import com.example.ui.viewmodel.BerandaViewModel
 import com.example.ui.viewmodel.HistoriViewModel
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.MenuViewModel
+import com.example.ui.viewmodel.PengaturanPage
 import com.example.ui.viewmodel.PengaturanViewModel
 import com.example.ui.viewmodel.PosViewModelFactory
 
@@ -141,6 +156,7 @@ class MainActivity : ComponentActivity() {
             transaksiDao = database.transaksiDao(),
             kategoriDao = database.kategoriDao(),
             pengaturanDao = database.pengaturanDao(),
+            karyawanDao = database.karyawanDao(),
             resetAllDatabaseAction = { database.resetAndReseedDatabase() }
         )
         val factory = PosViewModelFactory(repository)
@@ -185,7 +201,7 @@ class MainActivity : ComponentActivity() {
                 accentTheme = accentTheme
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    KopiKasirPosApp(factory = factory)
+                    KopiKasirPosApp(factory = factory, repository = repository)
 
                     AnimatedVisibility(
                         visible = showSplash,
@@ -214,7 +230,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun KopiKasirPosApp(factory: PosViewModelFactory) {
+fun KopiKasirPosApp(
+    factory: PosViewModelFactory,
+    repository: PosRepository
+) {
     var selectedTab by rememberSaveable { mutableStateOf(PosNavTab.BERANDA) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
 
@@ -228,13 +247,73 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
     val kasirState by kasirViewModel.uiState.collectAsStateWithLifecycle()
     val totalCartQty = kasirState.cartItems.sumOf { it.qty }
 
+    val pengaturan by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = PengaturanToko())
+    val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+
+    val isKaryawanMode = pengaturan.activeRole == "KARYAWAN"
+    val roleLabel = if (isKaryawanMode) {
+        pengaturan.activeKaryawanNama.ifBlank { "Karyawan" }
+    } else {
+        "Owner"
+    }
+
+    var showSwitchModeDialog by remember { mutableStateOf(false) }
+    var pendingUnlockedTab by remember { mutableStateOf<PosNavTab?>(null) }
+    var pendingOpenSettings by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isKaryawanMode) {
+        if (isKaryawanMode) {
+            if (showSettingsScreen) {
+                showSettingsScreen = false
+            }
+            if (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU) {
+                selectedTab = PosNavTab.KASIR
+            }
+        }
+    }
+
+    fun isTabLocked(tab: PosNavTab): Boolean =
+        isKaryawanMode && (tab == PosNavTab.BERANDA || tab == PosNavTab.MENU)
+
+    fun onTabClick(tab: PosNavTab) {
+        if (isTabLocked(tab)) {
+            pendingUnlockedTab = tab
+            pendingOpenSettings = false
+            showSwitchModeDialog = true
+        } else {
+            showSettingsScreen = false
+            selectedTab = tab
+        }
+    }
+
+    fun onSettingsClick() {
+        if (isKaryawanMode) {
+            pendingUnlockedTab = null
+            pendingOpenSettings = true
+            showSwitchModeDialog = true
+        } else {
+            showSettingsScreen = true
+        }
+    }
+
+    fun onOpenModeBadge() {
+        pendingUnlockedTab = null
+        pendingOpenSettings = false
+        showSwitchModeDialog = true
+    }
+
     BackHandler(enabled = showSettingsScreen && !kasirState.isPaymentScreenOpen) {
         showSettingsScreen = false
     }
 
-    // BackHandler mengembalikan ke tab Beranda jika pengguna menekan Back dari tab sekunder
-    BackHandler(enabled = !showSettingsScreen && selectedTab != PosNavTab.BERANDA && !kasirState.isPaymentScreenOpen) {
-        selectedTab = PosNavTab.BERANDA
+    BackHandler(
+        enabled = !showSettingsScreen &&
+            !kasirState.isPaymentScreenOpen &&
+            ((!isKaryawanMode && selectedTab != PosNavTab.BERANDA) ||
+                (isKaryawanMode && selectedTab != PosNavTab.KASIR))
+    ) {
+        selectedTab = if (isKaryawanMode) PosNavTab.KASIR else PosNavTab.BERANDA
     }
 
     BoxWithConstraints(
@@ -245,7 +324,7 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
         val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
 
         if (isPortrait) {
-            if (showSettingsScreen) {
+            if (showSettingsScreen && !isKaryawanMode) {
                 SettingsFullPage(
                     pengaturanViewModel = pengaturanViewModel,
                     onBack = { showSettingsScreen = false },
@@ -254,15 +333,26 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
                         .windowInsetsPadding(WindowInsets.safeDrawing)
                 )
             } else {
-                // MODE PORTRAIT: Bottom Bar dengan Floating Center Button Kasir & Pill Tab Aktif
                 Scaffold(
                     containerColor = CanvasWhite,
                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    topBar = {
+                        if (selectedTab != PosNavTab.BERANDA || isKaryawanMode) {
+                            PortraitRoleStatusBar(
+                                storeName = pengaturan.namaToko.ifBlank { "KopiKasir" },
+                                roleLabel = roleLabel,
+                                isKaryawanMode = isKaryawanMode,
+                                onModeClick = ::onOpenModeBadge,
+                                onSettingsClick = ::onSettingsClick
+                            )
+                        }
+                    },
                     bottomBar = {
                         QiloBottomBar(
                             selectedTab = selectedTab,
                             totalCartQty = totalCartQty,
-                            onSelectTab = { selectedTab = it }
+                            isKaryawanMode = isKaryawanMode,
+                            onSelectTab = ::onTabClick
                         )
                     }
                 ) { innerPadding ->
@@ -271,22 +361,29 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        when (selectedTab) {
-                            PosNavTab.BERANDA -> BerandaScreen(
-                                viewModel = berandaViewModel,
-                                onNavigateTab = { target -> selectedTab = target },
-                                onOpenSettings = { showSettingsScreen = true }
-                            )
-                            PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
-                            PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
-                            PosNavTab.STOK -> BahanScreen(viewModel = bahanViewModel)
-                            PosNavTab.HISTORI -> HistoriScreen(viewModel = historiViewModel)
+                        when {
+                            isKaryawanMode && (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU) -> {
+                                KasirScreen(viewModel = kasirViewModel)
+                            }
+                            else -> when (selectedTab) {
+                                PosNavTab.BERANDA -> BerandaScreen(
+                                    viewModel = berandaViewModel,
+                                    onNavigateTab = ::onTabClick,
+                                    onOpenSettings = ::onSettingsClick,
+                                    activeRoleLabel = roleLabel,
+                                    onOpenModeSwitch = ::onOpenModeBadge
+                                )
+                                PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
+                                PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
+                                PosNavTab.STOK -> BahanScreen(viewModel = bahanViewModel)
+                                PosNavTab.HISTORI -> HistoriScreen(viewModel = historiViewModel)
+                            }
                         }
                     }
                 }
             }
         } else {
-            // MODE LANDSCAPE: NavigationRail Ramping di Kiri + Split View
+            // MODE LANDSCAPE: NavigationRail Ramping di Kiri + Badge Mode + Split View
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -297,17 +394,59 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
                     contentColor = InkDark,
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     header = {
-                        Image(
-                            painter = painterResource(id = R.drawable.img_kopikasir_icon),
-                            contentDescription = "Logo Qilo",
-                            modifier = Modifier
-                                .padding(top = 10.dp, bottom = 6.dp)
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.img_kopikasir_icon),
+                                contentDescription = "Logo Qilo",
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Surface(
+                                onClick = ::onOpenModeBadge,
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isKaryawanMode) AmberWarning.copy(alpha = 0.5f) else EmeraldPrimary.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier
+                                    .widthIn(min = 58.dp, max = 66.dp)
+                                    .heightIn(min = 48.dp)
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("nav_mode_switch_button")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
+                                        contentDescription = "Ganti Mode Akses: $roleLabel",
+                                        tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = roleLabel,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier
-                        .width(68.dp)
+                        .width(74.dp)
                         .fillMaxHeight()
                 ) {
                     Column(
@@ -319,33 +458,53 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         PosNavTab.entries.forEach { tab ->
-                            val isSelected = !showSettingsScreen && selectedTab == tab
+                            val isLocked = isTabLocked(tab)
+                            val isSelected = !showSettingsScreen && selectedTab == tab && !isLocked
                             NavigationRailItem(
                                 selected = isSelected,
-                                onClick = {
-                                    showSettingsScreen = false
-                                    selectedTab = tab
-                                },
+                                onClick = { onTabClick(tab) },
                                 icon = {
+                                    val iconTint = when {
+                                        isLocked -> InkMuted.copy(alpha = 0.55f)
+                                        isSelected -> EmeraldDeep
+                                        else -> InkMuted
+                                    }
                                     val iconContent: @Composable () -> Unit = {
                                         Icon(
                                             imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = tab.label,
+                                            contentDescription = if (isLocked) "${tab.label} (Terkunci PIN Owner)" else tab.label,
+                                            tint = iconTint,
                                             modifier = Modifier.size(22.dp)
                                         )
                                     }
-                                    if (tab == PosNavTab.KASIR && totalCartQty > 0) {
-                                        BadgedBox(
-                                            badge = {
-                                                Badge(containerColor = EmeraldPrimary, contentColor = Color.White) {
-                                                    Text("$totalCartQty")
+                                    when {
+                                        isLocked -> {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
+                                                        Icon(
+                                                            imageVector = Icons.Filled.Lock,
+                                                            contentDescription = "Terkunci",
+                                                            modifier = Modifier.size(9.dp)
+                                                        )
+                                                    }
                                                 }
+                                            ) {
+                                                iconContent()
                                             }
-                                        ) {
-                                            iconContent()
                                         }
-                                    } else {
-                                        iconContent()
+                                        tab == PosNavTab.KASIR && totalCartQty > 0 -> {
+                                            BadgedBox(
+                                                badge = {
+                                                    Badge(containerColor = EmeraldPrimary, contentColor = Color.White) {
+                                                        Text("$totalCartQty")
+                                                    }
+                                                }
+                                            ) {
+                                                iconContent()
+                                            }
+                                        }
+                                        else -> iconContent()
                                     }
                                 },
                                 label = {
@@ -353,6 +512,11 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
                                         text = tab.label,
                                         fontSize = 10.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = when {
+                                            isLocked -> InkMuted.copy(alpha = 0.6f)
+                                            isSelected -> EmeraldPrimary
+                                            else -> InkMuted
+                                        },
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -368,7 +532,65 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
                                 modifier = Modifier.testTag("nav_${tab.name}")
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+
+                        HorizontalDivider(
+                            color = BorderLight,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+
+                        NavigationRailItem(
+                            selected = showSettingsScreen && !isKaryawanMode,
+                            onClick = ::onSettingsClick,
+                            icon = {
+                                val iconView: @Composable () -> Unit = {
+                                    Icon(
+                                        imageVector = if (showSettingsScreen && !isKaryawanMode) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                        contentDescription = if (isKaryawanMode) "Pengaturan (Terkunci PIN Owner)" else "Pengaturan",
+                                        tint = if (isKaryawanMode) InkMuted.copy(alpha = 0.55f) else if (showSettingsScreen) EmeraldDeep else InkMuted,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                if (isKaryawanMode) {
+                                    BadgedBox(
+                                        badge = {
+                                            Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Lock,
+                                                    contentDescription = "Terkunci",
+                                                    modifier = Modifier.size(9.dp)
+                                                )
+                                            }
+                                        }
+                                    ) {
+                                        iconView()
+                                    }
+                                } else {
+                                    iconView()
+                                }
+                            },
+                            label = {
+                                Text(
+                                    text = "Setelan",
+                                    fontSize = 10.sp,
+                                    fontWeight = if (showSettingsScreen && !isKaryawanMode) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isKaryawanMode) InkMuted.copy(alpha = 0.6f) else if (showSettingsScreen) EmeraldPrimary else InkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            },
+                            alwaysShowLabel = true,
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = EmeraldDeep,
+                                selectedTextColor = EmeraldPrimary,
+                                indicatorColor = MintIndicator,
+                                unselectedIconColor = InkMuted,
+                                unselectedTextColor = InkMuted
+                            ),
+                            modifier = Modifier.testTag("nav_PENGATURAN")
+                        )
+
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "POS",
                             style = MaterialTheme.typography.labelSmall,
@@ -388,18 +610,22 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
                         .fillMaxHeight(),
                     color = CanvasWhite
                 ) {
-                    if (showSettingsScreen) {
+                    if (showSettingsScreen && !isKaryawanMode) {
                         SettingsFullPage(
                             pengaturanViewModel = pengaturanViewModel,
                             onBack = { showSettingsScreen = false },
                             modifier = Modifier.fillMaxSize()
                         )
+                    } else if (isKaryawanMode && (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU)) {
+                        KasirScreen(viewModel = kasirViewModel)
                     } else {
                         when (selectedTab) {
                             PosNavTab.BERANDA -> BerandaScreen(
                                 viewModel = berandaViewModel,
-                                onNavigateTab = { target -> selectedTab = target },
-                                onOpenSettings = { showSettingsScreen = true }
+                                onNavigateTab = ::onTabClick,
+                                onOpenSettings = ::onSettingsClick,
+                                activeRoleLabel = roleLabel,
+                                onOpenModeSwitch = ::onOpenModeBadge
                             )
                             PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
                             PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
@@ -423,12 +649,170 @@ fun KopiKasirPosApp(factory: PosViewModelFactory) {
             )
         }
     }
+
+    if (showSwitchModeDialog) {
+        val lockedTargetLabel = when {
+            pendingOpenSettings -> "Pengaturan"
+            pendingUnlockedTab != null -> pendingUnlockedTab?.label
+            else -> null
+        }
+        SwitchModeDialog(
+            pengaturan = pengaturan,
+            activeKaryawanList = activeKaryawanList,
+            lockedTargetLabel = lockedTargetLabel,
+            onDismiss = {
+                showSwitchModeDialog = false
+                pendingUnlockedTab = null
+                pendingOpenSettings = false
+            },
+            onSelectKaryawan = { karyawan ->
+                scope.launch {
+                    repository.switchToKaryawan(karyawan.nama)
+                    showSwitchModeDialog = false
+                    pendingUnlockedTab = null
+                    pendingOpenSettings = false
+                }
+            },
+            onVerifyOwnerPin = { inputPin ->
+                val verified = repository.switchToOwner(inputPin)
+                if (verified) {
+                    val targetTab = pendingUnlockedTab
+                    val openSettings = pendingOpenSettings
+                    showSwitchModeDialog = false
+                    pendingUnlockedTab = null
+                    pendingOpenSettings = false
+                    if (openSettings) {
+                        showSettingsScreen = true
+                    } else if (targetTab != null) {
+                        showSettingsScreen = false
+                        selectedTab = targetTab
+                    }
+                }
+                verified
+            },
+            onOpenKaryawanSettings = {
+                showSwitchModeDialog = false
+                pendingUnlockedTab = null
+                pendingOpenSettings = false
+                showSettingsScreen = true
+                pengaturanViewModel.openPage(PengaturanPage.KARYAWAN_PIN)
+            }
+        )
+    }
+}
+
+@Composable
+private fun PortraitRoleStatusBar(
+    storeName: String,
+    roleLabel: String,
+    isKaryawanMode: Boolean,
+    onModeClick: () -> Unit,
+    onSettingsClick: () -> Unit
+) {
+    Surface(
+        color = CanvasWhite,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = storeName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(
+                        onClick = onModeClick,
+                        shape = RoundedCornerShape(50),
+                        color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isKaryawanMode) AmberWarning.copy(alpha = 0.55f) else EmeraldPrimary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .testTag("portrait_mode_switch_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
+                                contentDescription = null,
+                                tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Owner",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onSettingsClick,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("portrait_settings_button")
+                    ) {
+                        if (isKaryawanMode) {
+                            BadgedBox(
+                                badge = {
+                                    Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Lock,
+                                            contentDescription = "Terkunci",
+                                            modifier = Modifier.size(9.dp)
+                                        )
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Settings,
+                                    contentDescription = "Pengaturan (Terkunci PIN Owner)",
+                                    tint = InkMuted
+                                )
+                            }
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Settings,
+                                contentDescription = "Pengaturan",
+                                tint = InkDark
+                            )
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = BorderLight, thickness = 1.dp)
+        }
+    }
 }
 
 @Composable
 private fun QiloBottomBar(
     selectedTab: PosNavTab,
     totalCartQty: Int,
+    isKaryawanMode: Boolean,
     onSelectTab: (PosNavTab) -> Unit
 ) {
     Column(
@@ -445,9 +829,11 @@ private fun QiloBottomBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             PosNavTab.entries.forEach { tab ->
+                val isLocked = isKaryawanMode && (tab == PosNavTab.BERANDA || tab == PosNavTab.MENU)
                 QiloSideNavItem(
                     tab = tab,
-                    isSelected = selectedTab == tab,
+                    isSelected = selectedTab == tab && !isLocked,
+                    isLocked = isLocked,
                     badgeCount = if (tab == PosNavTab.KASIR) totalCartQty else 0,
                     onClick = { onSelectTab(tab) },
                     modifier = Modifier.weight(1f)
@@ -461,11 +847,16 @@ private fun QiloBottomBar(
 private fun QiloSideNavItem(
     tab: PosNavTab,
     isSelected: Boolean,
+    isLocked: Boolean = false,
     badgeCount: Int = 0,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val contentColor = if (isSelected) EmeraldDeep else InkMuted
+    val contentColor = when {
+        isLocked -> InkMuted.copy(alpha = 0.55f)
+        isSelected -> EmeraldDeep
+        else -> InkMuted
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -482,30 +873,46 @@ private fun QiloSideNavItem(
         val iconContent: @Composable () -> Unit = {
             Icon(
                 imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                contentDescription = tab.label,
+                contentDescription = if (isLocked) "${tab.label} (Terkunci PIN Owner)" else tab.label,
                 tint = contentColor,
                 modifier = Modifier.size(22.dp)
             )
         }
-        if (badgeCount > 0) {
-            BadgedBox(
-                badge = {
-                    Badge(
-                        containerColor = TerracottaRed,
-                        contentColor = Color.White
-                    ) {
-                        Text(
-                            text = "$badgeCount",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+        when {
+            isLocked -> {
+                BadgedBox(
+                    badge = {
+                        Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = "Terkunci",
+                                modifier = Modifier.size(9.dp)
+                            )
+                        }
                     }
+                ) {
+                    iconContent()
                 }
-            ) {
-                iconContent()
             }
-        } else {
-            iconContent()
+            badgeCount > 0 -> {
+                BadgedBox(
+                    badge = {
+                        Badge(
+                            containerColor = TerracottaRed,
+                            contentColor = Color.White
+                        ) {
+                            Text(
+                                text = "$badgeCount",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                ) {
+                    iconContent()
+                }
+            }
+            else -> iconContent()
         }
         Spacer(modifier = Modifier.height(3.dp))
         Text(

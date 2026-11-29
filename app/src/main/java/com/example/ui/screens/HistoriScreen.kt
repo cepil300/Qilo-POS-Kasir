@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
@@ -141,8 +142,9 @@ fun HistoriScreen(
         val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Header: Laporan + Export PDF + Riwayat + Refresh
+            // Top Header: Laporan + Export PDF (Owner only) + Riwayat + Refresh
             LaporanTopHeader(
+                showExportPdf = !uiState.isKaryawanMode,
                 onOpenRiwayat = { viewModel.onSelectMainTab(LaporanMainTab.RIWAYAT) },
                 onExportPdf = { viewModel.exportPdf(context) },
                 onRefresh = viewModel::refreshLaporan
@@ -154,14 +156,16 @@ fun HistoriScreen(
                 onSelectTab = viewModel::onSelectMainTab
             )
 
-            // Period Dropdown Pill ("Hari Ini v") + Tombol Kas Kecil
+            // Period Dropdown Pill ("Hari Ini v" atau terkunci saat Mode Karyawan) + Tombol Kas Kecil
             LaporanPeriodControlRow(
                 uiState = uiState,
                 onSelectPeriod = { period ->
-                    if (period == PeriodeFilter.RENTANG_TANGGAL) {
-                        showDateRangeDialog = true
-                    } else {
-                        viewModel.onSelectPeriod(period)
+                    if (!uiState.isKaryawanMode) {
+                        if (period == PeriodeFilter.RENTANG_TANGGAL) {
+                            showDateRangeDialog = true
+                        } else {
+                            viewModel.onSelectPeriod(period)
+                        }
                     }
                 },
                 onOpenKasKecil = { showKasKecilDialog = true }
@@ -308,7 +312,7 @@ fun HistoriScreen(
                     ) {
                         ReceiptPreviewCard(
                             transaksiWithDetails = selected,
-                            showIngredientsBreakdown = true,
+                            showIngredientsBreakdown = !uiState.isKaryawanMode,
                             pengaturanToko = uiState.pengaturanToko
                         )
                     }
@@ -350,6 +354,7 @@ fun HistoriScreen(
 
 @Composable
 private fun LaporanTopHeader(
+    showExportPdf: Boolean,
     onOpenRiwayat: () -> Unit,
     onExportPdf: () -> Unit,
     onRefresh: () -> Unit
@@ -389,32 +394,34 @@ private fun LaporanTopHeader(
                     )
                 }
 
-                Surface(
-                    onClick = onExportPdf,
-                    shape = RoundedCornerShape(10.dp),
-                    color = MintContainer,
-                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .height(36.dp)
-                        .testTag("export_pdf_button")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                if (showExportPdf) {
+                    Surface(
+                        onClick = onExportPdf,
+                        shape = RoundedCornerShape(10.dp),
+                        color = MintContainer,
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag("export_pdf_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PictureAsPdf,
-                            contentDescription = "Ekspor PDF",
-                            tint = EmeraldDeep,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = "PDF",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = EmeraldDeep
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.PictureAsPdf,
+                                contentDescription = "Ekspor PDF",
+                                tint = EmeraldDeep,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "PDF",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldDeep
+                            )
+                        }
                     }
                 }
 
@@ -499,7 +506,8 @@ private fun LaporanPeriodControlRow(
             ) {
                 Box {
                     Surface(
-                        onClick = { periodMenuExpanded = true },
+                        onClick = { if (!uiState.isKaryawanMode) periodMenuExpanded = true },
+                        enabled = !uiState.isKaryawanMode,
                         shape = RoundedCornerShape(12.dp),
                         color = NeutralChipSurface,
                         border = BorderStroke(1.dp, BorderLight),
@@ -525,42 +533,44 @@ private fun LaporanPeriodControlRow(
                                 color = InkDark
                             )
                             Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = "Pilih Periode",
+                                imageVector = if (uiState.isKaryawanMode) Icons.Filled.Lock else Icons.Filled.KeyboardArrowDown,
+                                contentDescription = if (uiState.isKaryawanMode) "Periode terkunci ke Hari Ini" else "Pilih Periode",
                                 tint = InkMuted,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     }
 
-                    DropdownMenu(
-                        expanded = periodMenuExpanded,
-                        onDismissRequest = { periodMenuExpanded = false },
-                        containerColor = CanvasWhite,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.width(210.dp)
-                    ) {
-                        PeriodeFilter.entries.forEach { period ->
-                            val isSelected = uiState.selectedPeriod == period
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = period.label,
-                                        fontSize = 14.sp,
-                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (isSelected) EmeraldDeep else InkDark
-                                    )
-                                },
-                                onClick = {
-                                    periodMenuExpanded = false
-                                    onSelectPeriod(period)
-                                },
-                                modifier = Modifier
-                                    .background(
-                                        if (isSelected) NeutralChipSurface else CanvasWhite
-                                    )
-                                    .testTag("period_${period.name}")
-                            )
+                    if (!uiState.isKaryawanMode) {
+                        DropdownMenu(
+                            expanded = periodMenuExpanded,
+                            onDismissRequest = { periodMenuExpanded = false },
+                            containerColor = CanvasWhite,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.width(210.dp)
+                        ) {
+                            PeriodeFilter.entries.forEach { period ->
+                                val isSelected = uiState.selectedPeriod == period
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = period.label,
+                                            fontSize = 14.sp,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (isSelected) EmeraldDeep else InkDark
+                                        )
+                                    },
+                                    onClick = {
+                                        periodMenuExpanded = false
+                                        onSelectPeriod(period)
+                                    },
+                                    modifier = Modifier
+                                        .background(
+                                            if (isSelected) NeutralChipSurface else CanvasWhite
+                                        )
+                                        .testTag("period_${period.name}")
+                                )
+                            }
                         }
                     }
                 }
@@ -658,7 +668,7 @@ private fun RiwayatDetailContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Detail Struk & Pemotongan Bahan",
+                                text = if (uiState.isKaryawanMode) "Detail Struk" else "Detail Struk & Pemotongan Bahan",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = EspressoDark
@@ -696,7 +706,7 @@ private fun RiwayatDetailContent(
                         ) {
                             ReceiptPreviewCard(
                                 transaksiWithDetails = selected,
-                                showIngredientsBreakdown = true,
+                                showIngredientsBreakdown = !uiState.isKaryawanMode,
                                 pengaturanToko = uiState.pengaturanToko
                             )
                         }
@@ -783,6 +793,7 @@ private fun HistoriListCard(
                                 TransaksiHistoryRowCard(
                                     twd = twd,
                                     isSelected = isSelected,
+                                    isKaryawanMode = uiState.isKaryawanMode,
                                     onClick = { onSelectTransaksi(twd.transaksi.id) }
                                 )
                             }
@@ -801,6 +812,7 @@ private fun HistoriListCard(
                             items(uiState.pengeluaranList, key = { it.id }) { kas ->
                                 KasKecilRowCard(
                                     pengeluaran = kas,
+                                    canDelete = !uiState.isKaryawanMode,
                                     onDelete = { onDeleteKasKecil(kas) }
                                 )
                             }
@@ -817,7 +829,10 @@ private fun HistoriListCard(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.wasteList, key = { it.id }) { waste ->
-                                WasteLogRowCard(waste = waste)
+                                WasteLogRowCard(
+                                    waste = waste,
+                                    isKaryawanMode = uiState.isKaryawanMode
+                                )
                             }
                         }
                     }
@@ -831,6 +846,7 @@ private fun HistoriListCard(
 private fun TransaksiHistoryRowCard(
     twd: TransaksiWithDetails,
     isSelected: Boolean,
+    isKaryawanMode: Boolean,
     onClick: () -> Unit
 ) {
     val t = twd.transaksi
@@ -877,6 +893,7 @@ private fun TransaksiHistoryRowCard(
 
             Text(
                 text = CurrencyFormatter.formatDateTime(t.waktuTransaksi) +
+                    " • Kasir: ${t.namaKasir.ifBlank { "Owner" }}" +
                     if (t.namaPelanggan.isNotBlank()) " • ${t.namaPelanggan}" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondaryMocha
@@ -887,25 +904,31 @@ private fun TransaksiHistoryRowCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "Jual: ${CurrencyFormatter.formatRupiah(t.totalBayar)}",
+                    text = if (isKaryawanMode) {
+                        "Total: ${CurrencyFormatter.formatRupiah(t.totalBayar)}"
+                    } else {
+                        "Jual: ${CurrencyFormatter.formatRupiah(t.totalBayar)}"
+                    },
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = EspressoDark
                 )
-                Text(
-                    text = "HPP: ${CurrencyFormatter.formatRupiah(t.totalHpp)}",
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 12.sp,
-                    color = TextSecondaryMocha
-                )
-                Text(
-                    text = "Laba: ${CurrencyFormatter.formatRupiah(laba)}",
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = SageGreen
-                )
+                if (!isKaryawanMode) {
+                    Text(
+                        text = "HPP: ${CurrencyFormatter.formatRupiah(t.totalHpp)}",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 12.sp,
+                        color = TextSecondaryMocha
+                    )
+                    Text(
+                        text = "Laba: ${CurrencyFormatter.formatRupiah(laba)}",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SageGreen
+                    )
+                }
             }
         }
     }
@@ -914,6 +937,7 @@ private fun TransaksiHistoryRowCard(
 @Composable
 private fun KasKecilRowCard(
     pengeluaran: PengeluaranKas,
+    canDelete: Boolean,
     onDelete: () -> Unit
 ) {
     val isQris = pengeluaran.metodePembayaran.equals("QRIS", ignoreCase = true)
@@ -972,8 +996,10 @@ private fun KasKecilRowCard(
                     fontWeight = FontWeight.Bold,
                     color = TerracottaRed
                 )
-                IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Hapus kas kecil", tint = TerracottaRed, modifier = Modifier.size(18.dp))
+                if (canDelete) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Hapus kas kecil", tint = TerracottaRed, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
@@ -981,7 +1007,10 @@ private fun KasKecilRowCard(
 }
 
 @Composable
-private fun WasteLogRowCard(waste: LogWaste) {
+private fun WasteLogRowCard(
+    waste: LogWaste,
+    isKaryawanMode: Boolean
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = AmberWarningContainer.copy(alpha = 0.45f),
@@ -1007,13 +1036,15 @@ private fun WasteLogRowCard(waste: LogWaste) {
                     color = TextSecondaryMocha
                 )
             }
-            Text(
-                text = "Rugi ${CurrencyFormatter.formatRupiah(waste.nilaiKerugianHpp)}",
-                fontFamily = JetBrainsMonoFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                color = TerracottaRed
-            )
+            if (!isKaryawanMode) {
+                Text(
+                    text = "Rugi ${CurrencyFormatter.formatRupiah(waste.nilaiKerugianHpp)}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = TerracottaRed
+                )
+            }
         }
     }
 }

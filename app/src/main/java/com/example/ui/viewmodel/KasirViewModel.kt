@@ -117,6 +117,9 @@ data class KasirUiState(
 
     val canCheckout: Boolean
         get() = cartItems.isNotEmpty() && !isProcessingCheckout && isCashSufficient
+
+    val isKaryawanMode: Boolean
+        get() = pengaturanToko.activeRole == "KARYAWAN"
 }
 
 private data class KasirDraftState(
@@ -473,6 +476,10 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun deleteHoldOrder(holdOrder: HoldOrder) {
+        if (uiState.value.isKaryawanMode) {
+            draftState.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan menghapus Hold Order.") }
+            return
+        }
         viewModelScope.launch {
             repository.deleteHoldOrder(holdOrder)
             if (draftState.value.activeHoldOrderId == holdOrder.id) {
@@ -498,6 +505,8 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             )
         }
 
+        val kasirAktif = state.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" }
+
         viewModelScope.launch {
             draftState.update { it.copy(isProcessingCheckout = true) }
             try {
@@ -508,7 +517,8 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     metodePembayaran = state.metodePembayaran.label,
                     uangDiterimaInput = state.uangDiterimaParsed,
                     namaPelanggan = state.namaPelangganAktif,
-                    holdOrderId = state.activeHoldOrderId
+                    holdOrderId = state.activeHoldOrderId,
+                    namaKasir = kasirAktif
                 )
                 draftState.update {
                     it.copy(

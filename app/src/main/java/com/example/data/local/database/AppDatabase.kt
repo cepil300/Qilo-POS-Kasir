@@ -7,6 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.BahanBakuDao
+import com.example.data.local.dao.KaryawanDao
 import com.example.data.local.dao.KategoriDao
 import com.example.data.local.dao.MenuDao
 import com.example.data.local.dao.PengaturanDao
@@ -15,6 +16,7 @@ import com.example.data.local.entity.AddOn
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.HoldOrder
+import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.Menu
@@ -43,9 +45,10 @@ import kotlinx.coroutines.withContext
         DetailTransaksi::class,
         HoldOrder::class,
         PengeluaranKas::class,
-        LogWaste::class
+        LogWaste::class,
+        Karyawan::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -55,6 +58,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun transaksiDao(): TransaksiDao
     abstract fun kategoriDao(): KategoriDao
     abstract fun pengaturanDao(): PengaturanDao
+    abstract fun karyawanDao(): KaryawanDao
 
     suspend fun resetAndReseedDatabase() {
         withContext(Dispatchers.IO) {
@@ -169,6 +173,25 @@ WiFi: KopiKasir_Guest / kopi1234',
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS karyawan (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        nama TEXT NOT NULL,
+                        pin TEXT NOT NULL,
+                        isActive INTEGER NOT NULL DEFAULT 1
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN ownerPin TEXT NOT NULL DEFAULT '123456'")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN activeRole TEXT NOT NULL DEFAULT 'OWNER'")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN activeKaryawanNama TEXT NOT NULL DEFAULT 'Owner'")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN namaKasir TEXT NOT NULL DEFAULT 'Owner'")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -176,7 +199,14 @@ WiFi: KopiKasir_Guest / kopi1234',
                     AppDatabase::class.java,
                     DB_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6,
+                        MIGRATION_6_7
+                    )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())
                     .build()

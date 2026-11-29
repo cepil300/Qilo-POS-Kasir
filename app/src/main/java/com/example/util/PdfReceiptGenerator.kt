@@ -116,6 +116,7 @@ object PdfReceiptGenerator {
         val t = twd.transaksi
         y += 15f // nomor struk
         y += 15f // waktu
+        y += 15f // kasir
         if (t.namaPelanggan.isNotBlank()) y += 15f
         y += 15f // metode bayar
         y += 14f // divider
@@ -205,6 +206,7 @@ object PdfReceiptGenerator {
         val t = twd.transaksi
         y += drawKeyValueRow(canvas, "No. Struk", t.nomorStruk, y, bold = true)
         y += drawKeyValueRow(canvas, "Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi), y)
+        y += drawKeyValueRow(canvas, "Kasir", t.namaKasir.ifBlank { "Owner" }, y)
         if (t.namaPelanggan.isNotBlank()) {
             y += drawKeyValueRow(canvas, "Pelanggan", t.namaPelanggan, y)
         }

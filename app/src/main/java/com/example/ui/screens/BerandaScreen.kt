@@ -40,6 +40,7 @@ import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -106,7 +107,9 @@ fun BerandaScreen(
     viewModel: BerandaViewModel,
     onNavigateTab: (PosNavTab) -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeRoleLabel: String = "Owner",
+    onOpenModeSwitch: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -142,6 +145,8 @@ fun BerandaScreen(
                 item {
                     BerandaHeroHeader(
                         uiState = uiState,
+                        activeRoleLabel = activeRoleLabel,
+                        onOpenModeSwitch = onOpenModeSwitch,
                         onOpenSettings = onOpenSettings,
                         onStatusCardClick = {
                             onNavigateTab(
@@ -247,6 +252,8 @@ fun BerandaScreen(
 @Composable
 private fun BerandaHeroHeader(
     uiState: BerandaUiState,
+    activeRoleLabel: String,
+    onOpenModeSwitch: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onStatusCardClick: () -> Unit
 ) {
@@ -280,7 +287,7 @@ private fun BerandaHeroHeader(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Box(
                     modifier = Modifier
@@ -332,6 +339,39 @@ private fun BerandaHeroHeader(
                         color = Color.White.copy(alpha = 0.8f),
                         fontSize = 11.sp
                     )
+                }
+
+                if (onOpenModeSwitch != null) {
+                    Surface(
+                        onClick = onOpenModeSwitch,
+                        shape = RoundedCornerShape(50),
+                        color = Color.White.copy(alpha = 0.18f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .testTag("beranda_mode_switch_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SwitchAccount,
+                                contentDescription = "Ganti Mode",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = activeRoleLabel,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 IconButton(

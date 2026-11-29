@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.PengaturanToko
 import com.example.data.repository.PosRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,8 +24,11 @@ data class BahanUiState(
     val filteredBahan: List<BahanBaku> = emptyList(),
     val suggestions: List<BahanBaku> = emptyList(),
     val matchedExisting: BahanBaku? = null,
+    val pengaturanToko: PengaturanToko = PengaturanToko(),
     val feedbackMessage: String? = null
 ) {
+    val isKaryawanMode: Boolean
+        get() = pengaturanToko.activeRole == "KARYAWAN"
     val jumlahParsed: Double
         get() = jumlahStokInput.toDoubleOrNull() ?: 0.0
 
@@ -66,8 +70,9 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     val uiState: StateFlow<BahanUiState> = combine(
         repository.allBahan,
+        repository.pengaturanToko,
         draft
-    ) { allBahan, d ->
+    ) { allBahan, pengaturanToko, d ->
         val cleanName = d.namaInput.trim()
         val matched = if (cleanName.isNotEmpty()) {
             allBahan.find { it.nama.equals(cleanName, ignoreCase = true) }
@@ -94,6 +99,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             filteredBahan = filtered,
             suggestions = suggestions,
             matchedExisting = matched,
+            pengaturanToko = pengaturanToko,
             feedbackMessage = d.feedbackMessage
         )
     }.stateIn(
@@ -136,6 +142,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun simpanAtauRestock() {
         val state = uiState.value
+        if (state.isKaryawanMode) {
+            draft.update { it.copy(feedbackMessage = "Mode Karyawan hanya dapat melihat stok dan mencatat waste.") }
+            return
+        }
         val nama = state.namaInput.trim()
         if (nama.isBlank()) {
             draft.update { it.copy(feedbackMessage = "Nama bahan baku wajib diisi.") }
@@ -178,6 +188,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun quickRestock(bahan: BahanBaku, jumlahTambah: Double, totalHargaBeli: Double) {
+        if (uiState.value.isKaryawanMode) {
+            draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan melakukan restock.") }
+            return
+        }
         if (jumlahTambah <= 0.0) {
             draft.update { it.copy(feedbackMessage = "Jumlah restock harus lebih dari 0.") }
             return
@@ -212,6 +226,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun deleteBahan(bahan: BahanBaku) {
+        if (uiState.value.isKaryawanMode) {
+            draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan menghapus bahan.") }
+            return
+        }
         viewModelScope.launch {
             repository.deleteBahan(bahan)
             draft.update { it.copy(feedbackMessage = "Bahan '${bahan.nama}' dihapus.") }

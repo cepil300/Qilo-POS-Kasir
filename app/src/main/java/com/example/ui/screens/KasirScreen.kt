@@ -586,6 +586,7 @@ fun KasirScreen(
     if (showHoldListDialog) {
         HoldOrderListDialog(
             holdOrders = uiState.holdOrders,
+            canDeleteHold = !uiState.isKaryawanMode,
             onDismiss = { showHoldListDialog = false },
             onResume = { hold ->
                 viewModel.resumeHoldOrder(hold)
@@ -1574,6 +1575,7 @@ private fun HoldOrderInputDialog(
 @Composable
 private fun HoldOrderListDialog(
     holdOrders: List<HoldOrder>,
+    canDeleteHold: Boolean,
     onDismiss: () -> Unit,
     onResume: (HoldOrder) -> Unit,
     onDelete: (HoldOrder) -> Unit
@@ -1629,8 +1631,13 @@ private fun HoldOrderListDialog(
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    IconButton(onClick = { onDelete(hold) }) {
-                                        Icon(Icons.Filled.Delete, contentDescription = "Hapus Hold", tint = TerracottaRed)
+                                    if (canDeleteHold) {
+                                        IconButton(
+                                            onClick = { onDelete(hold) },
+                                            modifier = Modifier.testTag("delete_hold_button_${hold.id}")
+                                        ) {
+                                            Icon(Icons.Filled.Delete, contentDescription = "Hapus Hold", tint = TerracottaRed)
+                                        }
                                     }
                                     Button(
                                         onClick = { onResume(hold) },

@@ -18,5 +18,8 @@ data class PengaturanToko(
     val notifStokMenipis: Boolean = true,
     val lastBackupAt: Long = 0L,
     val themeMode: String = "LIGHT",
-    val accentTheme: String = "QILO_BLUE"
+    val accentTheme: String = "QILO_BLUE",
+    val ownerPin: String = "123456",
+    val activeRole: String = "OWNER",
+    val activeKaryawanNama: String = "Owner"
 )

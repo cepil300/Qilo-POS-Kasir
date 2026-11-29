@@ -195,6 +195,7 @@ object BluetoothPrinterHelper {
         out.write(byteArrayOf(0x1B, 0x61, 0x00))
         out.write("Struk  : ${t.nomorStruk}\n".toByteArray(Charsets.UTF_8))
         out.write("Waktu  : ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}\n".toByteArray(Charsets.UTF_8))
+        out.write("Kasir  : ${t.namaKasir.ifBlank { "Owner" }}\n".toByteArray(Charsets.UTF_8))
         if (t.namaPelanggan.isNotBlank()) {
             out.write("Pemesan: ${t.namaPelanggan}\n".toByteArray(Charsets.UTF_8))
         }

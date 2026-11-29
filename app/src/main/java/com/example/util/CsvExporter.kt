@@ -124,7 +124,7 @@ object CsvExporter {
                     "${d.qty}x ${d.namaMenu}$addOnText"
                 }
                 val keuntunganBersih = t.totalBayar - t.totalHpp
-                val kasirLabel = if (t.namaPelanggan.isNotBlank()) "Kasir (${t.namaPelanggan})" else "Kasir Utama"
+                val kasirLabel = t.namaKasir.ifBlank { "Owner" }
 
                 sb.append(
                     csvRow(

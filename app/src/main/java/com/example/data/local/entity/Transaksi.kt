@@ -23,7 +23,8 @@ data class Transaksi(
     val metodePembayaran: String, // "Tunai" atau "QRIS / Transfer"
     val uangDiterima: Long,
     val kembalian: Long,
-    val namaPelanggan: String = ""
+    val namaPelanggan: String = "",
+    val namaKasir: String = "Owner"
 )
 
 @Entity(

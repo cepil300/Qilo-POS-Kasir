@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.data.local.dao.BahanBakuDao
 import com.example.data.local.dao.CheckoutLineRequest
+import com.example.data.local.dao.KaryawanDao
 import com.example.data.local.dao.KategoriDao
 import com.example.data.local.dao.MenuDao
 import com.example.data.local.dao.PengaturanDao
@@ -10,6 +11,7 @@ import com.example.data.local.entity.AddOn
 import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.HoldOrder
+import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.Menu
@@ -26,6 +28,7 @@ class PosRepository(
     private val transaksiDao: TransaksiDao,
     private val kategoriDao: KategoriDao,
     private val pengaturanDao: PengaturanDao,
+    private val karyawanDao: KaryawanDao,
     private val resetAllDatabaseAction: suspend () -> Unit = {}
 ) {
     // Bahan Baku
@@ -83,6 +86,53 @@ class PosRepository(
         pengaturanDao.upsertPengaturan(pengaturan.copy(id = 1))
     }
 
+    // Karyawan & Mode Akses
+    val allKaryawan: Flow<List<Karyawan>> = karyawanDao.getAllKaryawan()
+    val activeKaryawan: Flow<List<Karyawan>> = karyawanDao.getActiveKaryawan()
+
+    suspend fun insertKaryawan(karyawan: Karyawan): Long =
+        karyawanDao.insertKaryawan(karyawan)
+
+    suspend fun updateKaryawan(karyawan: Karyawan) =
+        karyawanDao.updateKaryawan(karyawan)
+
+    suspend fun deleteKaryawan(karyawan: Karyawan) =
+        karyawanDao.deleteKaryawan(karyawan)
+
+    suspend fun getKaryawanByNama(nama: String): Karyawan? =
+        karyawanDao.getKaryawanByNama(nama)
+
+    suspend fun switchToKaryawan(nama: String) {
+        val current = getPengaturanOnce()
+        val cleanName = nama.trim().ifBlank { "Karyawan" }
+        savePengaturan(
+            current.copy(
+                activeRole = "KARYAWAN",
+                activeKaryawanNama = cleanName
+            )
+        )
+    }
+
+    suspend fun switchToOwner(inputPin: String): Boolean {
+        val current = getPengaturanOnce()
+        if (current.ownerPin != inputPin) return false
+        savePengaturan(
+            current.copy(
+                activeRole = "OWNER",
+                activeKaryawanNama = "Owner"
+            )
+        )
+        return true
+    }
+
+    suspend fun updateOwnerPin(oldPin: String, newPin: String): Boolean {
+        val current = getPengaturanOnce()
+        if (current.ownerPin != oldPin) return false
+        if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
+        savePengaturan(current.copy(ownerPin = newPin))
+        return true
+    }
+
     // Menu & AddOn
     val allMenuWithResep: Flow<List<MenuWithResep>> = menuDao.getAllMenuWithResep()
     val allAddOnWithResep: Flow<List<AddOnWithResep>> = menuDao.getAllAddOnWithResep()
@@ -134,7 +184,8 @@ class PosRepository(
         metodePembayaran: String,
         uangDiterimaInput: Long,
         namaPelanggan: String,
-        holdOrderId: Long?
+        holdOrderId: Long?,
+        namaKasir: String = "Owner"
     ): TransaksiWithDetails = transaksiDao.prosesCheckout(
         items = items,
         tipeDiskon = tipeDiskon,
@@ -142,7 +193,8 @@ class PosRepository(
         metodePembayaran = metodePembayaran,
         uangDiterimaInput = uangDiterimaInput,
         namaPelanggan = namaPelanggan,
-        holdOrderId = holdOrderId
+        holdOrderId = holdOrderId,
+        namaKasir = namaKasir
     )
 
     suspend fun insertHoldOrder(holdOrder: HoldOrder): Long =

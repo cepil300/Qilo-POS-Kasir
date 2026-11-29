@@ -146,6 +146,7 @@ fun PaymentScreen(
                                     )
                                     Text(
                                         text = "${uiState.cartItems.sumOf { it.qty }} item pesanan" +
+                                            " • Kasir: ${uiState.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" }}" +
                                             if (uiState.namaPelangganAktif.isNotBlank()) " • ${uiState.namaPelangganAktif}" else "",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondaryMocha,
@@ -326,6 +327,7 @@ fun PaymentScreen(
                                         )
                                         Text(
                                             text = "${uiState.cartItems.sumOf { it.qty }} item pesanan" +
+                                                " • Kasir: ${uiState.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" }}" +
                                                 if (uiState.namaPelangganAktif.isNotBlank()) " • ${uiState.namaPelangganAktif}" else "",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondaryMocha

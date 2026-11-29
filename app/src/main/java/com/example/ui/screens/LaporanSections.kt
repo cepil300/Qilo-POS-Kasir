@@ -98,9 +98,21 @@ fun LaporanRingkasanContent(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Hero Card: Laba Bersih
+        // Hero Card: Laba Bersih (Owner) atau Ringkasan Penjualan (Karyawan)
         item {
             val isProfitPositive = s.keuntunganBersih >= 0L
+            val heroTitle = if (uiState.isKaryawanMode) {
+                "Penjualan ${uiState.periodDisplayLabel}"
+            } else {
+                "Laba Bersih ${uiState.periodDisplayLabel}"
+            }
+            val heroValue = if (uiState.isKaryawanMode) {
+                CurrencyFormatter.formatRupiah(s.omzetKotor)
+            } else {
+                CurrencyFormatter.formatRupiah(s.keuntunganBersih)
+            }
+            val heroColor = if (uiState.isKaryawanMode || isProfitPositive) EmeraldPrimary else TerracottaRed
+
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.28f)),
@@ -139,16 +151,16 @@ fun LaporanRingkasanContent(
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Laba Bersih ${uiState.periodDisplayLabel}",
+                                text = heroTitle,
                                 fontSize = 12.sp,
                                 color = InkMuted,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = CurrencyFormatter.formatRupiah(s.keuntunganBersih),
+                                text = heroValue,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isProfitPositive) EmeraldPrimary else TerracottaRed
+                                color = heroColor
                             )
                         }
                     }
@@ -174,9 +186,15 @@ fun LaporanRingkasanContent(
                                 modifier = Modifier.size(18.dp)
                             )
                             Column {
-                                Text("Omzet", fontSize = 11.sp, color = InkMuted)
                                 Text(
-                                    text = CurrencyFormatter.formatRupiah(s.omzetKotor),
+                                    text = if (uiState.isKaryawanMode) "Tunai / Laci" else "Omzet",
+                                    fontSize = 11.sp,
+                                    color = InkMuted
+                                )
+                                Text(
+                                    text = CurrencyFormatter.formatRupiah(
+                                        if (uiState.isKaryawanMode) s.estimasiTunaiDiLaci else s.omzetKotor
+                                    ),
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = InkDark
@@ -389,54 +407,73 @@ fun LaporanRingkasanContent(
             }
         }
 
-        // Metric Grid (2 columns in Portrait, 3 columns in Landscape)
+        // Metric Grid (2 columns in Portrait, 3 columns in Landscape; Karyawan hanya melihat Omzet & Kas Kecil)
         item {
-            val metrics = listOf(
-                MiniMetricSpec(
-                    title = "Omzet",
-                    value = CurrencyFormatter.formatRupiah(s.omzetKotor),
-                    icon = Icons.AutoMirrored.Filled.TrendingUp,
-                    accentColor = EmeraldPrimary,
-                    iconBg = MintContainer
-                ),
-                MiniMetricSpec(
-                    title = "Laba Kotor",
-                    value = CurrencyFormatter.formatRupiah(s.labaKotor),
-                    icon = Icons.AutoMirrored.Filled.TrendingUp,
-                    accentColor = EmeraldPrimary,
-                    iconBg = MintContainer
-                ),
-                MiniMetricSpec(
-                    title = "Modal Terjual",
-                    value = CurrencyFormatter.formatRupiah(s.hppTerpakai),
-                    icon = Icons.Outlined.ShoppingCart,
-                    accentColor = Color(0xFF4F46E5),
-                    iconBg = Color(0xFFE0E7FF)
-                ),
-                MiniMetricSpec(
-                    title = "Kas Kecil",
-                    value = CurrencyFormatter.formatRupiah(s.totalKasKecil),
-                    icon = Icons.Outlined.Payments,
-                    accentColor = AmberWarning,
-                    iconBg = AmberWarningContainer
-                ),
-                MiniMetricSpec(
-                    title = "Waste Bahan",
-                    value = CurrencyFormatter.formatRupiah(s.nilaiWaste),
-                    icon = Icons.Outlined.WarningAmber,
-                    accentColor = TerracottaRed,
-                    iconBg = TerracottaContainer
-                ),
-                MiniMetricSpec(
-                    title = "Nilai Stok Saat Ini",
-                    value = CurrencyFormatter.formatRupiah(s.totalNilaiStok),
-                    icon = Icons.Outlined.Storefront,
-                    accentColor = AmberWarning,
-                    iconBg = AmberWarningContainer
+            val metrics = if (uiState.isKaryawanMode) {
+                listOf(
+                    MiniMetricSpec(
+                        title = "Omzet",
+                        value = CurrencyFormatter.formatRupiah(s.omzetKotor),
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
+                        accentColor = EmeraldPrimary,
+                        iconBg = MintContainer
+                    ),
+                    MiniMetricSpec(
+                        title = "Kas Kecil",
+                        value = CurrencyFormatter.formatRupiah(s.totalKasKecil),
+                        icon = Icons.Outlined.Payments,
+                        accentColor = AmberWarning,
+                        iconBg = AmberWarningContainer
+                    )
                 )
-            )
+            } else {
+                listOf(
+                    MiniMetricSpec(
+                        title = "Omzet",
+                        value = CurrencyFormatter.formatRupiah(s.omzetKotor),
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
+                        accentColor = EmeraldPrimary,
+                        iconBg = MintContainer
+                    ),
+                    MiniMetricSpec(
+                        title = "Laba Kotor",
+                        value = CurrencyFormatter.formatRupiah(s.labaKotor),
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
+                        accentColor = EmeraldPrimary,
+                        iconBg = MintContainer
+                    ),
+                    MiniMetricSpec(
+                        title = "Modal Terjual",
+                        value = CurrencyFormatter.formatRupiah(s.hppTerpakai),
+                        icon = Icons.Outlined.ShoppingCart,
+                        accentColor = Color(0xFF4F46E5),
+                        iconBg = Color(0xFFE0E7FF)
+                    ),
+                    MiniMetricSpec(
+                        title = "Kas Kecil",
+                        value = CurrencyFormatter.formatRupiah(s.totalKasKecil),
+                        icon = Icons.Outlined.Payments,
+                        accentColor = AmberWarning,
+                        iconBg = AmberWarningContainer
+                    ),
+                    MiniMetricSpec(
+                        title = "Waste Bahan",
+                        value = CurrencyFormatter.formatRupiah(s.nilaiWaste),
+                        icon = Icons.Outlined.WarningAmber,
+                        accentColor = TerracottaRed,
+                        iconBg = TerracottaContainer
+                    ),
+                    MiniMetricSpec(
+                        title = "Nilai Stok Saat Ini",
+                        value = CurrencyFormatter.formatRupiah(s.totalNilaiStok),
+                        icon = Icons.Outlined.Storefront,
+                        accentColor = AmberWarning,
+                        iconBg = AmberWarningContainer
+                    )
+                )
+            }
 
-            val cols = if (isPortrait) 2 else 3
+            val cols = if (isPortrait) 2 else if (uiState.isKaryawanMode) 2 else 3
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 metrics.chunked(cols).forEach { rowItems ->
                     Row(
@@ -501,15 +538,23 @@ fun LaporanPenjualanContent(
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 2x2 Summary Stat Grid (or 4 across in Landscape)
+        // Summary Stat Grid (Laba Kotor disembunyikan saat Mode Karyawan)
         item {
-            val stats = listOf(
-                "Total Transaksi" to "${s.jumlahTransaksi}",
-                "Jenis Menu Terjual" to "${s.jenisMenuTerjual}",
-                "Total Penjualan" to CurrencyFormatter.formatRupiah(s.omzetKotor),
-                "Laba Kotor" to CurrencyFormatter.formatRupiah(s.labaKotor)
-            )
-            val cols = if (isPortrait) 2 else 4
+            val stats = if (uiState.isKaryawanMode) {
+                listOf(
+                    "Total Transaksi" to "${s.jumlahTransaksi}",
+                    "Jenis Menu Terjual" to "${s.jenisMenuTerjual}",
+                    "Total Penjualan" to CurrencyFormatter.formatRupiah(s.omzetKotor)
+                )
+            } else {
+                listOf(
+                    "Total Transaksi" to "${s.jumlahTransaksi}",
+                    "Jenis Menu Terjual" to "${s.jenisMenuTerjual}",
+                    "Total Penjualan" to CurrencyFormatter.formatRupiah(s.omzetKotor),
+                    "Laba Kotor" to CurrencyFormatter.formatRupiah(s.labaKotor)
+                )
+            }
+            val cols = if (isPortrait) 2 else stats.size
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 stats.chunked(cols).forEach { row ->
                     Row(
@@ -545,16 +590,19 @@ fun LaporanPenjualanContent(
                                 }
                             }
                         }
+                        repeat(cols - row.size) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
         }
 
-        // Laba per Produk
+        // Laba / Penjualan per Produk
         item {
             LaporanSectionCard(
                 icon = Icons.AutoMirrored.Filled.TrendingUp,
-                title = "Laba per Produk",
+                title = if (uiState.isKaryawanMode) "Penjualan per Produk" else "Laba per Produk",
                 countBadge = "${uiState.labaPerProduk.size}"
             ) {
                 if (uiState.labaPerProduk.isEmpty()) {
@@ -575,17 +623,23 @@ fun LaporanPenjualanContent(
                                         color = InkDark
                                     )
                                     Text(
-                                        text = "${prod.qtyTerjual} terjual • Omzet ${CurrencyFormatter.formatRupiah(prod.totalPenjualan)}",
+                                        text = if (uiState.isKaryawanMode) {
+                                            "${prod.qtyTerjual} terjual"
+                                        } else {
+                                            "${prod.qtyTerjual} terjual • Omzet ${CurrencyFormatter.formatRupiah(prod.totalPenjualan)}"
+                                        },
                                         fontSize = 12.sp,
                                         color = InkMuted
                                     )
                                 }
                                 Text(
-                                    text = CurrencyFormatter.formatRupiah(prod.laba),
+                                    text = CurrencyFormatter.formatRupiah(
+                                        if (uiState.isKaryawanMode) prod.totalPenjualan else prod.laba
+                                    ),
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    color = if (prod.laba >= 0L) EmeraldPrimary else TerracottaRed
+                                    color = if (uiState.isKaryawanMode || prod.laba >= 0L) EmeraldPrimary else TerracottaRed
                                 )
                             }
                             if (idx < uiState.labaPerProduk.lastIndex) {

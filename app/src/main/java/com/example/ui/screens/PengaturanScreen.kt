@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -49,13 +50,19 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.DarkMode
@@ -108,12 +115,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.local.entity.DetailTransaksi
+import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
@@ -361,6 +372,20 @@ private fun SettingsOverviewList(
                     isSelected = selectedPage == PengaturanPage.TAMPILAN,
                     onClick = { onSelectPage(PengaturanPage.TAMPILAN) },
                     testTag = "settings_row_tampilan"
+                )
+            }
+        }
+
+        // Section: AKSES & KARYAWAN
+        item {
+            SettingsSectionGroup(title = "AKSES & KARYAWAN") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.Badge,
+                    title = "Manajemen Karyawan & PIN",
+                    subtitle = "${uiState.karyawanList.count { it.isActive }} kasir aktif • PIN Owner 6 digit",
+                    isSelected = selectedPage == PengaturanPage.KARYAWAN_PIN,
+                    onClick = { onSelectPage(PengaturanPage.KARYAWAN_PIN) },
+                    testTag = "settings_row_karyawan_pin"
                 )
             }
         }
@@ -722,6 +747,7 @@ private fun PengaturanDetailHost(
 ) {
     when (page) {
         PengaturanPage.PROFIL_TOKO -> ProfilTokoPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.KARYAWAN_PIN -> KaryawanPinPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.TAMPILAN -> TampilanPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.KATEGORI -> KategoriManagementPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.STRUK -> StrukSettingsPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
@@ -2263,3 +2289,358 @@ private fun ResetDataPanel(
         )
     }
 }
+
+@Composable
+private fun KaryawanPinPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    var oldPinInput by remember { mutableStateOf("") }
+    var newPinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
+    var showOwnerPinText by remember { mutableStateOf(false) }
+
+    var newKaryawanNama by remember { mutableStateOf("") }
+    var newKaryawanPin by remember { mutableStateOf("") }
+    var deleteKaryawanTarget by remember { mutableStateOf<Karyawan?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Kartu 1: Ubah PIN Owner (6 Digit)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
+            border = BorderStroke(1.dp, OutlineWarm),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AmberWarningContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = AmberWarning,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "PIN Owner (6 Digit)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = EspressoDark
+                        )
+                        Text(
+                            text = "Digunakan untuk keluar dari Mode Karyawan dan membuka Beranda, Menu, serta Pengaturan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondaryMocha
+                        )
+                    }
+                    IconButton(
+                        onClick = { showOwnerPinText = !showOwnerPinText },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (showOwnerPinText) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                            contentDescription = if (showOwnerPinText) "Sembunyikan PIN" else "Tampilkan PIN",
+                            tint = InkMuted
+                        )
+                    }
+                }
+
+                if (uiState.pengaturan.ownerPin == "123456") {
+                    Surface(
+                        color = MintContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "PIN Owner bawaan saat ini adalah 123456. Segera ubah demi keamanan toko.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EmeraldDeep,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                val pinTransformation = if (showOwnerPinText) {
+                    VisualTransformation.None
+                } else {
+                    PasswordVisualTransformation()
+                }
+
+                OutlinedTextField(
+                    value = oldPinInput,
+                    onValueChange = { oldPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("PIN Owner Lama (6 Digit)") },
+                    singleLine = true,
+                    visualTransformation = pinTransformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("owner_old_pin_input")
+                )
+
+                OutlinedTextField(
+                    value = newPinInput,
+                    onValueChange = { newPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("PIN Owner Baru (6 Digit)") },
+                    singleLine = true,
+                    visualTransformation = pinTransformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("owner_new_pin_input")
+                )
+
+                OutlinedTextField(
+                    value = confirmPinInput,
+                    onValueChange = { confirmPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("Konfirmasi PIN Baru") },
+                    singleLine = true,
+                    visualTransformation = pinTransformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("owner_confirm_pin_input")
+                )
+
+                Button(
+                    onClick = {
+                        viewModel.updateOwnerPin(oldPinInput, newPinInput, confirmPinInput) {
+                            oldPinInput = ""
+                            newPinInput = ""
+                            confirmPinInput = ""
+                        }
+                    },
+                    enabled = oldPinInput.length == 6 && newPinInput.length == 6 && confirmPinInput.length == 6,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("save_owner_pin_button")
+                ) {
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Simpan PIN Owner", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Kartu 2: Tambah & Daftar Karyawan
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
+            border = BorderStroke(1.dp, OutlineWarm),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MintContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PersonAdd,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Daftar Karyawan / Kasir",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = EspressoDark
+                        )
+                        Text(
+                            text = "Karyawan aktif dapat dipilih untuk masuk ke Mode Karyawan dan tercatat di struk.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondaryMocha
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = newKaryawanNama,
+                    onValueChange = { newKaryawanNama = it },
+                    label = { Text("Nama Karyawan / Kasir") },
+                    placeholder = { Text("Misal: Rina, Budi") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("karyawan_name_input")
+                )
+
+                OutlinedTextField(
+                    value = newKaryawanPin,
+                    onValueChange = { newKaryawanPin = it.filter { ch -> ch.isDigit() }.take(6) },
+                    label = { Text("PIN Kasir (4-6 Digit Angka)") },
+                    placeholder = { Text("Misal: 1234") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("karyawan_pin_input")
+                )
+
+                Button(
+                    onClick = {
+                        viewModel.addKaryawan(newKaryawanNama, newKaryawanPin)
+                        if (newKaryawanNama.isNotBlank() && newKaryawanPin.length in 4..6) {
+                            newKaryawanNama = ""
+                            newKaryawanPin = ""
+                        }
+                    },
+                    enabled = newKaryawanNama.isNotBlank() && newKaryawanPin.length in 4..6,
+                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("add_karyawan_button")
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Tambah Karyawan", fontWeight = FontWeight.Bold)
+                }
+
+                HorizontalDivider(color = OutlineWarm, modifier = Modifier.padding(vertical = 4.dp))
+
+                if (uiState.karyawanList.isEmpty()) {
+                    Text(
+                        text = "Belum ada karyawan terdaftar. Tambahkan nama kasir di atas.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryMocha
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        uiState.karyawanList.forEach { karyawan ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = SubtleGrayBg,
+                                border = BorderStroke(1.dp, OutlineWarm),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(if (karyawan.isActive) MintContainer else BorderLight),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Person,
+                                            contentDescription = null,
+                                            tint = if (karyawan.isActive) EmeraldDeep else InkMuted,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = karyawan.nama,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EspressoDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "PIN: ${karyawan.pin} • ${if (karyawan.isActive) "Aktif" else "Nonaktif"}",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 11.sp,
+                                            color = if (karyawan.isActive) EmeraldPrimary else InkMuted
+                                        )
+                                    }
+
+                                    Switch(
+                                        checked = karyawan.isActive,
+                                        onCheckedChange = { viewModel.toggleKaryawanActive(karyawan) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = Color.White,
+                                            checkedTrackColor = EmeraldPrimary
+                                        )
+                                    )
+
+                                    IconButton(
+                                        onClick = { deleteKaryawanTarget = karyawan },
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .testTag("delete_karyawan_${karyawan.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = "Hapus ${karyawan.nama}",
+                                            tint = TerracottaRed
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    deleteKaryawanTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteKaryawanTarget = null },
+            title = { Text("Hapus Karyawan?") },
+            text = { Text("Karyawan '${target.nama}' akan dihapus dari daftar kasir.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.deleteKaryawan(target)
+                        deleteKaryawanTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
+                ) {
+                    Text("Hapus")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteKaryawanTarget = null }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+}
+

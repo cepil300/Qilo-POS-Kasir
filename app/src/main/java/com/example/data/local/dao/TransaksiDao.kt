@@ -110,7 +110,8 @@ interface TransaksiDao {
         metodePembayaran: String,
         uangDiterimaInput: Long,
         namaPelanggan: String,
-        holdOrderId: Long?
+        holdOrderId: Long?,
+        namaKasir: String = "Owner"
     ): TransaksiWithDetails {
         require(items.isNotEmpty()) { "Keranjang belanja kosong" }
 
@@ -245,7 +246,8 @@ interface TransaksiDao {
             metodePembayaran = metodePembayaran,
             uangDiterima = uangDiterima,
             kembalian = kembalian,
-            namaPelanggan = namaPelanggan.trim()
+            namaPelanggan = namaPelanggan.trim(),
+            namaKasir = namaKasir.trim().ifBlank { "Owner" }
         )
 
         val transaksiId = insertTransaksi(transaksi)
