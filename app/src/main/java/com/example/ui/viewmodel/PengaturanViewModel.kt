@@ -165,6 +165,35 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun createOwnerPin(newPin: String, confirmPin: String, onSuccess: () -> Unit = {}) {
+        val cleanNew = newPin.filter { it.isDigit() }
+        val cleanConfirm = confirmPin.filter { it.isDigit() }
+
+        if (cleanNew.length != 6) {
+            draftState.update { it.copy(feedbackMessage = "PIN Owner harus tepat 6 digit angka.") }
+            return
+        }
+        if (cleanNew != cleanConfirm) {
+            draftState.update { it.copy(feedbackMessage = "Konfirmasi PIN Owner tidak cocok.") }
+            return
+        }
+
+        viewModelScope.launch {
+            val created = repository.createOwnerPin(cleanNew)
+            if (created) {
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        feedbackMessage = "PIN Owner 6 digit berhasil dibuat."
+                    )
+                }
+                onSuccess()
+            } else {
+                draftState.update { it.copy(feedbackMessage = "PIN Owner sudah ada. Gunakan ubah PIN.") }
+            }
+        }
+    }
+
     fun updateOwnerPin(oldPin: String, newPin: String, confirmPin: String, onSuccess: () -> Unit = {}) {
         val cleanOld = oldPin.filter { it.isDigit() }
         val cleanNew = newPin.filter { it.isDigit() }

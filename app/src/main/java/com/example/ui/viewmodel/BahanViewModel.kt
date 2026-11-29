@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -28,7 +29,7 @@ data class BahanUiState(
     val feedbackMessage: String? = null
 ) {
     val isKaryawanMode: Boolean
-        get() = pengaturanToko.activeRole == "KARYAWAN"
+        get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
     val jumlahParsed: Double
         get() = jumlahStokInput.toDoubleOrNull() ?: 0.0
 

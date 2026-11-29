@@ -11,6 +11,7 @@ import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import com.example.util.CurrencyFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,7 +120,7 @@ data class KasirUiState(
         get() = cartItems.isNotEmpty() && !isProcessingCheckout && isCashSufficient
 
     val isKaryawanMode: Boolean
-        get() = pengaturanToko.activeRole == "KARYAWAN"
+        get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
 }
 
 private data class KasirDraftState(

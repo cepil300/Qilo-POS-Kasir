@@ -48,7 +48,7 @@ import kotlinx.coroutines.withContext
         LogWaste::class,
         Karyawan::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -185,10 +185,17 @@ WiFi: KopiKasir_Guest / kopi1234',
                     )
                     """.trimIndent()
                 )
-                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN ownerPin TEXT NOT NULL DEFAULT '123456'")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN ownerPin TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN activeRole TEXT NOT NULL DEFAULT 'OWNER'")
                 db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN activeKaryawanNama TEXT NOT NULL DEFAULT 'Owner'")
                 db.execSQL("ALTER TABLE transaksi ADD COLUMN namaKasir TEXT NOT NULL DEFAULT 'Owner'")
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE pengaturan_toko SET ownerPin = '' WHERE ownerPin = '123456'")
+                db.execSQL("UPDATE pengaturan_toko SET activeRole = 'OWNER', activeKaryawanNama = 'Owner' WHERE ownerPin = ''")
             }
         }
 
@@ -205,7 +212,8 @@ WiFi: KopiKasir_Guest / kopi1234',
                         MIGRATION_3_4,
                         MIGRATION_4_5,
                         MIGRATION_5_6,
-                        MIGRATION_6_7
+                        MIGRATION_6_7,
+                        MIGRATION_7_8
                     )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())

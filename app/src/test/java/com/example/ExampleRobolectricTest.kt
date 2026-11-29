@@ -9,6 +9,7 @@ import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PotonganBahanItem
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import com.example.util.BluetoothPrinterHelper
 import com.example.util.PdfReceiptGenerator
@@ -284,7 +285,21 @@ class ExampleRobolectricTest {
         assertTrue(rinaId > 0L)
         assertEquals(1, repo.activeKaryawan.first().size)
 
-        repo.switchToKaryawan("Rina")
+        // Tidak ada PIN default: belum bisa masuk Mode Karyawan sebelum PIN Owner dibuat
+        val initialPengaturan = repo.getPengaturanOnce()
+        assertFalse(initialPengaturan.hasOwnerPin())
+        assertEquals("", initialPengaturan.ownerPin)
+        assertFalse(repo.switchToKaryawan("Rina"))
+        assertEquals("OWNER", repo.getPengaturanOnce().activeRole)
+        assertFalse(repo.switchToOwner("123456"))
+
+        // Buat PIN Owner terlebih dahulu
+        assertTrue(repo.createOwnerPin("654321"))
+        assertTrue(repo.getPengaturanOnce().hasOwnerPin())
+        // createOwnerPin kedua kali harus gagal
+        assertFalse(repo.createOwnerPin("111111"))
+
+        assertTrue(repo.switchToKaryawan("Rina"))
         val afterSwitch = repo.getPengaturanOnce()
         assertEquals("KARYAWAN", afterSwitch.activeRole)
         assertEquals("Rina", afterSwitch.activeKaryawanNama)
@@ -324,17 +339,17 @@ class ExampleRobolectricTest {
         assertFalse(repo.switchToOwner("000000"))
         assertEquals("KARYAWAN", repo.getPengaturanOnce().activeRole)
 
-        // Default PIN 123456 should succeed
-        assertTrue(repo.switchToOwner("123456"))
+        // Created Owner PIN 654321 should succeed
+        assertTrue(repo.switchToOwner("654321"))
         val backToOwner = repo.getPengaturanOnce()
         assertEquals("OWNER", backToOwner.activeRole)
         assertEquals("Owner", backToOwner.activeKaryawanNama)
 
         // Update PIN Owner
-        assertFalse(repo.updateOwnerPin("999999", "654321"))
-        assertTrue(repo.updateOwnerPin("123456", "654321"))
-        repo.switchToKaryawan("Rina")
-        assertFalse(repo.switchToOwner("123456"))
-        assertTrue(repo.switchToOwner("654321"))
+        assertFalse(repo.updateOwnerPin("999999", "112233"))
+        assertTrue(repo.updateOwnerPin("654321", "112233"))
+        assertTrue(repo.switchToKaryawan("Rina"))
+        assertFalse(repo.switchToOwner("654321"))
+        assertTrue(repo.switchToOwner("112233"))
     }
 }

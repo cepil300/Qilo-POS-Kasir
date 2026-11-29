@@ -19,6 +19,7 @@ import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.hasOwnerPin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -102,8 +103,9 @@ class PosRepository(
     suspend fun getKaryawanByNama(nama: String): Karyawan? =
         karyawanDao.getKaryawanByNama(nama)
 
-    suspend fun switchToKaryawan(nama: String) {
+    suspend fun switchToKaryawan(nama: String): Boolean {
         val current = getPengaturanOnce()
+        if (!current.hasOwnerPin()) return false
         val cleanName = nama.trim().ifBlank { "Karyawan" }
         savePengaturan(
             current.copy(
@@ -111,11 +113,12 @@ class PosRepository(
                 activeKaryawanNama = cleanName
             )
         )
+        return true
     }
 
     suspend fun switchToOwner(inputPin: String): Boolean {
         val current = getPengaturanOnce()
-        if (current.ownerPin != inputPin) return false
+        if (!current.hasOwnerPin() || current.ownerPin != inputPin) return false
         savePengaturan(
             current.copy(
                 activeRole = "OWNER",
@@ -125,9 +128,17 @@ class PosRepository(
         return true
     }
 
+    suspend fun createOwnerPin(newPin: String): Boolean {
+        val current = getPengaturanOnce()
+        if (current.hasOwnerPin()) return false
+        if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
+        savePengaturan(current.copy(ownerPin = newPin))
+        return true
+    }
+
     suspend fun updateOwnerPin(oldPin: String, newPin: String): Boolean {
         val current = getPengaturanOnce()
-        if (current.ownerPin != oldPin) return false
+        if (!current.hasOwnerPin() || current.ownerPin != oldPin) return false
         if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
         savePengaturan(current.copy(ownerPin = newPin))
         return true

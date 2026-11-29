@@ -9,6 +9,7 @@ import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import com.example.util.CsvExporter
 import com.example.util.CurrencyFormatter
@@ -109,7 +110,7 @@ data class HistoriUiState(
     val feedbackMessage: String? = null
 ) {
     val isKaryawanMode: Boolean
-        get() = pengaturanToko.activeRole == "KARYAWAN"
+        get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -129,7 +130,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         refreshNonce,
         repository.pengaturanToko
     ) { period, custom, _, pengaturan ->
-        val effectivePeriod = if (pengaturan.activeRole == "KARYAWAN") PeriodeFilter.HARI_INI else period
+        val effectivePeriod = if (pengaturan.activeRole == "KARYAWAN" && pengaturan.hasOwnerPin()) PeriodeFilter.HARI_INI else period
         val range = when (effectivePeriod) {
             PeriodeFilter.HARI_INI -> CurrencyFormatter.getTodayRange()
             PeriodeFilter.KEMARIN -> CurrencyFormatter.getYesterdayRange()

@@ -19,7 +19,10 @@ data class PengaturanToko(
     val lastBackupAt: Long = 0L,
     val themeMode: String = "LIGHT",
     val accentTheme: String = "QILO_BLUE",
-    val ownerPin: String = "123456",
+    val ownerPin: String = "",
     val activeRole: String = "OWNER",
     val activeKaryawanNama: String = "Owner"
 )
+
+fun PengaturanToko.hasOwnerPin(): Boolean =
+    ownerPin.length == 6 && ownerPin.all { it.isDigit() }

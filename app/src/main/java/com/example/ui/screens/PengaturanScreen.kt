@@ -126,6 +126,7 @@ import com.example.BuildConfig
 import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.ui.theme.AmberWarning
@@ -382,7 +383,11 @@ private fun SettingsOverviewList(
                 SettingsRowItem(
                     icon = Icons.Outlined.Badge,
                     title = "Manajemen Karyawan & PIN",
-                    subtitle = "${uiState.karyawanList.count { it.isActive }} kasir aktif • PIN Owner 6 digit",
+                    subtitle = if (p.hasOwnerPin()) {
+                        "PIN Owner aktif • ${uiState.karyawanList.count { it.isActive }} kasir aktif"
+                    } else {
+                        "PIN Owner belum dibuat • ${uiState.karyawanList.count { it.isActive }} kasir aktif"
+                    },
                     isSelected = selectedPage == PengaturanPage.KARYAWAN_PIN,
                     onClick = { onSelectPage(PengaturanPage.KARYAWAN_PIN) },
                     testTag = "settings_row_karyawan_pin"
@@ -2311,7 +2316,9 @@ private fun KaryawanPinPanel(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Kartu 1: Ubah PIN Owner (6 Digit)
+        val hasOwnerPin = uiState.pengaturan.hasOwnerPin()
+
+        // Kartu 1: Buat atau Ubah PIN Owner (6 Digit)
         Card(
             colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
             border = BorderStroke(1.dp, OutlineWarm),
@@ -2343,7 +2350,7 @@ private fun KaryawanPinPanel(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "PIN Owner (6 Digit)",
+                            text = if (hasOwnerPin) "Ubah PIN Owner (6 Digit)" else "Buat PIN Owner (6 Digit)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = EspressoDark
@@ -2366,14 +2373,28 @@ private fun KaryawanPinPanel(
                     }
                 }
 
-                if (uiState.pengaturan.ownerPin == "123456") {
+                if (!hasOwnerPin) {
+                    Surface(
+                        color = AmberWarningContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "PIN Owner belum dibuat. Buat PIN Owner 6 digit terlebih dahulu sebelum mengaktifkan Mode Karyawan.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = InkDark,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                } else {
                     Surface(
                         color = MintContainer,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "PIN Owner bawaan saat ini adalah 123456. Segera ubah demi keamanan toko.",
+                            text = "PIN Owner aktif. Masukkan PIN Owner saat ini jika ingin menggantinya.",
                             style = MaterialTheme.typography.labelMedium,
                             color = EmeraldDeep,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -2387,22 +2408,24 @@ private fun KaryawanPinPanel(
                     PasswordVisualTransformation()
                 }
 
-                OutlinedTextField(
-                    value = oldPinInput,
-                    onValueChange = { oldPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                    label = { Text("PIN Owner Lama (6 Digit)") },
-                    singleLine = true,
-                    visualTransformation = pinTransformation,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("owner_old_pin_input")
-                )
+                if (hasOwnerPin) {
+                    OutlinedTextField(
+                        value = oldPinInput,
+                        onValueChange = { oldPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                        label = { Text("PIN Owner Lama (6 Digit)") },
+                        singleLine = true,
+                        visualTransformation = pinTransformation,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("owner_old_pin_input")
+                    )
+                }
 
                 OutlinedTextField(
                     value = newPinInput,
                     onValueChange = { newPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                    label = { Text("PIN Owner Baru (6 Digit)") },
+                    label = { Text(if (hasOwnerPin) "PIN Owner Baru (6 Digit)" else "Buat PIN Owner (6 Digit)") },
                     singleLine = true,
                     visualTransformation = pinTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -2414,7 +2437,7 @@ private fun KaryawanPinPanel(
                 OutlinedTextField(
                     value = confirmPinInput,
                     onValueChange = { confirmPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                    label = { Text("Konfirmasi PIN Baru") },
+                    label = { Text(if (hasOwnerPin) "Konfirmasi PIN Baru" else "Konfirmasi PIN Owner") },
                     singleLine = true,
                     visualTransformation = pinTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -2425,13 +2448,23 @@ private fun KaryawanPinPanel(
 
                 Button(
                     onClick = {
-                        viewModel.updateOwnerPin(oldPinInput, newPinInput, confirmPinInput) {
-                            oldPinInput = ""
-                            newPinInput = ""
-                            confirmPinInput = ""
+                        if (hasOwnerPin) {
+                            viewModel.updateOwnerPin(oldPinInput, newPinInput, confirmPinInput) {
+                                oldPinInput = ""
+                                newPinInput = ""
+                                confirmPinInput = ""
+                            }
+                        } else {
+                            viewModel.createOwnerPin(newPinInput, confirmPinInput) {
+                                oldPinInput = ""
+                                newPinInput = ""
+                                confirmPinInput = ""
+                            }
                         }
                     },
-                    enabled = oldPinInput.length == 6 && newPinInput.length == 6 && confirmPinInput.length == 6,
+                    enabled = (if (hasOwnerPin) oldPinInput.length == 6 else true) &&
+                        newPinInput.length == 6 &&
+                        confirmPinInput.length == 6,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2440,7 +2473,10 @@ private fun KaryawanPinPanel(
                 ) {
                     Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Simpan PIN Owner", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = if (hasOwnerPin) "Simpan PIN Owner" else "Buat PIN Owner",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }

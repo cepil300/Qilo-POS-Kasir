@@ -96,6 +96,7 @@ import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import com.example.ui.screens.BahanScreen
 import com.example.ui.screens.BerandaScreen
@@ -251,7 +252,7 @@ fun KopiKasirPosApp(
     val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
 
-    val isKaryawanMode = pengaturan.activeRole == "KARYAWAN"
+    val isKaryawanMode = pengaturan.activeRole == "KARYAWAN" && pengaturan.hasOwnerPin()
     val roleLabel = if (isKaryawanMode) {
         pengaturan.activeKaryawanNama.ifBlank { "Karyawan" }
     } else {
@@ -667,10 +668,12 @@ fun KopiKasirPosApp(
             },
             onSelectKaryawan = { karyawan ->
                 scope.launch {
-                    repository.switchToKaryawan(karyawan.nama)
-                    showSwitchModeDialog = false
-                    pendingUnlockedTab = null
-                    pendingOpenSettings = false
+                    val switched = repository.switchToKaryawan(karyawan.nama)
+                    if (switched) {
+                        showSwitchModeDialog = false
+                        pendingUnlockedTab = null
+                        pendingOpenSettings = false
+                    }
                 }
             },
             onVerifyOwnerPin = { inputPin ->
@@ -689,6 +692,9 @@ fun KopiKasirPosApp(
                     }
                 }
                 verified
+            },
+            onCreateOwnerPin = { newPin ->
+                repository.createOwnerPin(newPin)
             },
             onOpenKaryawanSettings = {
                 showSwitchModeDialog = false
@@ -713,11 +719,17 @@ private fun PortraitRoleStatusBar(
         color = CanvasWhite,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
