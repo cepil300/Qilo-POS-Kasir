@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,7 +37,7 @@ import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -470,77 +472,101 @@ private fun RingkasanHariIniSection(
     uiState: BerandaUiState,
     columns: Int
 ) {
+    val accent = AppAccentTheme.fromCode(uiState.pengaturanToko.accentTheme)
+    val themeGradient = Brush.linearGradient(
+        colors = listOf(
+            accent.lightDeep,
+            lerp(accent.lightDeep, accent.lightPrimary, 0.72f)
+        )
+    )
+
+    val penjualanBadge = uiState.penjualanDeltaPersen?.let { pct ->
+        val sign = if (pct >= 0) "+" else ""
+        "$sign$pct% dari kemarin"
+    }
+    val labaBersihBadge = uiState.labaBersihDeltaPersen?.let { pct ->
+        val sign = if (pct >= 0) "+" else ""
+        "$sign$pct%"
+    }
+
     val metrics = listOf(
         SummaryMetricUi(
             title = "Penjualan",
             value = CurrencyFormatter.formatRupiah(uiState.penjualanHariIni),
-            valueColor = EmeraldPrimary,
+            valueColor = Color.White,
             icon = Icons.AutoMirrored.Filled.TrendingUp,
-            iconTint = EmeraldPrimary,
-            badgeText = "${uiState.jumlahTransaksiHariIni} transaksi"
+            iconTint = Color.White.copy(alpha = 0.8f),
+            badgeText = penjualanBadge,
+            isFeaturedTheme = true
         ),
         SummaryMetricUi(
             title = "Laba Bersih",
             value = CurrencyFormatter.formatRupiah(uiState.labaBersihHariIni),
-            valueColor = if (uiState.labaBersihHariIni >= 0L) EmeraldPrimary else TerracottaRed,
-            icon = Icons.Outlined.AccountBalanceWallet,
-            iconTint = if (uiState.labaBersihHariIni >= 0L) EmeraldPrimary else TerracottaRed,
+            valueColor = if (uiState.labaBersihHariIni >= 0L) Color.White else Color(0xFFFFE4E6),
+            icon = Icons.Outlined.Payments,
+            iconTint = Color.White.copy(alpha = 0.8f),
+            badgeText = labaBersihBadge,
+            isFeaturedTheme = true
+        ),
+        SummaryMetricUi(
+            title = "Laba Kotor",
+            value = CurrencyFormatter.formatRupiah(uiState.labaKotorHariIni),
+            valueColor = if (uiState.labaKotorHariIni >= 0L) InkDark else TerracottaRed,
+            icon = Icons.AutoMirrored.Filled.ShowChart,
+            iconTint = InkDark,
+            badgeText = null
+        ),
+        SummaryMetricUi(
+            title = "Transaksi",
+            value = "${uiState.jumlahTransaksiHariIni} Transaksi",
+            valueColor = InkDark,
+            icon = Icons.Outlined.ReceiptLong,
+            iconTint = InkDark,
             badgeText = null
         ),
         SummaryMetricUi(
             title = "Pengeluaran",
             value = CurrencyFormatter.formatRupiah(uiState.pengeluaranHariIni),
             valueColor = AmberWarning,
-            icon = Icons.Outlined.ReceiptLong,
-            iconTint = AmberWarning,
+            icon = Icons.Outlined.AccountBalanceWallet,
+            iconTint = InkDark,
             badgeText = null
         ),
         SummaryMetricUi(
             title = "HPP Bahan",
             value = CurrencyFormatter.formatRupiah(uiState.totalHppGabunganHariIni),
             valueColor = InkDark,
-            icon = Icons.Outlined.Inventory2,
+            icon = null,
             iconTint = InkMuted,
             badgeText = if (uiState.nilaiWasteHariIni > 0L) "Termasuk waste" else "Modal terpakai"
-        ),
-        SummaryMetricUi(
-            title = "Transaksi",
-            value = uiState.jumlahTransaksiHariIni.toString(),
-            valueColor = EmeraldPrimary,
-            icon = Icons.Outlined.Receipt,
-            iconTint = EmeraldPrimary,
-            badgeText = null
-        ),
-        SummaryMetricUi(
-            title = "Laba Kotor",
-            value = CurrencyFormatter.formatRupiah(uiState.labaKotorHariIni),
-            valueColor = if (uiState.labaKotorHariIni >= 0L) EmeraldPrimary else TerracottaRed,
-            icon = Icons.AutoMirrored.Filled.ShowChart,
-            iconTint = EmeraldPrimary,
-            badgeText = null
         )
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = "Ringkasan Hari Ini",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = InkDark,
-            fontSize = 17.sp
+            fontSize = 18.sp
         )
 
         val rows = metrics.chunked(columns)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             rows.forEach { rowItems ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     rowItems.forEach { item ->
                         SummaryMetricCard(
                             metric = item,
-                            modifier = Modifier.weight(1f)
+                            themeGradient = themeGradient,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
                         )
                     }
                     repeat(columns - rowItems.size) {
@@ -556,53 +582,68 @@ private data class SummaryMetricUi(
     val title: String,
     val value: String,
     val valueColor: Color,
-    val icon: ImageVector,
+    val icon: ImageVector?,
     val iconTint: Color,
-    val badgeText: String?
+    val badgeText: String?,
+    val isFeaturedTheme: Boolean = false
 )
 
 @Composable
 private fun SummaryMetricCard(
     metric: SummaryMetricUi,
+    themeGradient: Brush,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.heightIn(min = 96.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = CanvasWhite),
-        border = BorderStroke(1.dp, BorderLight),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    val cardShape = RoundedCornerShape(16.dp)
+    Surface(
+        modifier = modifier.heightIn(min = 104.dp),
+        shape = cardShape,
+        color = if (metric.isFeaturedTheme) Color.Transparent else CanvasWhite,
+        shadowElevation = if (metric.isFeaturedTheme) 3.dp else 2.dp
     ) {
+        val contentModifier = if (metric.isFeaturedTheme) {
+            Modifier
+                .fillMaxSize()
+                .background(themeGradient)
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        } else {
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        }
+
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = contentModifier,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Icon(
-                    imageVector = metric.icon,
-                    contentDescription = null,
-                    tint = metric.iconTint,
-                    modifier = Modifier.size(16.dp)
-                )
                 Text(
                     text = metric.title,
-                    color = InkMuted,
-                    fontSize = 12.sp,
+                    color = if (metric.isFeaturedTheme) Color.White.copy(alpha = 0.92f) else InkMuted,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                if (metric.icon != null) {
+                    Icon(
+                        imageVector = metric.icon,
+                        contentDescription = null,
+                        tint = metric.iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
 
             Text(
                 text = metric.value,
                 color = metric.valueColor,
-                fontSize = 18.sp,
+                fontSize = 19.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -610,15 +651,21 @@ private fun SummaryMetricCard(
 
             if (!metric.badgeText.isNullOrBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = NeutralChipSurface
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (metric.isFeaturedTheme) {
+                        Color.Black.copy(alpha = 0.16f)
+                    } else {
+                        NeutralChipSurface
+                    }
                 ) {
                     Text(
                         text = metric.badgeText,
-                        color = InkMuted,
+                        color = if (metric.isFeaturedTheme) Color.White else InkMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }

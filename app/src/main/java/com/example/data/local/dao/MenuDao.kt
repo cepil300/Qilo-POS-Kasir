@@ -207,7 +207,7 @@ interface MenuDao {
         menuId: Long,
         jumlahTambah: Double,
         hargaBeliPerPcs: Long,
-        persenStokMenipis: Int = 20
+        stokMinimumBaru: Double? = null
     ): Menu {
         require(jumlahTambah > 0.0) { "Jumlah restock harus lebih dari 0" }
         require(hargaBeliPerPcs >= 0L) { "Harga beli tidak valid" }
@@ -225,10 +225,9 @@ interface MenuDao {
         } else {
             hargaBeliPerPcs
         }
-        val cleanPersen = persenStokMenipis.coerceIn(1, 99)
-        val stokMinimumBaru = ((totalStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
+        val finalStokMinimum = (stokMinimumBaru ?: existing.stokMinimumLangsung).coerceAtLeast(0.0)
 
-        updateStokDanHppDanMinimumProdukJadi(menuId, totalStokBaru, hppRataRataBaru, stokMinimumBaru)
+        updateStokDanHppDanMinimumProdukJadi(menuId, totalStokBaru, hppRataRataBaru, finalStokMinimum)
         insertLogStok(
             LogStok(
                 itemId = existing.id,
@@ -246,7 +245,7 @@ interface MenuDao {
         return existing.copy(
             stokLangsung = totalStokBaru,
             hppLangsung = hppRataRataBaru,
-            stokMinimumLangsung = stokMinimumBaru
+            stokMinimumLangsung = finalStokMinimum
         )
     }
 

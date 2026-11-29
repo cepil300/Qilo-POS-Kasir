@@ -27,6 +27,7 @@ data class BahanUiState(
     val satuanInput: String = "gram",
     val jumlahStokInput: String = "",
     val totalHargaBeliInput: String = "",
+    val batasMinimumInput: String = "",
     val searchQuery: String = "",
     val onlyLowStock: Boolean = false,
     val allBahan: List<BahanBaku> = emptyList(),
@@ -41,9 +42,6 @@ data class BahanUiState(
     val isKaryawanMode: Boolean
         get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
 
-    val persenStokMenipis: Int
-        get() = pengaturanToko.persenStokMenipis.coerceIn(1, 99)
-
     val lowBahanCount: Int
         get() = allBahan.count { it.stok <= it.batasMinimum + 1e-6 }
 
@@ -56,11 +54,14 @@ data class BahanUiState(
     val totalHargaParsed: Double
         get() = totalHargaBeliInput.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
 
+    val batasMinimumParsed: Double?
+        get() = batasMinimumInput.toDoubleOrNull()?.coerceAtLeast(0.0)
+
     val previewStokBaru: Double
         get() = (matchedExisting?.stok ?: 0.0) + jumlahParsed
 
     val previewBatasMinimumBaru: Double
-        get() = ((previewStokBaru * persenStokMenipis / 100.0) * 10.0).roundToLong() / 10.0
+        get() = batasMinimumParsed ?: matchedExisting?.batasMinimum ?: 0.0
 
     val previewModalBaru: Double
         get() {
@@ -84,6 +85,8 @@ private data class BahanDraft(
     val satuanInput: String = "gram",
     val jumlahStokInput: String = "",
     val totalHargaBeliInput: String = "",
+    val batasMinimumInput: String = "",
+    val lastMatchedBahanId: Long? = null,
     val searchQuery: String = "",
     val onlyLowStock: Boolean = false,
     val feedbackMessage: String? = null
@@ -132,6 +135,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             satuanInput = matched?.satuan ?: d.satuanInput,
             jumlahStokInput = d.jumlahStokInput,
             totalHargaBeliInput = d.totalHargaBeliInput,
+            batasMinimumInput = d.batasMinimumInput,
             searchQuery = d.searchQuery,
             onlyLowStock = d.onlyLowStock,
             allBahan = allBahan,
@@ -154,11 +158,37 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onNamaChange(nama: String) {
-        draft.update { it.copy(namaInput = nama) }
+        val cleanName = nama.trim()
+        val matched = if (cleanName.isNotEmpty()) {
+            uiState.value.allBahan.find { it.nama.equals(cleanName, ignoreCase = true) }
+        } else null
+
+        draft.update { current ->
+            when {
+                matched != null && matched.id != current.lastMatchedBahanId -> current.copy(
+                    namaInput = nama,
+                    batasMinimumInput = formatQtyInput(matched.batasMinimum),
+                    lastMatchedBahanId = matched.id
+                )
+                matched == null && current.lastMatchedBahanId != null -> current.copy(
+                    namaInput = nama,
+                    batasMinimumInput = "",
+                    lastMatchedBahanId = null
+                )
+                else -> current.copy(namaInput = nama)
+            }
+        }
     }
 
     fun onSelectSuggestion(bahan: BahanBaku) {
-        draft.update { it.copy(namaInput = bahan.nama, satuanInput = bahan.satuan) }
+        draft.update {
+            it.copy(
+                namaInput = bahan.nama,
+                satuanInput = bahan.satuan,
+                batasMinimumInput = formatQtyInput(bahan.batasMinimum),
+                lastMatchedBahanId = bahan.id
+            )
+        }
     }
 
     fun onSatuanChange(satuan: String) {
@@ -171,6 +201,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun onTotalHargaBeliChange(value: String) {
         draft.update { it.copy(totalHargaBeliInput = value.filter { ch -> ch.isDigit() }) }
+    }
+
+    fun onBatasMinimumChange(value: String) {
+        draft.update { it.copy(batasMinimumInput = value.filter { ch -> ch.isDigit() || ch == '.' }) }
     }
 
     fun onSearchQueryChange(query: String) {
@@ -212,13 +246,16 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                     nama = nama,
                     satuan = state.satuanInput,
                     jumlahStok = state.jumlahParsed,
-                    totalHargaBeli = state.totalHargaParsed
+                    totalHargaBeli = state.totalHargaParsed,
+                    batasMinimum = state.batasMinimumParsed
                 )
                 draft.update {
                     it.copy(
                         namaInput = "",
                         jumlahStokInput = "",
                         totalHargaBeliInput = "",
+                        batasMinimumInput = "",
+                        lastMatchedBahanId = null,
                         feedbackMessage = if (isRestock) {
                             "Restock '$nama' berhasil & harga modal rata-rata diperbarui."
                         } else {
@@ -232,7 +269,12 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
-    fun quickRestock(bahan: BahanBaku, jumlahTambah: Double, totalHargaBeli: Double) {
+    fun quickRestock(
+        bahan: BahanBaku,
+        jumlahTambah: Double,
+        totalHargaBeli: Double,
+        batasMinimum: Double? = null
+    ) {
         if (uiState.value.isKaryawanMode) {
             draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan melakukan restock.") }
             return
@@ -243,7 +285,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
         viewModelScope.launch {
             try {
-                repository.restockBahanById(bahan.id, jumlahTambah, totalHargaBeli)
+                repository.restockBahanById(bahan.id, jumlahTambah, totalHargaBeli, batasMinimum)
                 draft.update {
                     it.copy(feedbackMessage = "Restock '${bahan.nama}' berhasil (+$jumlahTambah ${bahan.satuan}).")
                 }
@@ -281,7 +323,12 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
-    fun restockProdukJadi(menu: Menu, jumlahTambah: Double, hargaBeliPerPcs: Long) {
+    fun restockProdukJadi(
+        menu: Menu,
+        jumlahTambah: Double,
+        hargaBeliPerPcs: Long,
+        stokMinimumBaru: Double? = null
+    ) {
         if (uiState.value.isKaryawanMode) {
             draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan melakukan restock.") }
             return
@@ -292,7 +339,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
         viewModelScope.launch {
             try {
-                repository.restockProdukJadi(menu.id, jumlahTambah, hargaBeliPerPcs)
+                repository.restockProdukJadi(menu.id, jumlahTambah, hargaBeliPerPcs, stokMinimumBaru)
                 val qtyStr = if (jumlahTambah % 1.0 == 0.0) jumlahTambah.toInt().toString() else jumlahTambah.toString()
                 draft.update {
                     it.copy(feedbackMessage = "Restock '${menu.nama}' berhasil (+$qtyStr pcs) & HPP diperbarui.")
@@ -319,5 +366,9 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                 draft.update { it.copy(feedbackMessage = e.message ?: "Gagal mencatat waste produk jadi.") }
             }
         }
+    }
+
+    private fun formatQtyInput(value: Double): String {
+        return if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
     }
 }

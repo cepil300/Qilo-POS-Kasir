@@ -62,7 +62,7 @@ interface BahanBakuDao {
         satuan: String,
         jumlahStokBaru: Double,
         totalHargaBeliBaru: Double,
-        persenStokMenipis: Int = 20
+        batasMinimum: Double? = null
     ): BahanBaku {
         require(jumlahStokBaru > 0.0) { "Jumlah stok harus lebih dari 0" }
         require(totalHargaBeliBaru >= 0.0) { "Harga beli tidak valid" }
@@ -70,11 +70,10 @@ interface BahanBakuDao {
         val cleanNama = nama.trim()
         val existing = getBahanByNamaIgnoreCase(cleanNama)
         val now = System.currentTimeMillis()
-        val cleanPersen = persenStokMenipis.coerceIn(1, 99)
 
         return if (existing == null) {
             val modalPerSatuan = totalHargaBeliBaru / jumlahStokBaru
-            val batasMenipis = ((jumlahStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
+            val batasMenipis = (batasMinimum ?: 0.0).coerceAtLeast(0.0)
             val newBahan = BahanBaku(
                 nama = cleanNama,
                 satuan = satuan,
@@ -107,7 +106,7 @@ interface BahanBakuDao {
             } else {
                 existing.hargaModalPerSatuan
             }
-            val batasMenipisBaru = ((totalStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
+            val batasMenipisBaru = (batasMinimum ?: existing.batasMinimum).coerceAtLeast(0.0)
             val updated = existing.copy(
                 stok = totalStokBaru,
                 hargaModalPerSatuan = weightedAverageCost,
@@ -138,7 +137,7 @@ interface BahanBakuDao {
         bahanId: Long,
         jumlahTambah: Double,
         totalHargaBeliBaru: Double,
-        persenStokMenipis: Int = 20
+        batasMinimum: Double? = null
     ): BahanBaku {
         require(jumlahTambah > 0.0) { "Jumlah restock harus lebih dari 0" }
         require(totalHargaBeliBaru >= 0.0) { "Total harga beli tidak valid" }
@@ -150,8 +149,7 @@ interface BahanBakuDao {
         val stokLama = existing.stok.coerceAtLeast(0.0)
         val totalStokBaru = stokLama + jumlahTambah
         val weightedAverageCost = ((stokLama * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalStokBaru
-        val cleanPersen = persenStokMenipis.coerceIn(1, 99)
-        val batasMenipisBaru = ((totalStokBaru * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
+        val batasMenipisBaru = (batasMinimum ?: existing.batasMinimum).coerceAtLeast(0.0)
 
         val updated = existing.copy(
             stok = totalStokBaru,

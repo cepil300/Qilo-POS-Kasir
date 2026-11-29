@@ -265,10 +265,9 @@ fun MenuScreen(
     restockProdukTarget?.let { menu ->
         RestockProdukJadiDialog(
             menu = menu,
-            persenStokMenipis = uiState.persenStokMenipis,
             onDismiss = { restockProdukTarget = null },
-            onConfirm = { jumlahTambah, hargaBeliPerPcs ->
-                viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs)
+            onConfirm = { jumlahTambah, hargaBeliPerPcs, batasMinimum ->
+                viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs, batasMinimum)
                 restockProdukTarget = null
             }
         )
@@ -752,7 +751,7 @@ private fun MenuRecipeFormPanel(
                             value = uiState.stokMinimumLangsungInput,
                             onValueChange = viewModel::onStokMinimumLangsungChange,
                             label = { Text("Batas Stok Minimum (Pcs)") },
-                            supportingText = { Text("Otomatis ${uiState.persenStokMenipis}% saat restock") },
+                            supportingText = { Text("Masuk tab Menipis jika sisa ≤ angka ini") },
                             placeholder = { Text("5") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

@@ -50,7 +50,6 @@ data class MenuUiState(
     val allBahan: List<BahanBaku> = emptyList(),
     val menuList: List<MenuWithResep> = emptyList(),
     val addOnList: List<AddOnWithResep> = emptyList(),
-    val persenStokMenipis: Int = 20,
     val feedbackMessage: String? = null
 ) {
     val hargaJualParsed: Long
@@ -105,8 +104,7 @@ private data class MenuCatalogSnapshot(
     val bahanList: List<BahanBaku>,
     val menus: List<MenuWithResep>,
     val addOns: List<AddOnWithResep>,
-    val kategoriList: List<Kategori>,
-    val persenStokMenipis: Int
+    val kategoriList: List<Kategori>
 )
 
 class MenuViewModel(private val repository: PosRepository) : ViewModel() {
@@ -117,15 +115,13 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         repository.allBahan,
         repository.allMenuWithResep,
         repository.allAddOnWithResep,
-        repository.allKategori,
-        repository.pengaturanToko
-    ) { bahanList, menus, addOns, kategoriList, pengaturan ->
+        repository.allKategori
+    ) { bahanList, menus, addOns, kategoriList ->
         MenuCatalogSnapshot(
             bahanList = bahanList,
             menus = menus,
             addOns = addOns,
-            kategoriList = kategoriList,
-            persenStokMenipis = pengaturan.persenStokMenipis.coerceIn(1, 99)
+            kategoriList = kategoriList
         )
     }
 
@@ -164,7 +160,6 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             allBahan = snapshot.bahanList,
             menuList = snapshot.menus,
             addOnList = snapshot.addOns,
-            persenStokMenipis = snapshot.persenStokMenipis,
             feedbackMessage = draft.feedbackMessage
         )
     }.stateIn(
@@ -286,19 +281,8 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun onStokLangsungChange(value: String) {
         val clean = value.filter { ch -> ch.isDigit() || ch == '.' }
-        val persen = uiState.value.persenStokMenipis
         formDraft.update { current ->
-            val stokParsed = clean.toDoubleOrNull()
-            val autoMin = if (!current.stokMinimumEditedManually && current.editingId == null && stokParsed != null && stokParsed > 0.0) {
-                val threshold = ((stokParsed * persen / 100.0) * 10.0).roundToLong() / 10.0
-                formatQtyInput(threshold)
-            } else {
-                current.stokMinimumLangsungInput
-            }
-            current.copy(
-                stokLangsungInput = clean,
-                stokMinimumLangsungInput = autoMin
-            )
+            current.copy(stokLangsungInput = clean)
         }
     }
 
@@ -519,7 +503,12 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
-    fun restockProdukJadi(menu: Menu, jumlahTambah: Double, hargaBeliPerPcs: Long) {
+    fun restockProdukJadi(
+        menu: Menu,
+        jumlahTambah: Double,
+        hargaBeliPerPcs: Long,
+        stokMinimumBaru: Double? = null
+    ) {
         if (jumlahTambah <= 0.0) {
             formDraft.update { it.copy(feedbackMessage = "Jumlah restock harus lebih dari 0.") }
             return
@@ -529,7 +518,8 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 repository.restockProdukJadi(
                     menuId = menu.id,
                     jumlahTambah = jumlahTambah,
-                    hargaBeliPerPcs = hargaBeliPerPcs
+                    hargaBeliPerPcs = hargaBeliPerPcs,
+                    stokMinimumBaru = stokMinimumBaru
                 )
                 formDraft.update {
                     it.copy(

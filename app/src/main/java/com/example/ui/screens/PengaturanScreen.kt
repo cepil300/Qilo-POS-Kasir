@@ -560,9 +560,9 @@ private fun SettingsOverviewList(
                     icon = Icons.Outlined.Notifications,
                     title = "Notifikasi",
                     subtitle = if (p.notifStokMenipis) {
-                        "Peringatan aktif • Trigger menipis ${p.persenStokMenipis}%"
+                        "Peringatan stok menipis aktif"
                     } else {
-                        "Peringatan nonaktif • Trigger menipis ${p.persenStokMenipis}%"
+                        "Peringatan stok menipis nonaktif"
                     },
                     isSelected = selectedPage == PengaturanPage.NOTIFIKASI,
                     onClick = { onSelectPage(PengaturanPage.NOTIFIKASI) },
@@ -1840,22 +1840,12 @@ private fun TampilanPanel(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NotifikasiPanel(
     uiState: PengaturanUiState,
     viewModel: PengaturanViewModel
 ) {
     val p = uiState.pengaturan
-    val presetPercents = listOf(10, 15, 20, 25, 30, 50)
-    var percentInput by remember { mutableStateOf(p.persenStokMenipis.toString()) }
-
-    LaunchedEffect(p.persenStokMenipis) {
-        val currentParsed = percentInput.toIntOrNull()
-        if (currentParsed != p.persenStokMenipis) {
-            percentInput = p.persenStokMenipis.toString()
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -1903,125 +1893,6 @@ private fun NotifikasiPanel(
                     colors = SwitchDefaults.colors(checkedTrackColor = EmeraldPrimary),
                     modifier = Modifier.testTag("toggle_notif_stok_switch")
                 )
-            }
-        }
-
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = SubtleGrayBg,
-            border = BorderStroke(1.dp, BorderLight),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Trigger Persentase Stok Menipis (Saat Restock)",
-                        fontWeight = FontWeight.SemiBold,
-                        color = InkDark,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        text = "Saat input stok baru atau restock, batas kategori Menipis otomatis ditetapkan sebesar persentase ini dari total stok akhir agar item muncul di tab Menipis.",
-                        color = InkMuted,
-                        fontSize = 12.sp
-                    )
-                }
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    presetPercents.forEach { preset ->
-                        val isSelected = p.persenStokMenipis == preset
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                percentInput = preset.toString()
-                                viewModel.onPersenStokMenipisChange(preset)
-                            },
-                            label = {
-                                Text(
-                                    text = "$preset%",
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = EmeraldPrimary,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("chip_persen_stok_$preset")
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = percentInput,
-                        onValueChange = { raw ->
-                            val digits = raw.filter { it.isDigit() }.take(2)
-                            percentInput = digits
-                            val parsed = digits.toIntOrNull()
-                            if (parsed != null && parsed in 1..99) {
-                                viewModel.onPersenStokMenipisChange(parsed)
-                            }
-                        },
-                        label = { Text("Persentase Trigger (1-99%)") },
-                        suffix = { Text("%") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("input_persen_stok_menipis")
-                    )
-
-                    OutlinedButton(
-                        onClick = {
-                            val next = (p.persenStokMenipis - 5).coerceIn(1, 99)
-                            percentInput = next.toString()
-                            viewModel.onPersenStokMenipisChange(next)
-                        },
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("-5%", fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            val next = (p.persenStokMenipis + 5).coerceIn(1, 99)
-                            percentInput = next.toString()
-                            viewModel.onPersenStokMenipisChange(next)
-                        },
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Text("+5%", fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                val contohGram = (1000 * p.persenStokMenipis) / 100
-                val contohPcs = ((20.0 * p.persenStokMenipis / 100.0) * 10.0).toLong() / 10.0
-                val contohPcsStr = if (contohPcs % 1.0 == 0.0) contohPcs.toLong().toString() else contohPcs.toString()
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = EmeraldPrimary.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Simulasi (${p.persenStokMenipis}%): Restock hingga 1.000 gram → masuk tab Menipis jika sisa ≤ $contohGram gram • Restock 20 pcs → masuk tab Menipis jika sisa ≤ $contohPcsStr pcs.",
-                        fontSize = 12.sp,
-                        color = InkDark,
-                        modifier = Modifier.padding(10.dp)
-                    )
-                }
             }
         }
     }

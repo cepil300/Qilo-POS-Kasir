@@ -48,29 +48,29 @@ class PosRepository(
         nama: String,
         satuan: String,
         jumlahStok: Double,
-        totalHargaBeli: Double
+        totalHargaBeli: Double,
+        batasMinimum: Double? = null
     ): BahanBaku {
-        val persen = getPengaturanOnce().persenStokMenipis.coerceIn(1, 99)
         return bahanBakuDao.tambahAtauRestockBahan(
             nama = nama,
             satuan = satuan,
             jumlahStokBaru = jumlahStok,
             totalHargaBeliBaru = totalHargaBeli,
-            persenStokMenipis = persen
+            batasMinimum = batasMinimum
         )
     }
 
     suspend fun restockBahanById(
         bahanId: Long,
         jumlahTambah: Double,
-        totalHargaBeli: Double
+        totalHargaBeli: Double,
+        batasMinimum: Double? = null
     ): BahanBaku {
-        val persen = getPengaturanOnce().persenStokMenipis.coerceIn(1, 99)
         return bahanBakuDao.restockById(
             bahanId = bahanId,
             jumlahTambah = jumlahTambah,
             totalHargaBeliBaru = totalHargaBeli,
-            persenStokMenipis = persen
+            batasMinimum = batasMinimum
         )
     }
 
@@ -284,14 +284,14 @@ class PosRepository(
     suspend fun restockProdukJadi(
         menuId: Long,
         jumlahTambah: Double,
-        hargaBeliPerPcs: Long
+        hargaBeliPerPcs: Long,
+        stokMinimumBaru: Double? = null
     ): Menu {
-        val persen = getPengaturanOnce().persenStokMenipis.coerceIn(1, 99)
         return menuDao.restockProdukJadi(
             menuId = menuId,
             jumlahTambah = jumlahTambah,
             hargaBeliPerPcs = hargaBeliPerPcs,
-            persenStokMenipis = persen
+            stokMinimumBaru = stokMinimumBaru
         )
     }
 

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 enum class BerandaActivityType {
@@ -45,6 +46,8 @@ data class BerandaUiState(
     val pengeluaranHariIni: Long = 0L,
     val labaKotorHariIni: Long = 0L,
     val labaBersihHariIni: Long = 0L,
+    val penjualanDeltaPersen: Int? = null,
+    val labaBersihDeltaPersen: Int? = null,
     val arusKasBersihHariIni: Long = 0L,
     val estimasiTunaiDiLaci: Long = 0L,
     val omzetKotorBulanIni: Long = 0L,
@@ -114,6 +117,32 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         val labaBersih = penjualanHariIni - totalHppGabungan - pengeluaranHariIni
         val arusKasBersih = penjualanHariIni - pengeluaranHariIni
         val estimasiTunaiDiLaci = omzetTunai - pengeluaranCashHariIni
+
+        val yesterdayRange = CurrencyFormatter.getYesterdayRange()
+        val transaksiYesterday = allTransaksi.filter {
+            it.transaksi.waktuTransaksi in yesterdayRange.first..yesterdayRange.second
+        }
+        val pengeluaranYesterday = allPengeluaran.filter {
+            it.waktu in yesterdayRange.first..yesterdayRange.second
+        }
+        val wasteYesterday = allWaste.filter {
+            it.waktu in yesterdayRange.first..yesterdayRange.second
+        }
+        val penjualanKemarin = transaksiYesterday.sumOf { it.transaksi.totalBayar }
+        val hppKemarin = transaksiYesterday.sumOf { it.transaksi.totalHpp } +
+            wasteYesterday.sumOf { it.nilaiKerugianHpp }
+        val labaBersihKemarin = penjualanKemarin - hppKemarin - pengeluaranYesterday.sumOf { it.nominal }
+
+        val penjualanDeltaPersen = if (penjualanKemarin > 0L) {
+            (((penjualanHariIni - penjualanKemarin).toDouble() / penjualanKemarin.toDouble()) * 100.0).roundToInt()
+        } else {
+            null
+        }
+        val labaBersihDeltaPersen = if (labaBersihKemarin > 0L) {
+            (((labaBersih - labaBersihKemarin).toDouble() / labaBersihKemarin.toDouble()) * 100.0).roundToInt()
+        } else {
+            null
+        }
 
         val monthRange = CurrencyFormatter.getThisMonthRange()
         val omzetKotorBulanIni = allTransaksi
@@ -189,6 +218,8 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             pengeluaranHariIni = pengeluaranHariIni,
             labaKotorHariIni = labaKotor,
             labaBersihHariIni = labaBersih,
+            penjualanDeltaPersen = penjualanDeltaPersen,
+            labaBersihDeltaPersen = labaBersihDeltaPersen,
             arusKasBersihHariIni = arusKasBersih,
             estimasiTunaiDiLaci = estimasiTunaiDiLaci,
             omzetKotorBulanIni = omzetKotorBulanIni,

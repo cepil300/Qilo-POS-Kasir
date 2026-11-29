@@ -236,10 +236,9 @@ fun BahanScreen(
         restockTarget?.let { bahan ->
             QuickRestockDialog(
                 bahan = bahan,
-                persenStokMenipis = uiState.persenStokMenipis,
                 onDismiss = { restockTarget = null },
-                onConfirm = { jumlah, totalHarga ->
-                    viewModel.quickRestock(bahan, jumlah, totalHarga)
+                onConfirm = { jumlah, totalHarga, batasMinimum ->
+                    viewModel.quickRestock(bahan, jumlah, totalHarga, batasMinimum)
                     restockTarget = null
                 }
             )
@@ -248,10 +247,9 @@ fun BahanScreen(
         restockProdukTarget?.let { menu ->
             RestockProdukJadiDialog(
                 menu = menu,
-                persenStokMenipis = uiState.persenStokMenipis,
                 onDismiss = { restockProdukTarget = null },
-                onConfirm = { jumlahTambah, hargaBeliPerPcs ->
-                    viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs)
+                onConfirm = { jumlahTambah, hargaBeliPerPcs, batasMinimum ->
+                    viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs, batasMinimum)
                     restockProdukTarget = null
                 }
             )
@@ -413,30 +411,46 @@ private fun BahanFormPanel(
                     }
                 }
 
-                // Pilihan Satuan: gram / pcs
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                // Pilihan Satuan: GRAM / ML / KG / PCS
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Satuan:", style = MaterialTheme.typography.labelLarge, color = EspressoDark)
-                    listOf("gram", "pcs").forEach { unit ->
-                        val selected = uiState.satuanInput == unit
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val unitOptions = listOf(
+                            "gram" to "GRAM",
+                            "ml" to "ML",
+                            "kg" to "KG",
+                            "pcs" to "PCS"
+                        )
                         val isLockedByExisting = uiState.matchedExisting != null
-                        OutlinedButton(
-                            onClick = { if (!isLockedByExisting) viewModel.onSatuanChange(unit) },
-                            enabled = !isLockedByExisting || selected,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (selected) SageGreenContainer else CardSurfaceLight,
-                                contentColor = if (selected) EmeraldDeep else EspressoDark
-                            ),
-                            border = BorderStroke(1.dp, if (selected) SageGreen else OutlineWarm),
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                        ) {
-                            Text(unit, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                        unitOptions.forEach { (unitValue, unitLabel) ->
+                            val selected = uiState.satuanInput.equals(unitValue, ignoreCase = true)
+                            OutlinedButton(
+                                onClick = { if (!isLockedByExisting) viewModel.onSatuanChange(unitValue) },
+                                enabled = !isLockedByExisting || selected,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (selected) SageGreenContainer else CardSurfaceLight,
+                                    contentColor = if (selected) EmeraldDeep else EspressoDark
+                                ),
+                                border = BorderStroke(1.dp, if (selected) SageGreen else OutlineWarm),
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .testTag("satuan_option_${unitValue}")
+                            ) {
+                                Text(
+                                    text = unitLabel,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -445,7 +459,15 @@ private fun BahanFormPanel(
                     value = uiState.jumlahStokInput,
                     onValueChange = viewModel::onJumlahStokChange,
                     label = { Text("Jumlah Stok (${uiState.satuanInput})") },
-                    placeholder = { Text(if (uiState.satuanInput == "gram") "1000" else "50") },
+                    placeholder = {
+                        Text(
+                            when (uiState.satuanInput.lowercase()) {
+                                "gram", "ml" -> "1000"
+                                "kg" -> "5"
+                                else -> "50"
+                            }
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
@@ -463,6 +485,29 @@ private fun BahanFormPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("bahan_price_input")
+                )
+
+                OutlinedTextField(
+                    value = uiState.batasMinimumInput,
+                    onValueChange = viewModel::onBatasMinimumChange,
+                    label = { Text("Batas Stok Menipis (${uiState.satuanInput})") },
+                    placeholder = {
+                        Text(
+                            when (uiState.satuanInput.lowercase()) {
+                                "gram", "ml" -> "200"
+                                "kg" -> "1"
+                                else -> "5"
+                            }
+                        )
+                    },
+                    supportingText = {
+                        Text("Item otomatis masuk tab Menipis jika sisa stok ≤ angka ini")
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bahan_min_stock_input")
                 )
 
                 // Preview Weighted Average Cost
@@ -511,7 +556,7 @@ private fun BahanFormPanel(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Batas Menipis (${uiState.persenStokMenipis}%)", style = MaterialTheme.typography.bodySmall, color = EspressoDark)
+                                Text("Batas Stok Menipis", style = MaterialTheme.typography.bodySmall, color = EspressoDark)
                                 Text(
                                     text = CurrencyFormatter.formatStok(uiState.previewBatasMinimumBaru, uiState.satuanInput),
                                     fontFamily = JetBrainsMonoFamily,
@@ -755,7 +800,7 @@ private fun BahanInventoryListPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Trigger menipis: ≤ ${uiState.persenStokMenipis}% dari stok saat input/restock",
+                        text = "Tab Menipis menampilkan item dengan sisa ≤ batas stok menipis per item",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondaryMocha,
                         modifier = Modifier.weight(1f)
@@ -1337,21 +1382,20 @@ private fun ProdukJadiInventoryInfoBlock(
 @Composable
 private fun QuickRestockDialog(
     bahan: BahanBaku,
-    persenStokMenipis: Int = 20,
     onDismiss: () -> Unit,
-    onConfirm: (Double, Double) -> Unit
+    onConfirm: (Double, Double, Double?) -> Unit
 ) {
-    var qtyText by remember { mutableStateOf("") }
-    var totalPriceText by remember { mutableStateOf("") }
+    var qtyText by remember(bahan.id) { mutableStateOf("") }
+    var totalPriceText by remember(bahan.id) { mutableStateOf("") }
+    var batasMinText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.batasMinimum)) }
 
     val qty = qtyText.toDoubleOrNull() ?: 0.0
     val totalHarga = totalPriceText.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
+    val batasMinVal = batasMinText.toDoubleOrNull()?.coerceAtLeast(0.0)
     val newStok = bahan.stok + qty
     val newModal = if (qty > 0.0 && newStok > 0.0) {
         ((bahan.stok * bahan.hargaModalPerSatuan) + totalHarga) / newStok
     } else bahan.hargaModalPerSatuan
-    val cleanPersen = persenStokMenipis.coerceIn(1, 99)
-    val newBatasMenipis = ((newStok * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1379,6 +1423,17 @@ private fun QuickRestockDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = batasMinText,
+                    onValueChange = { batasMinText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Batas Stok Menipis (${bahan.satuan})") },
+                    supportingText = { Text("Masuk tab Menipis jika sisa stok ≤ angka ini") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_restock_bahan_min_stock")
+                )
                 if (qty > 0.0 && totalPriceText.isNotBlank()) {
                     Surface(color = SageGreenContainer, shape = MaterialTheme.shapes.small) {
                         Column(
@@ -1398,7 +1453,7 @@ private fun QuickRestockDialog(
                                 color = SageGreen
                             )
                             Text(
-                                text = "Batas menipis ($cleanPersen%): ${CurrencyFormatter.formatStok(newBatasMenipis, bahan.satuan)}",
+                                text = "Batas stok menipis: ${CurrencyFormatter.formatStok(batasMinVal ?: bahan.batasMinimum, bahan.satuan)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = AmberWarning
@@ -1410,7 +1465,7 @@ private fun QuickRestockDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(qty, totalHarga) },
+                onClick = { onConfirm(qty, totalHarga, batasMinVal) },
                 enabled = qty > 0.0 && totalPriceText.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = SageGreen)
             ) {
@@ -1520,15 +1575,16 @@ private fun WasteStockOpnameDialog(
 @Composable
 internal fun RestockProdukJadiDialog(
     menu: Menu,
-    persenStokMenipis: Int = 20,
     onDismiss: () -> Unit,
-    onConfirm: (Double, Long) -> Unit
+    onConfirm: (Double, Long, Double?) -> Unit
 ) {
     var qtyText by remember(menu.id) { mutableStateOf("") }
     var buyPricePerPcsText by remember(menu.id) { mutableStateOf(menu.hppLangsung.toString()) }
+    var batasMinText by remember(menu.id) { mutableStateOf(formatQtyInput(menu.stokMinimumLangsung)) }
 
     val qty = qtyText.toDoubleOrNull() ?: 0.0
     val buyPricePerPcs = buyPricePerPcsText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+    val batasMinVal = batasMinText.toDoubleOrNull()?.coerceAtLeast(0.0)
     val newStok = menu.stokLangsung.coerceAtLeast(0.0) + qty
     val newHppAvg = if (qty > 0.0 && newStok > 0.0) {
         val nilaiLama = menu.stokLangsung.coerceAtLeast(0.0) * menu.hppLangsung.coerceAtLeast(0L).toDouble()
@@ -1537,8 +1593,6 @@ internal fun RestockProdukJadiDialog(
     } else {
         menu.hppLangsung
     }
-    val cleanPersen = persenStokMenipis.coerceIn(1, 99)
-    val newStokMin = ((newStok * cleanPersen / 100.0) * 10.0).roundToLong() / 10.0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1571,6 +1625,17 @@ internal fun RestockProdukJadiDialog(
                         .fillMaxWidth()
                         .testTag("dialog_restock_produk_price")
                 )
+                OutlinedTextField(
+                    value = batasMinText,
+                    onValueChange = { batasMinText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Batas Stok Menipis (pcs)") },
+                    supportingText = { Text("Masuk tab Menipis jika sisa stok ≤ angka ini") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_restock_produk_min_stock")
+                )
                 if (qty > 0.0 && buyPricePerPcsText.isNotBlank()) {
                     Surface(color = SageGreenContainer, shape = MaterialTheme.shapes.small) {
                         Column(
@@ -1590,7 +1655,7 @@ internal fun RestockProdukJadiDialog(
                                 color = SageGreen
                             )
                             Text(
-                                text = "Batas menipis ($cleanPersen%): ${CurrencyFormatter.formatStok(newStokMin, "pcs")}",
+                                text = "Batas stok menipis: ${CurrencyFormatter.formatStok(batasMinVal ?: menu.stokMinimumLangsung, "pcs")}",
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = AmberWarning
@@ -1602,7 +1667,7 @@ internal fun RestockProdukJadiDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(qty, buyPricePerPcs) },
+                onClick = { onConfirm(qty, buyPricePerPcs, batasMinVal) },
                 enabled = qty > 0.0 && buyPricePerPcsText.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
                 modifier = Modifier.testTag("dialog_restock_produk_confirm")
@@ -1711,4 +1776,8 @@ internal fun WasteProdukJadiDialog(
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
+}
+
+private fun formatQtyInput(value: Double): String {
+    return if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
 }
