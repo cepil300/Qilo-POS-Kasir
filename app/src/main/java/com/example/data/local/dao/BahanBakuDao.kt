@@ -11,7 +11,13 @@ import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.abs
 import kotlin.math.roundToLong
+
+data class OpnameBahanEntry(
+    val bahanId: Long,
+    val stokFisik: Double
+)
 
 @Dao
 interface BahanBakuDao {
@@ -206,5 +212,41 @@ interface BahanBakuDao {
         )
         val logId = insertLogWaste(log)
         return log.copy(id = logId)
+    }
+
+    @Transaction
+    suspend fun stockOpnameMassalBahan(entries: List<OpnameBahanEntry>): Int {
+        val now = System.currentTimeMillis()
+        var updatedCount = 0
+        for (entry in entries) {
+            val existing = getBahanById(entry.bahanId) ?: continue
+            val stokBaru = entry.stokFisik.coerceAtLeast(0.0)
+            val stokLama = existing.stok.coerceAtLeast(0.0)
+            val delta = stokBaru - stokLama
+            if (abs(delta) <= 1e-6) continue
+
+            updateBahan(
+                existing.copy(
+                    stok = stokBaru,
+                    updatedAt = now
+                )
+            )
+            insertLogStok(
+                LogStok(
+                    itemId = existing.id,
+                    namaItem = existing.nama,
+                    satuan = existing.satuan,
+                    tipeAksi = "OPNAME",
+                    kategoriItem = "Bahan Baku",
+                    jumlahTambah = delta,
+                    stokSebelum = stokLama,
+                    stokSesudah = stokBaru,
+                    totalHargaBeli = 0L,
+                    waktu = now
+                )
+            )
+            updatedCount++
+        }
+        return updatedCount
     }
 }

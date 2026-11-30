@@ -101,12 +101,82 @@ interface TransaksiDao {
     @Query("SELECT bahanId, jumlahPakai FROM resep_add_on WHERE addOnId = :addOnId")
     suspend fun getResepAddOnRaw(addOnId: Long): List<ResepBahanPair>
 
+    @Transaction
+    @Query("SELECT * FROM transaksi WHERE waktuTransaksi >= :sinceMillis ORDER BY waktuTransaksi DESC")
+    suspend fun getTransaksiSinceOnce(sinceMillis: Long): List<TransaksiWithDetails>
+
+    @Query("SELECT * FROM pengeluaran_kas WHERE waktu >= :sinceMillis ORDER BY waktu DESC")
+    suspend fun getPengeluaranSinceOnce(sinceMillis: Long): List<PengeluaranKas>
+
+    @Query("UPDATE transaksi SET isVoid = 1, alasanVoid = :alasan, waktuVoid = :waktu, voidOleh = :voidOleh WHERE id = :id")
+    suspend fun markTransaksiVoid(id: Long, alasan: String, waktu: Long, voidOleh: String)
+
+    @Transaction
+    suspend fun voidTransaksi(
+        transaksiId: Long,
+        alasan: String,
+        voidOleh: String,
+        kembalikanStok: Boolean
+    ): TransaksiWithDetails {
+        val twd = getTransaksiWithDetailsById(transaksiId)
+            ?: throw IllegalArgumentException("Transaksi tidak ditemukan")
+        require(!twd.transaksi.isVoid) { "Transaksi ini sudah di-void sebelumnya" }
+
+        val now = System.currentTimeMillis()
+        if (kembalikanStok) {
+            for (detail in twd.details) {
+                val potongan = PotonganBahanItem.fromJson(detail.rincianPotongBahan)
+                for (item in potongan) {
+                    if (item.jumlahTerpotong <= 0.0) continue
+                    if (item.bahanId < 0L) {
+                        val menuId = -item.bahanId
+                        val menu = findMenuById(menuId)
+                        if (menu != null && menu.isProdukJadi) {
+                            updateStokMenuLangsung(
+                                menuId = menuId,
+                                stokBaru = (menu.stokLangsung + item.jumlahTerpotong).coerceAtLeast(0.0)
+                            )
+                        }
+                    } else if (item.bahanId > 0L) {
+                        val bahan = findBahanById(item.bahanId)
+                        if (bahan != null) {
+                            updateStokBahan(
+                                bahanId = item.bahanId,
+                                stokBaru = (bahan.stok + item.jumlahTerpotong).coerceAtLeast(0.0),
+                                updatedAt = now
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val cleanAlasan = alasan.trim().ifBlank { "Dibatalkan oleh Owner" }
+        val cleanOleh = voidOleh.trim().ifBlank { "Owner" }
+        markTransaksiVoid(
+            id = transaksiId,
+            alasan = cleanAlasan,
+            waktu = now,
+            voidOleh = cleanOleh
+        )
+
+        return getTransaksiWithDetailsById(transaksiId)
+            ?: twd.copy(
+                transaksi = twd.transaksi.copy(
+                    isVoid = true,
+                    alasanVoid = cleanAlasan,
+                    waktuVoid = now,
+                    voidOleh = cleanOleh
+                )
+            )
+    }
+
     /**
      * Transaksi Checkout atomik:
      * 1. Hitung total kebutuhan bahan baku (menu racikan + add-on) dan stok langsung (produk jadi) * qty.
      * 2. Validasi sisa stok bahan baku & produk jadi; lempar InsufficientStockException jika kurang.
      * 3. Kurangi stok bahan baku dan stokLangsung produk jadi di database.
-     * 4. Hitung HPP akurat (resep bahan atau menu.hppLangsung * qty) dan simpan Transaksi + DetailTransaksi.
+     * 4. Hitung HPP akurat, pajak, service charge, serta metode bayar (termasuk Split Tunai + QRIS).
      * 5. Hapus HoldOrder jika checkout berasal dari pesanan yang di-hold.
      */
     @Transaction
@@ -118,7 +188,12 @@ interface TransaksiDao {
         uangDiterimaInput: Long,
         namaPelanggan: String,
         holdOrderId: Long?,
-        namaKasir: String = "Owner"
+        namaKasir: String = "Owner",
+        tipePesanan: String = "Dine-In",
+        nomorMeja: String = "",
+        pajakPersen: Double = 0.0,
+        serviceChargePersen: Double = 0.0,
+        nominalTunaiSplitInput: Long = 0L
     ): TransaksiWithDetails {
         require(items.isNotEmpty()) { "Keranjang belanja kosong" }
 
@@ -279,21 +354,51 @@ interface TransaksiDao {
             "PERSEN" -> ((subtotal * nilaiDiskon.coerceIn(0L, 100L)) / 100.0).roundToLong()
             else -> nilaiDiskon.coerceIn(0L, subtotal)
         }
-        val totalBayar = (subtotal - diskonRupiah).coerceAtLeast(0L)
+        val setelahDiskon = (subtotal - diskonRupiah).coerceAtLeast(0L)
+        val cleanServicePersen = serviceChargePersen.coerceIn(0.0, 100.0)
+        val cleanPajakPersen = pajakPersen.coerceIn(0.0, 100.0)
+        val serviceChargeRupiah = ((setelahDiskon * cleanServicePersen) / 100.0).roundToLong()
+        val pajakRupiah = (((setelahDiskon + serviceChargeRupiah) * cleanPajakPersen) / 100.0).roundToLong()
+        val totalBayar = (setelahDiskon + serviceChargeRupiah + pajakRupiah).coerceAtLeast(0L)
 
-        val uangDiterima = if (metodePembayaran == "Tunai") {
-            require(uangDiterimaInput >= totalBayar) {
-                "Uang diterima kurang dari total bayar"
+        val nominalTunai: Long
+        val nominalQris: Long
+        val uangDiterima: Long
+        val kembalian: Long
+
+        when {
+            metodePembayaran.equals("Tunai", ignoreCase = true) -> {
+                require(uangDiterimaInput >= totalBayar) {
+                    "Uang diterima kurang dari total bayar"
+                }
+                nominalTunai = totalBayar
+                nominalQris = 0L
+                uangDiterima = uangDiterimaInput
+                kembalian = (uangDiterima - totalBayar).coerceAtLeast(0L)
             }
-            uangDiterimaInput
-        } else {
-            totalBayar
+            metodePembayaran.equals("Tunai + QRIS", ignoreCase = true) -> {
+                require(totalBayar >= 2L && nominalTunaiSplitInput in 1L until totalBayar) {
+                    "Nominal Tunai split harus antara Rp 1 dan kurang dari total bayar"
+                }
+                nominalTunai = nominalTunaiSplitInput
+                nominalQris = totalBayar - nominalTunaiSplitInput
+                uangDiterima = totalBayar
+                kembalian = 0L
+            }
+            else -> {
+                nominalTunai = 0L
+                nominalQris = totalBayar
+                uangDiterima = totalBayar
+                kembalian = 0L
+            }
         }
-        val kembalian = (uangDiterima - totalBayar).coerceAtLeast(0L)
 
         val datePart = SimpleDateFormat("yyMMdd", Locale.getDefault()).format(Date(now))
         val timePart = SimpleDateFormat("HHmmss", Locale.getDefault()).format(Date(now))
         val nomorStruk = "KK-$datePart-$timePart"
+
+        val cleanTipePesanan = tipePesanan.trim().ifBlank { "Dine-In" }
+        val cleanNomorMeja = if (cleanTipePesanan == "Dine-In") nomorMeja.trim() else ""
 
         val transaksi = Transaksi(
             nomorStruk = nomorStruk,
@@ -308,7 +413,15 @@ interface TransaksiDao {
             uangDiterima = uangDiterima,
             kembalian = kembalian,
             namaPelanggan = namaPelanggan.trim(),
-            namaKasir = namaKasir.trim().ifBlank { "Owner" }
+            namaKasir = namaKasir.trim().ifBlank { "Owner" },
+            tipePesanan = cleanTipePesanan,
+            nomorMeja = cleanNomorMeja,
+            pajakPersen = cleanPajakPersen,
+            pajakRupiah = pajakRupiah,
+            serviceChargePersen = cleanServicePersen,
+            serviceChargeRupiah = serviceChargeRupiah,
+            nominalTunai = nominalTunai,
+            nominalQris = nominalQris
         )
 
         val transaksiId = insertTransaksi(transaksi)

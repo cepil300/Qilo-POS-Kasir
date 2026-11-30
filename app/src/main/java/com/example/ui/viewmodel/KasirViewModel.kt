@@ -10,6 +10,9 @@ import com.example.data.local.entity.HoldOrderItemDraft
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
+import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.ShiftKasir
+import com.example.data.local.entity.ShiftLiveSummary
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
@@ -30,9 +33,21 @@ enum class DiscountType(val label: String) {
     PERSEN("%")
 }
 
+enum class OrderType(val label: String) {
+    DINE_IN("Dine-In"),
+    TAKE_AWAY("Take Away"),
+    DELIVERY("Delivery");
+
+    companion object {
+        fun fromLabel(label: String): OrderType =
+            entries.find { it.label.equals(label.trim(), ignoreCase = true) } ?: DINE_IN
+    }
+}
+
 enum class PaymentMethod(val label: String) {
     TUNAI("Tunai"),
-    QRIS("QRIS / Transfer")
+    QRIS("QRIS / Transfer"),
+    SPLIT("Tunai + QRIS")
 }
 
 data class CartItem(
@@ -75,14 +90,18 @@ data class KasirUiState(
     val holdOrders: List<HoldOrder> = emptyList(),
     val activeHoldOrderId: Long? = null,
     val namaPelangganAktif: String = "",
+    val tipePesanan: OrderType = OrderType.DINE_IN,
+    val nomorMejaInput: String = "",
     val tipeDiskon: DiscountType = DiscountType.NOMINAL,
     val nilaiDiskonInput: String = "",
     val metodePembayaran: PaymentMethod = PaymentMethod.TUNAI,
     val uangDiterimaInput: String = "",
+    val nominalTunaiSplitInput: String = "",
     val isPaymentScreenOpen: Boolean = false,
     val isProcessingCheckout: Boolean = false,
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
     val pengaturanToko: PengaturanToko = PengaturanToko(),
+    val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
     val feedbackMessage: String? = null
 ) {
     val subtotal: Long
@@ -97,27 +116,55 @@ data class KasirUiState(
             DiscountType.NOMINAL -> nilaiDiskonParsed.coerceIn(0L, subtotal)
         }
 
+    val setelahDiskon: Long
+        get() = (subtotal - diskonRupiah).coerceAtLeast(0L)
+
+    val serviceChargePersen: Double
+        get() = pengaturanToko.serviceChargePersen.coerceIn(0.0, 100.0)
+
+    val serviceChargeRupiah: Long
+        get() = ((setelahDiskon * serviceChargePersen) / 100.0).roundToLong()
+
+    val pajakPersen: Double
+        get() = pengaturanToko.pajakPersen.coerceIn(0.0, 100.0)
+
     val pajakRupiah: Long
-        get() = 0L
+        get() = (((setelahDiskon + serviceChargeRupiah) * pajakPersen) / 100.0).roundToLong()
 
     val totalBayar: Long
-        get() = (subtotal - diskonRupiah + pajakRupiah).coerceAtLeast(0L)
+        get() = (setelahDiskon + serviceChargeRupiah + pajakRupiah).coerceAtLeast(0L)
+
+    val nominalTunaiSplitParsed: Long
+        get() = nominalTunaiSplitInput.filter { it.isDigit() }.toLongOrNull() ?: 0L
+
+    val nominalQrisSplit: Long
+        get() = if (metodePembayaran == PaymentMethod.SPLIT) {
+            (totalBayar - nominalTunaiSplitParsed).coerceAtLeast(0L)
+        } else 0L
 
     val uangDiterimaParsed: Long
-        get() = if (metodePembayaran == PaymentMethod.QRIS) {
-            totalBayar
-        } else {
-            uangDiterimaInput.filter { it.isDigit() }.toLongOrNull() ?: 0L
+        get() = when (metodePembayaran) {
+            PaymentMethod.QRIS, PaymentMethod.SPLIT -> totalBayar
+            PaymentMethod.TUNAI -> uangDiterimaInput.filter { it.isDigit() }.toLongOrNull() ?: 0L
         }
 
     val kembalian: Long
-        get() = (uangDiterimaParsed - totalBayar).coerceAtLeast(0L)
+        get() = if (metodePembayaran == PaymentMethod.TUNAI) {
+            (uangDiterimaParsed - totalBayar).coerceAtLeast(0L)
+        } else 0L
+
+    val isPaymentValid: Boolean
+        get() = when (metodePembayaran) {
+            PaymentMethod.QRIS -> true
+            PaymentMethod.TUNAI -> uangDiterimaParsed >= totalBayar
+            PaymentMethod.SPLIT -> totalBayar >= 2L && nominalTunaiSplitParsed in 1L until totalBayar
+        }
 
     val isCashSufficient: Boolean
-        get() = metodePembayaran == PaymentMethod.QRIS || uangDiterimaParsed >= totalBayar
+        get() = isPaymentValid
 
     val canCheckout: Boolean
-        get() = cartItems.isNotEmpty() && !isProcessingCheckout && isCashSufficient
+        get() = cartItems.isNotEmpty() && !isProcessingCheckout && isPaymentValid
 
     val isKaryawanMode: Boolean
         get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
@@ -129,10 +176,13 @@ private data class KasirDraftState(
     val cartItems: List<CartItem> = emptyList(),
     val activeHoldOrderId: Long? = null,
     val namaPelangganAktif: String = "",
+    val tipePesanan: OrderType = OrderType.DINE_IN,
+    val nomorMejaInput: String = "",
     val tipeDiskon: DiscountType = DiscountType.NOMINAL,
     val nilaiDiskonInput: String = "",
     val metodePembayaran: PaymentMethod = PaymentMethod.TUNAI,
     val uangDiterimaInput: String = "",
+    val nominalTunaiSplitInput: String = "",
     val isPaymentScreenOpen: Boolean = false,
     val isProcessingCheckout: Boolean = false,
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
@@ -159,12 +209,27 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         KasirCatalogSnapshot(menus, addOns, bahanList, kategoriList)
     }
 
+    private val shiftLiveFlow = combine(
+        repository.activeShift,
+        repository.recentClosedShifts,
+        repository.allTransaksi,
+        repository.allPengeluaranKas
+    ) { activeShift, closedShifts, allTransaksi, allPengeluaran ->
+        repository.computeShiftLiveSummary(
+            activeShift = activeShift,
+            closedShifts = closedShifts,
+            allTransaksi = allTransaksi,
+            allPengeluaran = allPengeluaran
+        )
+    }
+
     val uiState: StateFlow<KasirUiState> = combine(
         catalogFlow,
         repository.allHoldOrders,
         repository.pengaturanToko,
+        shiftLiveFlow,
         draftState
-    ) { catalog, holdOrders, pengaturanToko, draft ->
+    ) { catalog, holdOrders, pengaturanToko, shiftSummary, draft ->
         val menus = catalog.menus
         val addOns = catalog.addOns
         val bahanList = catalog.bahanList
@@ -217,14 +282,18 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             holdOrders = holdOrders,
             activeHoldOrderId = draft.activeHoldOrderId,
             namaPelangganAktif = draft.namaPelangganAktif,
+            tipePesanan = draft.tipePesanan,
+            nomorMejaInput = draft.nomorMejaInput,
             tipeDiskon = draft.tipeDiskon,
             nilaiDiskonInput = draft.nilaiDiskonInput,
             metodePembayaran = draft.metodePembayaran,
             uangDiterimaInput = draft.uangDiterimaInput,
+            nominalTunaiSplitInput = draft.nominalTunaiSplitInput,
             isPaymentScreenOpen = draft.isPaymentScreenOpen,
             isProcessingCheckout = draft.isProcessingCheckout,
             lastCompletedTransaksi = draft.lastCompletedTransaksi,
             pengaturanToko = pengaturanToko,
+            shiftSummary = shiftSummary,
             feedbackMessage = draft.feedbackMessage
         )
     }.stateIn(
@@ -263,6 +332,19 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         draftState.update { it.copy(namaPelangganAktif = nama) }
     }
 
+    fun onTipePesananChange(orderType: OrderType) {
+        draftState.update {
+            it.copy(
+                tipePesanan = orderType,
+                nomorMejaInput = if (orderType == OrderType.DINE_IN) it.nomorMejaInput else ""
+            )
+        }
+    }
+
+    fun onNomorMejaChange(nomorMeja: String) {
+        draftState.update { it.copy(nomorMejaInput = nomorMeja) }
+    }
+
     fun onTipeDiskonChange(type: DiscountType) {
         draftState.update { it.copy(tipeDiskon = type, nilaiDiskonInput = "") }
     }
@@ -281,8 +363,52 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         draftState.update { it.copy(uangDiterimaInput = clean) }
     }
 
+    fun onNominalTunaiSplitChange(value: String) {
+        val clean = value.filter { it.isDigit() }
+        draftState.update { it.copy(nominalTunaiSplitInput = clean) }
+    }
+
     fun setQuickCash(amount: Long) {
         draftState.update { it.copy(uangDiterimaInput = amount.toString()) }
+    }
+
+    fun bukaShift(modalAwal: Long, catatan: String = "") {
+        viewModelScope.launch {
+            try {
+                val shift = repository.bukaShift(modalAwal, catatan)
+                draftState.update {
+                    it.copy(
+                        feedbackMessage = "Shift kasir (${shift.namaKasir}) dibuka dengan modal ${CurrencyFormatter.formatRupiah(shift.modalAwal)}."
+                    )
+                }
+            } catch (e: Exception) {
+                draftState.update {
+                    it.copy(feedbackMessage = e.message ?: "Gagal membuka shift kasir.")
+                }
+            }
+        }
+    }
+
+    fun tutupShift(uangFisikAkhir: Long, catatan: String = "") {
+        viewModelScope.launch {
+            try {
+                val closed = repository.tutupShift(uangFisikAkhir, catatan)
+                val selisihText = when {
+                    closed.selisih == 0L -> "Klop (Rp 0)"
+                    closed.selisih > 0L -> "+${CurrencyFormatter.formatRupiah(closed.selisih)}"
+                    else -> "-${CurrencyFormatter.formatRupiah(-closed.selisih)}"
+                }
+                draftState.update {
+                    it.copy(
+                        feedbackMessage = "Shift ditutup (${closed.jumlahTransaksi} transaksi). Selisih laci: $selisihText."
+                    )
+                }
+            } catch (e: Exception) {
+                draftState.update {
+                    it.copy(feedbackMessage = e.message ?: "Gagal menutup shift kasir.")
+                }
+            }
+        }
     }
 
     fun canAddWithAddOns(
@@ -404,8 +530,11 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 cartItems = emptyList(),
                 activeHoldOrderId = null,
                 namaPelangganAktif = "",
+                tipePesanan = OrderType.DINE_IN,
+                nomorMejaInput = "",
                 nilaiDiskonInput = "",
                 uangDiterimaInput = "",
+                nominalTunaiSplitInput = "",
                 isPaymentScreenOpen = false
             )
         }
@@ -433,7 +562,9 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             itemsJson = HoldOrderItemDraft.toJson(drafts),
             tipeDiskon = state.tipeDiskon.name,
             nilaiDiskon = state.nilaiDiskonParsed,
-            totalEstimasi = state.totalBayar
+            totalEstimasi = state.totalBayar,
+            tipePesanan = state.tipePesanan.label,
+            nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else ""
         )
 
         viewModelScope.launch {
@@ -449,8 +580,11 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     cartItems = emptyList(),
                     activeHoldOrderId = null,
                     namaPelangganAktif = "",
+                    tipePesanan = OrderType.DINE_IN,
+                    nomorMejaInput = "",
                     nilaiDiskonInput = "",
                     uangDiterimaInput = "",
+                    nominalTunaiSplitInput = "",
                     isPaymentScreenOpen = false,
                     feedbackMessage = "Pesanan '$label' disimpan ke Hold Order."
                 )
@@ -482,12 +616,15 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
         val discountType = runCatching { DiscountType.valueOf(holdOrder.tipeDiskon) }
             .getOrDefault(DiscountType.NOMINAL)
+        val restoredOrderType = OrderType.fromLabel(holdOrder.tipePesanan)
 
         draftState.update {
             it.copy(
                 cartItems = restoredCart,
                 activeHoldOrderId = holdOrder.id,
                 namaPelangganAktif = holdOrder.namaPelangganAtauMeja,
+                tipePesanan = restoredOrderType,
+                nomorMejaInput = if (restoredOrderType == OrderType.DINE_IN) holdOrder.nomorMeja else "",
                 tipeDiskon = discountType,
                 nilaiDiskonInput = if (holdOrder.nilaiDiskon > 0L) holdOrder.nilaiDiskon.toString() else "",
                 isPaymentScreenOpen = false,
@@ -539,15 +676,24 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     uangDiterimaInput = state.uangDiterimaParsed,
                     namaPelanggan = state.namaPelangganAktif,
                     holdOrderId = state.activeHoldOrderId,
-                    namaKasir = kasirAktif
+                    namaKasir = kasirAktif,
+                    tipePesanan = state.tipePesanan.label,
+                    nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else "",
+                    pajakPersen = state.pajakPersen,
+                    serviceChargePersen = state.serviceChargePersen,
+                    nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L
                 )
                 draftState.update {
                     it.copy(
                         cartItems = emptyList(),
                         activeHoldOrderId = null,
                         namaPelangganAktif = "",
+                        tipePesanan = OrderType.DINE_IN,
+                        nomorMejaInput = "",
                         nilaiDiskonInput = "",
                         uangDiterimaInput = "",
+                        nominalTunaiSplitInput = "",
+                        metodePembayaran = PaymentMethod.TUNAI,
                         isPaymentScreenOpen = false,
                         isProcessingCheckout = false,
                         lastCompletedTransaksi = result

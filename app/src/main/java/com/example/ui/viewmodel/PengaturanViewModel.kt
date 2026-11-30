@@ -41,6 +41,7 @@ enum class PengaturanPage(val title: String) {
     TAMPILAN("Tampilan"),
     KATEGORI("Kategori Menu"),
     STRUK("Pengaturan Struk"),
+    PEMBAYARAN_PAJAK("Pajak, Service & QRIS"),
     NOTIFIKASI("Notifikasi"),
     RIWAYAT_BACKUP("Backup"),
     RESTORE_DATA("Restore Data"),
@@ -64,6 +65,7 @@ data class PengaturanUiState(
     val backupFiles: List<BackupFileInfo> = emptyList(),
     val isSavingStruk: Boolean = false,
     val isSavingLogo: Boolean = false,
+    val isSavingQris: Boolean = false,
     val isTestingPrint: Boolean = false,
     val isBackingUp: Boolean = false,
     val isRestoring: Boolean = false,
@@ -82,6 +84,7 @@ private data class PengaturanDraft(
     val backupFiles: List<BackupFileInfo> = emptyList(),
     val isSavingStruk: Boolean = false,
     val isSavingLogo: Boolean = false,
+    val isSavingQris: Boolean = false,
     val isTestingPrint: Boolean = false,
     val isBackingUp: Boolean = false,
     val isRestoring: Boolean = false,
@@ -113,6 +116,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             backupFiles = draft.backupFiles,
             isSavingStruk = draft.isSavingStruk,
             isSavingLogo = draft.isSavingLogo,
+            isSavingQris = draft.isSavingQris,
             isTestingPrint = draft.isTestingPrint,
             isBackingUp = draft.isBackingUp,
             isRestoring = draft.isRestoring,
@@ -331,8 +335,8 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         val cleanQuestion = question.trim()
         val cleanAnswer = answer.trim()
 
-        if (cleanPin.length != 6) {
-            draftState.update { it.copy(feedbackMessage = "Masukkan 6 digit PIN Owner saat ini.") }
+        if (cleanPin.length !in 5..6) {
+            draftState.update { it.copy(feedbackMessage = "Masukkan PIN Owner saat ini.") }
             return
         }
         if (cleanQuestion.isBlank()) {
@@ -365,8 +369,8 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         val cleanNew = newPin.filter { it.isDigit() }
         val cleanConfirm = confirmPin.filter { it.isDigit() }
 
-        if (cleanOld.length != 6) {
-            draftState.update { it.copy(feedbackMessage = "Masukkan 6 digit PIN Owner saat ini.") }
+        if (cleanOld.length !in 5..6) {
+            draftState.update { it.copy(feedbackMessage = "Masukkan PIN Owner saat ini.") }
             return
         }
         if (cleanNew.length != 6) {
@@ -522,6 +526,8 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun onPersenStokMenipisChange(persen: Int) = updatePengaturanField({ it.copy(persenStokMenipis = persen.coerceIn(1, 99)) }, saveImmediately = true)
     fun onThemeModeChange(themeMode: String) = updatePengaturanField({ it.copy(themeMode = themeMode) }, saveImmediately = true)
     fun onAccentThemeChange(accentTheme: String) = updatePengaturanField({ it.copy(accentTheme = accentTheme) }, saveImmediately = true)
+    fun onPajakPersenChange(persen: Double) = updatePengaturanField({ it.copy(pajakPersen = persen.coerceIn(0.0, 100.0)) })
+    fun onServiceChargePersenChange(persen: Double) = updatePengaturanField({ it.copy(serviceChargePersen = persen.coerceIn(0.0, 100.0)) })
 
     fun saveStrukSettingsNow() {
         autoSaveJob?.cancel()
@@ -533,7 +539,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 it.copy(
                     editedPengaturan = null,
                     isSavingStruk = false,
-                    feedbackMessage = "Pengaturan toko & struk berhasil disimpan."
+                    feedbackMessage = "Pengaturan toko & pembayaran berhasil disimpan."
                 )
             }
         }
@@ -546,7 +552,12 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             try {
                 val savedPath = withTimeoutOrNull(15_000L) {
                     withContext(Dispatchers.IO) {
-                        copyAndScaleLogoToInternalStorage(appContext, uri)
+                        copyAndScaleImageToInternalStorage(
+                            context = appContext,
+                            uri = uri,
+                            prefix = "store_logo_",
+                            maxDimPx = MAX_LOGO_DIMENSION_PX
+                        )
                     }
                 }
                 if (savedPath == null) {
@@ -590,7 +601,6 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun removeLogo(context: Context) {
-        val appContext = context.applicationContext
         viewModelScope.launch {
             val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
             val oldPath = basePengaturan.logoPath
@@ -609,6 +619,77 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun saveQrisFromUri(context: Context, uri: Uri) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            draftState.update { it.copy(isSavingQris = true) }
+            try {
+                val savedPath = withTimeoutOrNull(15_000L) {
+                    withContext(Dispatchers.IO) {
+                        copyAndScaleImageToInternalStorage(
+                            context = appContext,
+                            uri = uri,
+                            prefix = "store_qris_",
+                            maxDimPx = MAX_QRIS_DIMENSION_PX
+                        )
+                    }
+                }
+                if (savedPath == null) {
+                    draftState.update {
+                        it.copy(
+                            isSavingQris = false,
+                            feedbackMessage = "Gagal membaca gambar QRIS. Coba pilih file PNG atau JPG lain."
+                        )
+                    }
+                    return@launch
+                }
+                val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+                val oldPath = basePengaturan.qrisImagePath
+                if (oldPath.isNotBlank() && oldPath != savedPath) {
+                    withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+                }
+                val updated = basePengaturan.copy(qrisImagePath = savedPath)
+                autoSaveJob?.cancel()
+                repository.savePengaturan(updated)
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = updated,
+                        isSavingQris = false,
+                        feedbackMessage = "Gambar QRIS toko berhasil disimpan."
+                    )
+                }
+            } catch (_: Throwable) {
+                draftState.update {
+                    it.copy(
+                        isSavingQris = false,
+                        feedbackMessage = "Gagal menyimpan gambar QRIS toko."
+                    )
+                }
+            } finally {
+                draftState.update { it.copy(isSavingQris = false) }
+            }
+        }
+    }
+
+    fun removeQris(context: Context) {
+        viewModelScope.launch {
+            val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+            val oldPath = basePengaturan.qrisImagePath
+            if (oldPath.isNotBlank()) {
+                withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
+            }
+            val updated = basePengaturan.copy(qrisImagePath = "")
+            autoSaveJob?.cancel()
+            repository.savePengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = updated,
+                    feedbackMessage = "Gambar QRIS toko dihapus."
+                )
+            }
+        }
+    }
+
     // --- Backup & Pemulihan Lokal ---
     fun loadBackups(context: Context) {
         viewModelScope.launch {
@@ -617,23 +698,71 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun setBackupFolder(treeUri: Uri) {
+        val label = DatabaseBackupHelper.formatTreeUriLabel(treeUri)
+        viewModelScope.launch {
+            val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+            val updated = basePengaturan.copy(
+                backupFolderUri = treeUri.toString(),
+                backupFolderLabel = label
+            )
+            autoSaveJob?.cancel()
+            repository.savePengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    feedbackMessage = "Lokasi backup diatur ke: $label"
+                )
+            }
+        }
+    }
+
+    fun clearBackupFolder() {
+        viewModelScope.launch {
+            val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+            val updated = basePengaturan.copy(
+                backupFolderUri = "",
+                backupFolderLabel = ""
+            )
+            autoSaveJob?.cancel()
+            repository.savePengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    feedbackMessage = "Lokasi backup dikembalikan ke default (${DatabaseBackupHelper.getDefaultInternalStorageLabel()})."
+                )
+            }
+        }
+    }
+
     fun backupNow(context: Context) {
         viewModelScope.launch {
             draftState.update { it.copy(isBackingUp = true) }
+            val currentPengaturan = uiState.value.pengaturan
             val result = withContext(Dispatchers.IO) {
-                DatabaseBackupHelper.createBackup(context)
+                DatabaseBackupHelper.createBackup(
+                    context = context,
+                    customFolderUri = currentPengaturan.backupFolderUri,
+                    customFolderLabel = currentPengaturan.backupFolderLabel
+                )
             }
-            result.onSuccess { info ->
-                val updated = uiState.value.pengaturan.copy(lastBackupAt = info.createdAt)
+            result.onSuccess { saveResult ->
+                val info = saveResult.backupInfo
+                val updated = currentPengaturan.copy(lastBackupAt = info.createdAt)
                 autoSaveJob?.cancel()
                 repository.savePengaturan(updated)
                 val list = withContext(Dispatchers.IO) { DatabaseBackupHelper.listBackups(context) }
+                val message = if (saveResult.fallbackReason != null) {
+                    "${saveResult.fallbackReason} File: ${info.fileName} (${saveResult.savedLocationLabel})"
+                } else {
+                    "Backup tersimpan di ${saveResult.savedLocationLabel}: ${info.fileName}"
+                }
                 draftState.update {
                     it.copy(
                         editedPengaturan = null,
                         backupFiles = list,
                         isBackingUp = false,
-                        feedbackMessage = "Backup berhasil dibuat: ${info.fileName}"
+                        feedbackMessage = message
                     )
                 }
             }.onFailure { err ->
@@ -812,7 +941,9 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             autoSaveJob?.cancel()
             draftState.update { it.copy(isResetting = true) }
             withContext(Dispatchers.IO) {
-                context.filesDir.listFiles()?.filter { it.name.startsWith("store_logo_") }?.forEach {
+                context.filesDir.listFiles()?.filter {
+                    it.name.startsWith("store_logo_") || it.name.startsWith("store_qris_")
+                }?.forEach {
                     runCatching { it.delete() }
                 }
             }
@@ -828,16 +959,21 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
-    private fun copyAndScaleLogoToInternalStorage(context: Context, uri: Uri): String? {
+    private fun copyAndScaleImageToInternalStorage(
+        context: Context,
+        uri: Uri,
+        prefix: String,
+        maxDimPx: Int
+    ): String? {
         var decodedBitmap: Bitmap? = null
         var finalBitmap: Bitmap? = null
         return try {
-            decodedBitmap = decodeScaledBitmapFromUri(context, uri, MAX_LOGO_DIMENSION_PX) ?: return null
+            decodedBitmap = decodeScaledBitmapFromUri(context, uri, maxDimPx) ?: return null
             if (decodedBitmap.width <= 0 || decodedBitmap.height <= 0) return null
 
             val maxSide = maxOf(decodedBitmap.width, decodedBitmap.height)
-            finalBitmap = if (maxSide > MAX_LOGO_DIMENSION_PX) {
-                val scale = MAX_LOGO_DIMENSION_PX.toFloat() / maxSide.toFloat()
+            finalBitmap = if (maxSide > maxDimPx) {
+                val scale = maxDimPx.toFloat() / maxSide.toFloat()
                 val targetW = (decodedBitmap.width * scale).toInt().coerceAtLeast(1)
                 val targetH = (decodedBitmap.height * scale).toInt().coerceAtLeast(1)
                 Bitmap.createScaledBitmap(decodedBitmap, targetW, targetH, true)
@@ -846,7 +982,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             }
 
             val dir = context.filesDir.apply { mkdirs() }
-            val destFile = File(dir, "store_logo_${System.currentTimeMillis()}.png")
+            val destFile = File(dir, "$prefix${System.currentTimeMillis()}.png")
             FileOutputStream(destFile).use { out ->
                 val compressed = finalBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
                 if (!compressed) {
@@ -918,5 +1054,6 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
 
     companion object {
         private const val MAX_LOGO_DIMENSION_PX = 512
+        private const val MAX_QRIS_DIMENSION_PX = 1024
     }
 }

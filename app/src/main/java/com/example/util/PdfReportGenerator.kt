@@ -332,6 +332,7 @@ object PdfReportGenerator {
                 val t = twd.transaksi
                 val kasirName = t.namaKasir.ifBlank { "Owner" }
                 val itemsSummary = twd.details.joinToString(", ") { "${it.qty}x ${it.namaMenu}" }
+                val voidPrefix = if (t.isVoid) "[VOID] " else ""
 
                 var cursorX = MARGIN_X
                 for (i in colWidths.indices) {
@@ -342,27 +343,27 @@ object PdfReportGenerator {
                 }
 
                 canvas.drawText(
-                    "${t.nomorStruk} • ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}",
+                    "$voidPrefix${t.nomorStruk} • ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}",
                     MARGIN_X + 6f,
                     y + 12f,
                     cellTextPaint
                 )
                 canvas.drawText(
-                    ellipsize("Kasir: $kasirName • $itemsSummary", 42),
+                    ellipsize("Kasir: $kasirName • ${t.tipePesanan} • $itemsSummary", 42),
                     MARGIN_X + 6f,
                     y + 23f,
                     mutedPaint
                 )
                 val midBaselineY = y + (rowHeight / 2f) + 3.0f
-                canvas.drawText(t.metodePembayaran, MARGIN_X + colWidths[0] + 6f, midBaselineY, cellTextPaint)
+                canvas.drawText(if (t.isVoid) "VOID" else t.metodePembayaran, MARGIN_X + colWidths[0] + 6f, midBaselineY, cellTextPaint)
                 canvas.drawText(
-                    CurrencyFormatter.formatRupiahCompact(t.totalHpp),
+                    if (t.isVoid) "Rp 0" else CurrencyFormatter.formatRupiahCompact(t.totalHpp),
                     MARGIN_X + colWidths[0] + colWidths[1] + 6f,
                     midBaselineY,
                     cellTextPaint
                 )
                 canvas.drawText(
-                    CurrencyFormatter.formatRupiahCompact(t.totalBayar),
+                    if (t.isVoid) "Rp 0" else CurrencyFormatter.formatRupiahCompact(t.totalBayar),
                     MARGIN_X + colWidths[0] + colWidths[1] + colWidths[2] + 6f,
                     midBaselineY,
                     cellTextPaint

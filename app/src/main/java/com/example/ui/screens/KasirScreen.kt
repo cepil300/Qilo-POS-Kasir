@@ -115,6 +115,7 @@ import com.example.ui.viewmodel.CartItem
 import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.MenuCardUi
+import com.example.ui.viewmodel.OrderType
 import com.example.util.CurrencyFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,6 +131,9 @@ fun KasirScreen(
     var showHoldInputDialog by remember { mutableStateOf(false) }
     var showHoldListDialog by remember { mutableStateOf(false) }
     var showCartSheet by remember { mutableStateOf(false) }
+    var showBukaShiftDialog by remember { mutableStateOf(false) }
+    var showTutupShiftDialog by remember { mutableStateOf(false) }
+    var showShiftHistorySheet by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(uiState.pengaturanToko.defaultKasirGrid) }
 
     LaunchedEffect(uiState.pengaturanToko.defaultKasirGrid) {
@@ -167,6 +171,20 @@ fun KasirScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
+                    KasirShiftStatusChip(
+                        shiftSummary = uiState.shiftSummary,
+                        onClick = {
+                            if (uiState.shiftSummary.isShiftOpen) {
+                                showTutupShiftDialog = true
+                            } else {
+                                showBukaShiftDialog = true
+                            }
+                        },
+                        onHistoryClick = { showShiftHistorySheet = true }
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -358,6 +376,20 @@ fun KasirScreen(
                         .weight(0.60f)
                         .fillMaxHeight()
                 ) {
+                    KasirShiftStatusChip(
+                        shiftSummary = uiState.shiftSummary,
+                        onClick = {
+                            if (uiState.shiftSummary.isShiftOpen) {
+                                showTutupShiftDialog = true
+                            } else {
+                                showBukaShiftDialog = true
+                            }
+                        },
+                        onHistoryClick = { showShiftHistorySheet = true }
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -603,6 +635,42 @@ fun KasirScreen(
             transaksiWithDetails = completed,
             pengaturanToko = uiState.pengaturanToko,
             onDismiss = viewModel::dismissReceiptDialog
+        )
+    }
+
+    if (showBukaShiftDialog) {
+        val kasirName = uiState.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" }
+        BukaShiftDialog(
+            namaKasir = kasirName,
+            onDismiss = { showBukaShiftDialog = false },
+            onConfirm = { modalAwal, catatan ->
+                viewModel.bukaShift(modalAwal, catatan)
+                showBukaShiftDialog = false
+            }
+        )
+    }
+
+    if (showTutupShiftDialog) {
+        TutupShiftDialog(
+            shiftSummary = uiState.shiftSummary,
+            onDismiss = { showTutupShiftDialog = false },
+            onConfirm = { uangFisik, catatan ->
+                viewModel.tutupShift(uangFisik, catatan)
+                showTutupShiftDialog = false
+            }
+        )
+    }
+
+    if (showShiftHistorySheet) {
+        val allShifts = remember(uiState.shiftSummary) {
+            buildList {
+                uiState.shiftSummary.activeShift?.let { add(it) }
+                addAll(uiState.shiftSummary.recentClosedShifts.filter { it.id != uiState.shiftSummary.activeShift?.id })
+            }
+        }
+        ShiftHistorySheet(
+            shifts = allShifts,
+            onDismiss = { showShiftHistorySheet = false }
         )
     }
 }
@@ -1248,14 +1316,112 @@ private fun CartPanelContent(
 
         HorizontalDivider(color = OutlineWarm)
 
+        // Tipe Pesanan (Dine-In / Take Away / Delivery) + No. Meja
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CardSurfaceLight)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OrderType.entries.forEach { orderType ->
+                    val selected = uiState.tipePesanan == orderType
+                    Surface(
+                        onClick = { viewModel.onTipePesananChange(orderType) },
+                        shape = RoundedCornerShape(50),
+                        color = if (selected) SageGreenContainer else WarmCreamSurface,
+                        border = BorderStroke(1.dp, if (selected) SageGreen else OutlineWarm),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .testTag("cart_order_type_${orderType.name}")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = orderType.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) EmeraldDeep else EspressoDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+            if (uiState.tipePesanan == OrderType.DINE_IN) {
+                OutlinedTextField(
+                    value = uiState.nomorMejaInput,
+                    onValueChange = viewModel::onNomorMejaChange,
+                    placeholder = { Text("No. Meja (opsional, misal: 04)", fontSize = 12.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("cart_nomor_meja_input")
+                )
+            }
+        }
+
+        HorizontalDivider(color = OutlineWarm)
+
         // BAGIAN TOTAL AKHIR & TOMBOL ORDER STICKY
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SubtleGrayBg)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (uiState.serviceChargeRupiah > 0L || uiState.pajakRupiah > 0L) {
+                if (uiState.serviceChargeRupiah > 0L) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Service Charge",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondaryMocha
+                        )
+                        Text(
+                            text = CurrencyFormatter.formatRupiah(uiState.serviceChargeRupiah),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = EspressoDark
+                        )
+                    }
+                }
+                if (uiState.pajakRupiah > 0L) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Pajak",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondaryMocha
+                        )
+                        Text(
+                            text = CurrencyFormatter.formatRupiah(uiState.pajakRupiah),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = EspressoDark
+                        )
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

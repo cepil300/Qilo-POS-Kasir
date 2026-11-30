@@ -24,8 +24,14 @@ data class PengaturanToko(
     val activeRole: String = "OWNER",
     val activeKaryawanNama: String = "Owner",
     val securityQuestion: String = "",
-    val securityAnswer: String = ""
+    val securityAnswer: String = "",
+    val backupFolderUri: String = "",
+    val backupFolderLabel: String = "",
+    val qrisImagePath: String = "",
+    val pajakPersen: Double = 0.0,
+    val serviceChargePersen: Double = 0.0
 )
 
 fun PengaturanToko.hasOwnerPin(): Boolean =
-    ownerPin.length == 6 && ownerPin.all { it.isDigit() }
+    ownerPin.length in 5..6 && ownerPin.all { it.isDigit() }
+

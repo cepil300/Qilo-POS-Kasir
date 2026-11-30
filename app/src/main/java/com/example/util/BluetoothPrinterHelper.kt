@@ -193,9 +193,21 @@ object BluetoothPrinterHelper {
 
         // Align left
         out.write(byteArrayOf(0x1B, 0x61, 0x00))
+        if (t.isVoid) {
+            out.write("*** TRANSAKSI VOID ***\n".toByteArray(Charsets.UTF_8))
+            if (t.alasanVoid.isNotBlank()) {
+                out.write("Alasan : ${t.alasanVoid}\n".toByteArray(Charsets.UTF_8))
+            }
+        }
         out.write("Struk  : ${t.nomorStruk}\n".toByteArray(Charsets.UTF_8))
         out.write("Waktu  : ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}\n".toByteArray(Charsets.UTF_8))
         out.write("Kasir  : ${t.namaKasir.ifBlank { "Owner" }}\n".toByteArray(Charsets.UTF_8))
+        val tipeStr = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
+            "${t.tipePesanan} (Meja ${t.nomorMeja})"
+        } else {
+            t.tipePesanan.ifBlank { "Dine-In" }
+        }
+        out.write("Tipe   : $tipeStr\n".toByteArray(Charsets.UTF_8))
         if (t.namaPelanggan.isNotBlank()) {
             out.write("Pemesan: ${t.namaPelanggan}\n".toByteArray(Charsets.UTF_8))
         }
@@ -222,13 +234,24 @@ object BluetoothPrinterHelper {
         if (t.diskonRupiah > 0L) {
             out.write("${formatColumns("Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}")}\n".toByteArray(Charsets.UTF_8))
         }
+        if (t.serviceChargeRupiah > 0L) {
+            out.write("${formatColumns("Service", CurrencyFormatter.formatRupiah(t.serviceChargeRupiah))}\n".toByteArray(Charsets.UTF_8))
+        }
+        if (t.pajakRupiah > 0L) {
+            out.write("${formatColumns("Pajak", CurrencyFormatter.formatRupiah(t.pajakRupiah))}\n".toByteArray(Charsets.UTF_8))
+        }
         out.write(byteArrayOf(0x1B, 0x45, 0x01))
         out.write("${formatColumns("TOTAL", CurrencyFormatter.formatRupiah(t.totalBayar))}\n".toByteArray(Charsets.UTF_8))
         out.write(byteArrayOf(0x1B, 0x45, 0x00))
 
-        out.write("${formatColumns(t.metodePembayaran, CurrencyFormatter.formatRupiah(t.uangDiterima))}\n".toByteArray(Charsets.UTF_8))
-        if (t.metodePembayaran == "Tunai") {
-            out.write("${formatColumns("Kembalian", CurrencyFormatter.formatRupiah(t.kembalian))}\n".toByteArray(Charsets.UTF_8))
+        if (t.nominalTunai > 0L && t.nominalQris > 0L) {
+            out.write("${formatColumns("Bayar Tunai", CurrencyFormatter.formatRupiah(t.nominalTunai))}\n".toByteArray(Charsets.UTF_8))
+            out.write("${formatColumns("Bayar QRIS", CurrencyFormatter.formatRupiah(t.nominalQris))}\n".toByteArray(Charsets.UTF_8))
+        } else {
+            out.write("${formatColumns(t.metodePembayaran, CurrencyFormatter.formatRupiah(t.uangDiterima))}\n".toByteArray(Charsets.UTF_8))
+            if (t.metodePembayaran == "Tunai") {
+                out.write("${formatColumns("Kembalian", CurrencyFormatter.formatRupiah(t.kembalian))}\n".toByteArray(Charsets.UTF_8))
+            }
         }
         out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
 

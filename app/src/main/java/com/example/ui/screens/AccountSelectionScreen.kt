@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Fingerprint
@@ -119,16 +120,19 @@ fun AccountSelectionScreen(
     onResetOwnerPinWithAnswer: suspend (answer: String, newPin: String) -> Boolean,
     onLoginOwnerBiometric: suspend () -> Boolean,
     onVerifyKaryawanPin: suspend (Karyawan, String) -> Boolean,
+    onSkipLogin: suspend () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hasOwnerPin = pengaturan.hasOwnerPin()
+    val ownerPinLength = pengaturan.ownerPin.length.coerceIn(5, 6)
     val biometricAvailability = remember(context) {
         BiometricAuthHelper.checkAvailability(context)
     }
 
     var activeModal by remember { mutableStateOf<AccountLoginModal?>(null) }
+    var isSkippingLogin by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -191,7 +195,7 @@ fun AccountSelectionScreen(
                         !hasOwnerPin -> "Buat PIN Owner 6 digit"
                         biometricAvailability == BiometricAvailability.AVAILABLE ->
                             "Masuk dengan sidik jari atau PIN Owner"
-                        else -> "Masuk dengan PIN Owner 6 digit"
+                        else -> "Masuk dengan PIN Owner $ownerPinLength digit"
                     },
                     icon = Icons.Outlined.AdminPanelSettings,
                     iconBg = MintContainer,
@@ -248,6 +252,59 @@ fun AccountSelectionScreen(
                         )
                     }
                 }
+
+                HorizontalDivider(
+                    color = BorderLight,
+                    modifier = Modifier.padding(vertical = 4.dp)
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        if (!isSkippingLogin) {
+                            isSkippingLogin = true
+                            scope.launch {
+                                try {
+                                    onSkipLogin()
+                                } finally {
+                                    isSkippingLogin = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isSkippingLogin,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = MintContainer.copy(alpha = 0.3f),
+                        contentColor = EmeraldDeep
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("skip_login_button")
+                ) {
+                    Text(
+                        text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Lewati Login untuk Sekarang",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                Text(
+                    text = "Masuk langsung dengan akun default Admin (PIN: 00000) & Test Kasir (PIN: 000000)",
+                    fontSize = 11.sp,
+                    color = InkMuted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -265,6 +322,7 @@ fun AccountSelectionScreen(
         AccountLoginModal.OWNER_LOGIN -> {
             OwnerLoginDialog(
                 storeName = pengaturan.namaToko.ifBlank { "Qilo" },
+                expectedPinLength = ownerPinLength,
                 biometricAvailability = biometricAvailability,
                 onVerifyOwnerPin = onVerifyOwnerPin,
                 onTriggerBiometric = { onError ->
@@ -682,6 +740,7 @@ private fun CreateOwnerPinOnboardingDialog(
 @Composable
 private fun OwnerLoginDialog(
     storeName: String,
+    expectedPinLength: Int = 6,
     biometricAvailability: BiometricAvailability,
     onVerifyOwnerPin: suspend (String) -> Boolean,
     onTriggerBiometric: (onError: (String) -> Unit) -> Unit,
@@ -694,11 +753,11 @@ private fun OwnerLoginDialog(
     var isVerifying by remember { mutableStateOf(false) }
 
     fun appendDigit(digit: Char) {
-        if (isVerifying || pinInput.length >= 6) return
+        if (isVerifying || pinInput.length >= expectedPinLength) return
         statusError = null
         val updated = pinInput + digit
         pinInput = updated
-        if (updated.length == 6) {
+        if (updated.length == expectedPinLength) {
             isVerifying = true
             scope.launch {
                 val ok = onVerifyOwnerPin(updated)
@@ -769,7 +828,7 @@ private fun OwnerLoginDialog(
                 }
 
                 PinDotsIndicator(
-                    length = 6,
+                    length = expectedPinLength,
                     filledCount = pinInput.length,
                     hasError = statusError != null
                 )
@@ -784,7 +843,7 @@ private fun OwnerLoginDialog(
                     )
                 } else {
                     Text(
-                        text = "Masukkan 6 digit PIN Owner",
+                        text = "Masukkan $expectedPinLength digit PIN Owner",
                         style = MaterialTheme.typography.labelSmall,
                         color = InkMuted,
                         textAlign = TextAlign.Center

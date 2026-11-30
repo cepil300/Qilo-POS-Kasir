@@ -524,4 +524,81 @@ class ExampleRobolectricTest {
         assertFalse(savedFile.exists())
         rawFile.delete()
     }
+
+    @Test
+    fun `skip login sets default admin pin 00000 and test kasir pin 000000`() = runTest {
+        val repo = PosRepository(
+            bahanBakuDao = db.bahanBakuDao(),
+            menuDao = db.menuDao(),
+            transaksiDao = db.transaksiDao(),
+            kategoriDao = db.kategoriDao(),
+            pengaturanDao = db.pengaturanDao(),
+            karyawanDao = db.karyawanDao()
+        )
+
+        assertFalse(repo.getPengaturanOnce().hasOwnerPin())
+        repo.skipLoginWithDefaultAccounts()
+
+        val afterSkip = repo.getPengaturanOnce()
+        assertTrue(afterSkip.hasOwnerPin())
+        assertEquals("00000", afterSkip.ownerPin)
+        assertEquals("OWNER", afterSkip.activeRole)
+        assertEquals("Owner", afterSkip.activeKaryawanNama)
+
+        val testKasir = repo.getKaryawanByNama("Test Kasir")
+        assertTrue(testKasir != null)
+        assertEquals("000000", testKasir!!.pin)
+        assertTrue(testKasir.isActive)
+
+        // Switching to Test Kasir with PIN 000000 and back to Admin with PIN 00000 must succeed
+        assertTrue(repo.verifyAndSwitchToKaryawan(testKasir.id, "000000"))
+        assertEquals("KARYAWAN", repo.getPengaturanOnce().activeRole)
+        assertEquals("Test Kasir", repo.getPengaturanOnce().activeKaryawanNama)
+
+        assertFalse(repo.switchToOwner("12345"))
+        assertTrue(repo.switchToOwner("00000"))
+        assertEquals("OWNER", repo.getPengaturanOnce().activeRole)
+
+        // Calling skipLoginWithDefaultAccounts again must not duplicate Test Kasir
+        repo.skipLoginWithDefaultAccounts()
+        assertEquals(1, repo.activeKaryawan.first().count { it.nama == "Test Kasir" })
+
+        // Changing 5-digit default PIN 00000 to 6-digit PIN works
+        assertTrue(repo.updateOwnerPin("00000", "654321"))
+        assertEquals("654321", repo.getPengaturanOnce().ownerPin)
+    }
+
+    @Test
+    fun `pengaturan backup folder manual setting and reset to default work`() = runTest {
+        val repo = PosRepository(
+            bahanBakuDao = db.bahanBakuDao(),
+            menuDao = db.menuDao(),
+            transaksiDao = db.transaksiDao(),
+            kategoriDao = db.kategoriDao(),
+            pengaturanDao = db.pengaturanDao(),
+            karyawanDao = db.karyawanDao()
+        )
+        val viewModel = PengaturanViewModel(repo)
+
+        val treeUri = Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ADocuments%2FQiloBackup")
+        viewModel.setBackupFolder(treeUri)
+        repeat(40) {
+            if (repo.getPengaturanOnce().backupFolderUri.isNotBlank()) return@repeat
+            delay(50L)
+        }
+
+        val withManual = repo.getPengaturanOnce()
+        assertEquals(treeUri.toString(), withManual.backupFolderUri)
+        assertTrue(withManual.backupFolderLabel.contains("Documents/QiloBackup"))
+
+        viewModel.clearBackupFolder()
+        repeat(40) {
+            if (repo.getPengaturanOnce().backupFolderUri.isBlank()) return@repeat
+            delay(50L)
+        }
+        val cleared = repo.getPengaturanOnce()
+        assertEquals("", cleared.backupFolderUri)
+        assertEquals("", cleared.backupFolderLabel)
+    }
 }
+

@@ -2,6 +2,8 @@ package com.example.util
 
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.effectiveQris
+import com.example.data.local.entity.effectiveTunai
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -57,13 +59,17 @@ object MonthlyRecapBuilder {
 
         transaksiList.forEach { twd ->
             val t = twd.transaksi
+            if (t.isVoid) return@forEach
             tempCal.timeInMillis = t.waktuTransaksi
             if (tempCal.get(Calendar.YEAR) == year && tempCal.get(Calendar.MONTH) == monthZeroBased) {
                 val day = tempCal.get(Calendar.DAY_OF_MONTH)
-                if (t.metodePembayaran.equals("Tunai", ignoreCase = true)) {
-                    tunaiByDay[day] = (tunaiByDay[day] ?: 0L) + t.totalBayar
-                } else {
-                    qrisByDay[day] = (qrisByDay[day] ?: 0L) + t.totalBayar
+                val tunai = t.effectiveTunai()
+                val qris = t.effectiveQris()
+                if (tunai > 0L) {
+                    tunaiByDay[day] = (tunaiByDay[day] ?: 0L) + tunai
+                }
+                if (qris > 0L) {
+                    qrisByDay[day] = (qrisByDay[day] ?: 0L) + qris
                 }
             }
         }

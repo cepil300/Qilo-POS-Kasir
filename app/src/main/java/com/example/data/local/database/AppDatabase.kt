@@ -11,6 +11,7 @@ import com.example.data.local.dao.KaryawanDao
 import com.example.data.local.dao.KategoriDao
 import com.example.data.local.dao.MenuDao
 import com.example.data.local.dao.PengaturanDao
+import com.example.data.local.dao.ShiftDao
 import com.example.data.local.dao.TransaksiDao
 import com.example.data.local.entity.AddOn
 import com.example.data.local.entity.BahanBaku
@@ -26,6 +27,7 @@ import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.ResepAddOn
 import com.example.data.local.entity.ResepMenu
+import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.Transaksi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,9 +50,10 @@ import kotlinx.coroutines.withContext
         PengeluaranKas::class,
         LogWaste::class,
         LogStok::class,
-        Karyawan::class
+        Karyawan::class,
+        ShiftKasir::class
     ],
-    version = 12,
+    version = 14,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -61,6 +64,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun kategoriDao(): KategoriDao
     abstract fun pengaturanDao(): PengaturanDao
     abstract fun karyawanDao(): KaryawanDao
+    abstract fun shiftDao(): ShiftDao
 
     suspend fun resetAndReseedDatabase() {
         withContext(Dispatchers.IO) {
@@ -245,6 +249,56 @@ WiFi: KopiKasir_Guest / kopi1234',
             }
         }
 
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN backupFolderUri TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN backupFolderLabel TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS shift_kasir (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        namaKasir TEXT NOT NULL,
+                        waktuBuka INTEGER NOT NULL,
+                        waktuTutup INTEGER NOT NULL,
+                        modalAwal INTEGER NOT NULL,
+                        totalPenjualanTunai INTEGER NOT NULL,
+                        totalPenjualanQris INTEGER NOT NULL,
+                        totalKasKecilCash INTEGER NOT NULL,
+                        uangDiharapkan INTEGER NOT NULL,
+                        uangFisikAkhir INTEGER NOT NULL,
+                        selisih INTEGER NOT NULL,
+                        jumlahTransaksi INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        catatanBuka TEXT NOT NULL,
+                        catatanTutup TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN qrisImagePath TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN pajakPersen REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN serviceChargePersen REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE hold_order ADD COLUMN tipePesanan TEXT NOT NULL DEFAULT 'Dine-In'")
+                db.execSQL("ALTER TABLE hold_order ADD COLUMN nomorMeja TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN tipePesanan TEXT NOT NULL DEFAULT 'Dine-In'")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN nomorMeja TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN pajakPersen REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN pajakRupiah INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN serviceChargePersen REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN serviceChargeRupiah INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN nominalTunai INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN nominalQris INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN isVoid INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN alasanVoid TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN waktuVoid INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN voidOleh TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -263,7 +317,9 @@ WiFi: KopiKasir_Guest / kopi1234',
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())

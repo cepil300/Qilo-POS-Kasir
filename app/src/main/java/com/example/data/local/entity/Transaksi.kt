@@ -20,12 +20,38 @@ data class Transaksi(
     val diskonRupiah: Long,
     val totalBayar: Long,
     val totalHpp: Long,
-    val metodePembayaran: String, // "Tunai" atau "QRIS / Transfer"
+    val metodePembayaran: String, // "Tunai", "QRIS / Transfer", atau "Tunai + QRIS"
     val uangDiterima: Long,
     val kembalian: Long,
     val namaPelanggan: String = "",
-    val namaKasir: String = "Owner"
+    val namaKasir: String = "Owner",
+    val tipePesanan: String = "Dine-In",
+    val nomorMeja: String = "",
+    val pajakPersen: Double = 0.0,
+    val pajakRupiah: Long = 0L,
+    val serviceChargePersen: Double = 0.0,
+    val serviceChargeRupiah: Long = 0L,
+    val nominalTunai: Long = 0L,
+    val nominalQris: Long = 0L,
+    val isVoid: Boolean = false,
+    val alasanVoid: String = "",
+    val waktuVoid: Long = 0L,
+    val voidOleh: String = ""
 )
+
+fun Transaksi.effectiveTunai(): Long = when {
+    isVoid -> 0L
+    nominalTunai > 0L || nominalQris > 0L -> nominalTunai
+    metodePembayaran.equals("Tunai", ignoreCase = true) -> totalBayar
+    else -> 0L
+}
+
+fun Transaksi.effectiveQris(): Long = when {
+    isVoid -> 0L
+    nominalTunai > 0L || nominalQris > 0L -> nominalQris
+    !metodePembayaran.equals("Tunai", ignoreCase = true) -> totalBayar
+    else -> 0L
+}
 
 @Entity(
     tableName = "detail_transaksi",

@@ -123,19 +123,27 @@ object CsvExporter {
                     val addOnText = if (d.addOnsSummary.isNotBlank()) " (${d.addOnsSummary})" else ""
                     "${d.qty}x ${d.namaMenu}$addOnText"
                 }
-                val keuntunganBersih = t.totalBayar - t.totalHpp
+                val totalPenjualanExport = if (t.isVoid) 0L else t.totalBayar
+                val totalHppExport = if (t.isVoid) 0L else t.totalHpp
+                val keuntunganBersih = totalPenjualanExport - totalHppExport
                 val kasirLabel = t.namaKasir.ifBlank { "Owner" }
+                val strukLabel = if (t.isVoid) "[VOID] ${t.nomorStruk}" else t.nomorStruk
+                val tipeLabel = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
+                    "${t.tipePesanan} (${t.nomorMeja})"
+                } else {
+                    t.tipePesanan.ifBlank { "Dine-In" }
+                }
 
                 sb.append(
                     csvRow(
                         listOf(
-                            escapeText(t.nomorStruk),
+                            escapeText(strukLabel),
                             escapeText(CurrencyFormatter.formatDateTime(t.waktuTransaksi)),
                             escapeText(kasirLabel),
-                            escapeText(t.metodePembayaran),
+                            escapeText("${t.metodePembayaran} • $tipeLabel"),
                             escapeText(itemsText),
-                            t.totalBayar.toString(),
-                            t.totalHpp.toString(),
+                            totalPenjualanExport.toString(),
+                            totalHppExport.toString(),
                             keuntunganBersih.toString()
                         )
                     )

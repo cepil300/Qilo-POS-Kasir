@@ -161,6 +161,7 @@ class MainActivity : FragmentActivity() {
             kategoriDao = database.kategoriDao(),
             pengaturanDao = database.pengaturanDao(),
             karyawanDao = database.karyawanDao(),
+            shiftDao = database.shiftDao(),
             resetAllDatabaseAction = { database.resetAndReseedDatabase() }
         )
         val factory = PosViewModelFactory(repository)
@@ -253,6 +254,10 @@ class MainActivity : FragmentActivity() {
                                     isSessionUnlocked = true
                                 }
                                 ok
+                            },
+                            onSkipLogin = {
+                                repository.skipLoginWithDefaultAccounts()
+                                isSessionUnlocked = true
                             }
                         )
                     }
@@ -408,7 +413,9 @@ fun KopiKasirPosApp(
                     containerColor = CanvasWhite,
                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     topBar = {
-                        if (selectedTab != PosNavTab.BERANDA || isKaryawanMode) {
+                        val isKasirScreenVisible = selectedTab == PosNavTab.KASIR ||
+                            (isKaryawanMode && (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU))
+                        if (isKasirScreenVisible) {
                             PortraitRoleStatusBar(
                                 storeName = "Qilo Pos Kasir",
                                 roleLabel = roleLabel,

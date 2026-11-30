@@ -88,6 +88,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Restore
@@ -183,6 +184,7 @@ import com.example.util.CurrencyFormatter
 import com.example.util.DatabaseBackupHelper
 import com.example.util.PairedPrinterDevice
 import java.io.File
+import kotlin.math.roundToLong
 
 @Composable
 fun PengaturanScreen(
@@ -530,9 +532,20 @@ private fun SettingsOverviewList(
             }
         }
 
-        // Section: PEMBAYARAN & STRUK (lewati Rekening & QRIS)
+        // Section: PEMBAYARAN & STRUK
         item {
+            val qrisStatus = if (p.qrisImagePath.isNotBlank()) "QRIS aktif" else "QRIS belum diatur"
+            val taxSummary = "Pajak ${formatPercentDisplay(p.pajakPersen)}% • Service ${formatPercentDisplay(p.serviceChargePersen)}% • $qrisStatus"
             SettingsSectionGroup(title = "PEMBAYARAN & STRUK") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.QrCode2,
+                    title = "Pajak, Service & QRIS",
+                    subtitle = taxSummary,
+                    isSelected = selectedPage == PengaturanPage.PEMBAYARAN_PAJAK,
+                    onClick = { onSelectPage(PengaturanPage.PEMBAYARAN_PAJAK) },
+                    testTag = "settings_row_pembayaran_pajak"
+                )
+                SettingsRowDivider()
                 SettingsRowItem(
                     icon = Icons.Outlined.ReceiptLong,
                     title = "Pengaturan Struk",
@@ -775,6 +788,7 @@ private fun SettingsOverviewList(
                 }
             )
         } else {
+            val expectedPinLength = p.ownerPin.length.coerceIn(5, 6)
             AlertDialog(
                 onDismissRequest = { showResetPinDialog = false },
                 containerColor = CanvasWhite,
@@ -794,17 +808,17 @@ private fun SettingsOverviewList(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Masukkan 6 digit PIN Owner untuk membuka menu Reset Data & Database.",
+                            text = "Masukkan $expectedPinLength digit PIN Owner untuk membuka menu Reset Data & Database.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
                         OutlinedTextField(
                             value = resetPinInput,
                             onValueChange = {
-                                resetPinInput = it.filter { ch -> ch.isDigit() }.take(6)
+                                resetPinInput = it.filter { ch -> ch.isDigit() }.take(expectedPinLength)
                                 resetPinError = null
                             },
-                            label = { Text("PIN Owner (6 Digit)") },
+                            label = { Text("PIN Owner ($expectedPinLength Digit)") },
                             singleLine = true,
                             visualTransformation = if (showResetPinText) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -843,7 +857,7 @@ private fun SettingsOverviewList(
                                 resetPinError = "PIN Owner salah. Silakan coba lagi."
                             }
                         },
-                        enabled = resetPinInput.length == 6,
+                        enabled = resetPinInput.length == expectedPinLength,
                         colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
                         modifier = Modifier.testTag("confirm_reset_pin_button")
                     ) {
@@ -1008,6 +1022,7 @@ private fun PengaturanDetailHost(
         PengaturanPage.TAMPILAN -> TampilanPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.KATEGORI -> KategoriManagementPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.STRUK -> StrukSettingsPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
+        PengaturanPage.PEMBAYARAN_PAJAK -> PembayaranPajakPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.NOTIFIKASI -> NotifikasiPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.RIWAYAT_BACKUP -> RiwayatBackupPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.RESTORE_DATA -> RestoreDataPanel(uiState = uiState, viewModel = viewModel)
@@ -1905,6 +1920,25 @@ private fun RiwayatBackupPanel(
 ) {
     val context = LocalContext.current
     var pendingRestore by remember { mutableStateOf<BackupFileInfo?>(null) }
+    val p = uiState.pengaturan
+    val hasCustomFolder = p.backupFolderUri.isNotBlank()
+    val currentLocationLabel = if (hasCustomFolder) {
+        p.backupFolderLabel.ifBlank { "Folder Pilihan Pengguna" }
+    } else {
+        DatabaseBackupHelper.getDefaultInternalStorageLabel()
+    }
+
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            }
+            viewModel.setBackupFolder(treeUri)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1912,6 +1946,123 @@ private fun RiwayatBackupPanel(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = SubtleGrayBg),
+            border = BorderStroke(1.dp, BorderLight),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MintContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Lokasi Penyimpanan Backup",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = InkDark
+                        )
+                        Text(
+                            text = if (hasCustomFolder) {
+                                "Lokasi manual dipilih pengguna"
+                            } else {
+                                "Otomatis tersimpan di internal handphone"
+                            },
+                            fontSize = 11.sp,
+                            color = EmeraldDeep,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = CanvasWhite,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = currentLocationLabel,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkDark,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 9.dp)
+                            .testTag("backup_location_label")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { folderPickerLauncher.launch(null) },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = CanvasWhite,
+                            contentColor = EmeraldDeep
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("pick_backup_folder_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FolderOpen,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (hasCustomFolder) "Ubah Lokasi" else "Pilih Folder Manual",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    if (hasCustomFolder) {
+                        TextButton(
+                            onClick = { viewModel.clearBackupFolder() },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("reset_backup_folder_button")
+                        ) {
+                            Text(
+                                text = "Default Internal",
+                                color = InkMuted,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         Button(
             onClick = { viewModel.backupNow(context) },
             enabled = !uiState.isBackingUp,
@@ -1959,9 +2110,10 @@ private fun RiwayatBackupPanel(
                         color = InkDark
                     )
                     Text(
-                        text = "Ketuk tombol di atas untuk membuat salinan database lokal.",
+                        text = "Ketuk tombol di atas untuk langsung menyimpan backup ke penyimpanan internal HP atau folder pilihan.",
                         color = InkMuted,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -2664,6 +2816,337 @@ private fun StrukFormContent(
     }
 }
 
+private fun formatPercentDisplay(value: Double): String {
+    val rounded = kotlin.math.round(value * 100.0) / 100.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toInt().toString()
+    } else {
+        rounded.toString()
+    }
+}
+
+@Composable
+private fun PembayaranPajakPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val context = LocalContext.current
+    val p = uiState.pengaturan
+    val launchQrisPicker = rememberSafeImagePickerLauncher(
+        onImageSelected = { uri -> viewModel.saveQrisFromUri(context, uri) },
+        onLaunchError = viewModel::showFeedback
+    )
+    val qrisBitmap = remember(p.qrisImagePath) {
+        decodeLogoImageBitmapSafely(p.qrisImagePath)
+    }
+
+    var serviceText by remember {
+        mutableStateOf(if (p.serviceChargePersen == 0.0) "" else formatPercentDisplay(p.serviceChargePersen))
+    }
+    var pajakText by remember {
+        mutableStateOf(if (p.pajakPersen == 0.0) "" else formatPercentDisplay(p.pajakPersen))
+    }
+
+    LaunchedEffect(p.serviceChargePersen) {
+        val parsed = serviceText.replace(',', '.').toDoubleOrNull() ?: 0.0
+        if (kotlin.math.abs(parsed - p.serviceChargePersen) > 0.001) {
+            serviceText = if (p.serviceChargePersen == 0.0) "" else formatPercentDisplay(p.serviceChargePersen)
+        }
+    }
+
+    LaunchedEffect(p.pajakPersen) {
+        val parsed = pajakText.replace(',', '.').toDoubleOrNull() ?: 0.0
+        if (kotlin.math.abs(parsed - p.pajakPersen) > 0.001) {
+            pajakText = if (p.pajakPersen == 0.0) "" else formatPercentDisplay(p.pajakPersen)
+        }
+    }
+
+    fun sanitizePercentInput(raw: String): String {
+        val normalized = raw.replace(',', '.')
+        val sb = StringBuilder()
+        var hasDot = false
+        for (ch in normalized) {
+            if (ch.isDigit()) {
+                sb.append(ch)
+            } else if (ch == '.' && !hasDot) {
+                hasDot = true
+                if (sb.isEmpty()) sb.append('0')
+                sb.append('.')
+            }
+        }
+        return sb.toString().take(6)
+    }
+
+    val sampleBase = 100_000L
+    val servicePct = p.serviceChargePersen.coerceIn(0.0, 100.0)
+    val pajakPct = p.pajakPersen.coerceIn(0.0, 100.0)
+    val sampleService = ((sampleBase * servicePct) / 100.0).roundToLong()
+    val samplePajak = (((sampleBase + sampleService) * pajakPct) / 100.0).roundToLong()
+    val sampleTotal = sampleBase + sampleService + samplePajak
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Pajak, Service Charge & QRIS Toko",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = InkDark
+            )
+            Text(
+                text = "Atur persentase biaya tambahan otomatis pada transaksi kasir serta gambar QRIS toko untuk pembayaran non-tunai & campuran.",
+                style = MaterialTheme.typography.bodySmall,
+                color = InkMuted
+            )
+        }
+
+        // Bagian Pajak & Service Charge
+        Card(
+            colors = CardDefaults.cardColors(containerColor = SubtleGrayBg),
+            border = BorderStroke(1.dp, BorderLight),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Persentase Biaya Tambahan",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = InkDark
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = serviceText,
+                        onValueChange = { raw ->
+                            val clean = sanitizePercentInput(raw)
+                            serviceText = clean
+                            val parsed = clean.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+                            viewModel.onServiceChargePersenChange(parsed)
+                        },
+                        label = { Text("Service Charge (%)") },
+                        placeholder = { Text("0") },
+                        suffix = { Text("%", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("service_charge_persen_input")
+                    )
+
+                    OutlinedTextField(
+                        value = pajakText,
+                        onValueChange = { raw ->
+                            val clean = sanitizePercentInput(raw)
+                            pajakText = clean
+                            val parsed = clean.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
+                            viewModel.onPajakPersenChange(parsed)
+                        },
+                        label = { Text("Pajak / PB1 (%)") },
+                        placeholder = { Text("0") },
+                        suffix = { Text("%", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pajak_persen_input")
+                    )
+                }
+
+                // Simulasi Perhitungan
+                Surface(
+                    color = CanvasWhite,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Simulasi Tagihan Rp 100.000",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldDeep
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Subtotal", fontSize = 12.sp, color = InkMuted)
+                            Text(CurrencyFormatter.formatRupiah(sampleBase), fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = InkDark)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Service (${formatPercentDisplay(servicePct)}%)", fontSize = 12.sp, color = InkMuted)
+                            Text(CurrencyFormatter.formatRupiah(sampleService), fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = InkDark)
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Pajak (${formatPercentDisplay(pajakPct)}%)", fontSize = 12.sp, color = InkMuted)
+                            Text(CurrencyFormatter.formatRupiah(samplePajak), fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = InkDark)
+                        }
+                        HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Total Tagihan", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = InkDark)
+                            Text(
+                                CurrencyFormatter.formatRupiah(sampleTotal),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldPrimary
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = viewModel::saveStrukSettingsNow,
+                    enabled = !uiState.isSavingStruk,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("save_tax_service_button")
+                ) {
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Simpan Pajak & Service", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Bagian QRIS Toko
+        Card(
+            colors = CardDefaults.cardColors(containerColor = SubtleGrayBg),
+            border = BorderStroke(1.dp, BorderLight),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Gambar QRIS Statis Toko",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = InkDark
+                )
+                Text(
+                    text = "QRIS yang diunggah akan otomatis tampil di layar Pembayaran saat memilih metode QRIS atau Campuran (Tunai + QRIS).",
+                    fontSize = 12.sp,
+                    color = InkMuted
+                )
+
+                Surface(
+                    color = CanvasWhite,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 160.dp, max = 240.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp)
+                    ) {
+                        if (qrisBitmap != null) {
+                            Image(
+                                bitmap = qrisBitmap,
+                                contentDescription = "Preview QRIS Toko",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 140.dp, max = 216.dp)
+                            )
+                        } else {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QrCode2,
+                                    contentDescription = null,
+                                    tint = InkMuted,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Text(
+                                    text = "Belum ada gambar QRIS",
+                                    fontSize = 13.sp,
+                                    color = InkMuted,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = launchQrisPicker,
+                        enabled = !uiState.isSavingQris,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("pick_qris_button")
+                    ) {
+                        if (uiState.isSavingQris) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Memproses...")
+                        } else {
+                            Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (qrisBitmap == null) "Pilih / Upload QRIS" else "Ganti QRIS")
+                        }
+                    }
+
+                    if (qrisBitmap != null) {
+                        TextButton(
+                            onClick = { viewModel.removeQris(context) },
+                            enabled = !uiState.isSavingQris,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("remove_qris_button")
+                        ) {
+                            Text("Hapus", color = TerracottaRed, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DevicePrinterPanel(
     uiState: PengaturanUiState,
@@ -3112,8 +3595,9 @@ private fun OwnerPinSubPanel(
         }
 
         val hasOwnerPin = uiState.pengaturan.hasOwnerPin()
+        val currentOwnerPinLength = uiState.pengaturan.ownerPin.length.coerceIn(5, 6)
 
-        // Kartu 1: Buat atau Ubah PIN Owner (6 Digit)
+        // Kartu 1: Buat atau Ubah PIN Owner
         Card(
             colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
             border = BorderStroke(1.dp, OutlineWarm),
@@ -3189,7 +3673,7 @@ private fun OwnerPinSubPanel(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "PIN Owner aktif. Masukkan PIN Owner saat ini jika ingin menggantinya.",
+                            text = "PIN Owner aktif ($currentOwnerPinLength digit). Masukkan PIN Owner saat ini jika ingin menggantinya.",
                             style = MaterialTheme.typography.labelMedium,
                             color = EmeraldDeep,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -3219,8 +3703,8 @@ private fun OwnerPinSubPanel(
                 if (hasOwnerPin) {
                     OutlinedTextField(
                         value = oldPinInput,
-                        onValueChange = { oldPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                        label = { Text("PIN Owner Lama (6 Digit)") },
+                        onValueChange = { oldPinInput = it.filter { ch -> ch.isDigit() }.take(currentOwnerPinLength) },
+                        label = { Text("PIN Owner Lama ($currentOwnerPinLength Digit)") },
                         singleLine = true,
                         visualTransformation = pinTransformation,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -3301,7 +3785,7 @@ private fun OwnerPinSubPanel(
                         }
                     },
                     enabled = if (hasOwnerPin) {
-                        oldPinInput.length == 6 && newPinInput.length == 6 && confirmPinInput.length == 6
+                        oldPinInput.length == currentOwnerPinLength && newPinInput.length == 6 && confirmPinInput.length == 6
                     } else {
                         namaTokoInput.isNotBlank() &&
                             newPinInput.length == 6 &&
@@ -3354,8 +3838,8 @@ private fun OwnerPinSubPanel(
                     )
                     OutlinedTextField(
                         value = securityPinConfirmInput,
-                        onValueChange = { securityPinConfirmInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                        label = { Text("PIN Owner Saat Ini (6 Digit)") },
+                        onValueChange = { securityPinConfirmInput = it.filter { ch -> ch.isDigit() }.take(currentOwnerPinLength) },
+                        label = { Text("PIN Owner Saat Ini ($currentOwnerPinLength Digit)") },
                         singleLine = true,
                         visualTransformation = if (showOwnerPinText) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -3394,7 +3878,7 @@ private fun OwnerPinSubPanel(
                                 securityAnswerInput = ""
                             }
                         },
-                        enabled = securityPinConfirmInput.length == 6 &&
+                        enabled = securityPinConfirmInput.length == currentOwnerPinLength &&
                             securityQuestionInput.isNotBlank() &&
                             securityAnswerInput.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),

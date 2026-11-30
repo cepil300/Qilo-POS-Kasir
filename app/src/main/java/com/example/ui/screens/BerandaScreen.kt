@@ -77,6 +77,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,6 +121,9 @@ fun BerandaScreen(
 
     var isCashflowExpanded by rememberSaveable { mutableStateOf(false) }
     var showCashflowInfoDialog by rememberSaveable { mutableStateOf(false) }
+    var showBukaShiftDialog by remember { mutableStateOf(false) }
+    var showTutupShiftDialog by remember { mutableStateOf(false) }
+    var showShiftHistorySheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -169,6 +173,12 @@ fun BerandaScreen(
                             verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             RingkasanHariIniSection(uiState = uiState, columns = 2)
+                            ShiftDashboardCard(
+                                shiftSummary = uiState.shiftSummary,
+                                onBukaShiftClick = { showBukaShiftDialog = true },
+                                onTutupShiftClick = { showTutupShiftDialog = true },
+                                onHistoryClick = { showShiftHistorySheet = true }
+                            )
                             OmzetBulanIniCard(
                                 uiState = uiState,
                                 onClick = onOpenMonthlyOmzetReport
@@ -199,6 +209,12 @@ fun BerandaScreen(
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 RingkasanHariIniSection(uiState = uiState, columns = 2)
+                                ShiftDashboardCard(
+                                    shiftSummary = uiState.shiftSummary,
+                                    onBukaShiftClick = { showBukaShiftDialog = true },
+                                    onTutupShiftClick = { showTutupShiftDialog = true },
+                                    onHistoryClick = { showShiftHistorySheet = true }
+                                )
                             }
                             Column(
                                 modifier = Modifier.weight(0.95f),
@@ -249,6 +265,42 @@ fun BerandaScreen(
                     Text("Mengerti", color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
                 }
             }
+        )
+    }
+
+    if (showBukaShiftDialog) {
+        val kasirName = uiState.pengaturanToko.activeKaryawanNama.ifBlank { activeRoleLabel }
+        BukaShiftDialog(
+            namaKasir = kasirName,
+            onDismiss = { showBukaShiftDialog = false },
+            onConfirm = { modalAwal, catatan ->
+                viewModel.bukaShift(modalAwal, catatan)
+                showBukaShiftDialog = false
+            }
+        )
+    }
+
+    if (showTutupShiftDialog) {
+        TutupShiftDialog(
+            shiftSummary = uiState.shiftSummary,
+            onDismiss = { showTutupShiftDialog = false },
+            onConfirm = { uangFisik, catatan ->
+                viewModel.tutupShift(uangFisik, catatan)
+                showTutupShiftDialog = false
+            }
+        )
+    }
+
+    if (showShiftHistorySheet) {
+        val allShifts = remember(uiState.shiftSummary) {
+            buildList {
+                uiState.shiftSummary.activeShift?.let { add(it) }
+                addAll(uiState.shiftSummary.recentClosedShifts.filter { it.id != uiState.shiftSummary.activeShift?.id })
+            }
+        }
+        ShiftHistorySheet(
+            shifts = allShifts,
+            onDismiss = { showShiftHistorySheet = false }
         )
     }
 }
@@ -1063,23 +1115,29 @@ private fun AktivitasTerakhirSection(
 
 @Composable
 private fun ActivityRowItem(item: BerandaActivityItem) {
-    val iconContainer = when (item.type) {
-        BerandaActivityType.PENJUALAN -> MintContainer
-        BerandaActivityType.PENGELUARAN -> TerracottaContainer
-        BerandaActivityType.WASTE -> AmberWarningContainer
+    val iconContainer = when {
+        item.isVoid -> TerracottaContainer
+        item.type == BerandaActivityType.PENJUALAN -> MintContainer
+        item.type == BerandaActivityType.PENGELUARAN -> TerracottaContainer
+        else -> AmberWarningContainer
     }
-    val iconTint = when (item.type) {
-        BerandaActivityType.PENJUALAN -> EmeraldPrimary
-        BerandaActivityType.PENGELUARAN -> TerracottaRed
-        BerandaActivityType.WASTE -> AmberWarning
+    val iconTint = when {
+        item.isVoid -> TerracottaRed
+        item.type == BerandaActivityType.PENJUALAN -> EmeraldPrimary
+        item.type == BerandaActivityType.PENGELUARAN -> TerracottaRed
+        else -> AmberWarning
     }
     val iconVector = when (item.type) {
         BerandaActivityType.PENJUALAN -> Icons.Outlined.PointOfSale
         BerandaActivityType.PENGELUARAN -> Icons.Outlined.ReceiptLong
         BerandaActivityType.WASTE -> Icons.Outlined.WarningAmber
     }
-    val amountColor = if (item.isInflow) EmeraldPrimary else TerracottaRed
-    val amountPrefix = if (item.isInflow) "+" else "-"
+    val amountColor = when {
+        item.isVoid -> InkMuted
+        item.isInflow -> EmeraldPrimary
+        else -> TerracottaRed
+    }
+    val amountPrefix = if (item.isVoid) "" else if (item.isInflow) "+" else "-"
 
     Row(
         modifier = Modifier
@@ -1107,14 +1165,35 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(
-                text = item.title,
-                color = InkDark,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = item.title,
+                    color = if (item.isVoid) InkMuted else InkDark,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp,
+                    textDecoration = if (item.isVoid) TextDecoration.LineThrough else TextDecoration.None,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (item.isVoid) {
+                    Surface(
+                        color = TerracottaContainer,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = "VOID",
+                            color = TerracottaRed,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
             Text(
                 text = item.subtitle,
                 color = InkMuted,
@@ -1132,7 +1211,8 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
                 text = "$amountPrefix${CurrencyFormatter.formatRupiah(item.amount)}",
                 color = amountColor,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp
+                fontSize = 14.sp,
+                textDecoration = if (item.isVoid) TextDecoration.LineThrough else TextDecoration.None
             )
             Text(
                 text = CurrencyFormatter.formatHourMinute(item.timestamp),

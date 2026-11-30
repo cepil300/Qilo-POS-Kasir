@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.QrCode2
@@ -57,6 +57,8 @@ import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -76,6 +78,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -102,6 +105,7 @@ import com.example.ui.theme.OutlineWarm
 import com.example.ui.theme.SageGreen
 import com.example.ui.theme.SageGreenContainer
 import com.example.ui.theme.SubtleGrayBg
+import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.theme.TextSecondaryMocha
 import com.example.ui.theme.WarmCreamSurface
@@ -126,6 +130,7 @@ fun HistoriScreen(
     var showKasKecilDialog by remember { mutableStateOf(false) }
     var showDateRangeDialog by remember { mutableStateOf(false) }
     var printerDialogTarget by remember { mutableStateOf<TransaksiWithDetails?>(null) }
+    var voidDialogTarget by remember { mutableStateOf<TransaksiWithDetails?>(null) }
     var showPortraitReceiptSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
@@ -144,10 +149,9 @@ fun HistoriScreen(
         val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Header: Laporan + Export PDF (Owner only) + Riwayat + Refresh
+            // Top Header: Laporan + Export PDF (Owner only) + Refresh
             LaporanTopHeader(
                 showExportPdf = !uiState.isKaryawanMode,
-                onOpenRiwayat = { viewModel.onSelectMainTab(LaporanMainTab.RIWAYAT) },
                 onExportPdf = { viewModel.exportPdf(context) },
                 onRefresh = viewModel::refreshLaporan
             )
@@ -216,7 +220,8 @@ fun HistoriScreen(
                                     ).show()
                                 }
                             },
-                            onPrintThermal = { twd -> printerDialogTarget = twd }
+                            onPrintThermal = { twd -> printerDialogTarget = twd },
+                            onVoidTransaksi = { twd -> voidDialogTarget = twd }
                         )
                     }
                 }
@@ -264,6 +269,21 @@ fun HistoriScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            if (!uiState.isKaryawanMode && !selected.transaksi.isVoid) {
+                                OutlinedButton(
+                                    onClick = { voidDialogTarget = selected },
+                                    border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TerracottaRed),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(36.dp)
+                                        .testTag("portrait_void_transaksi_button")
+                                ) {
+                                    Icon(Icons.Filled.Block, contentDescription = "Void Transaksi", modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Void", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
                             OutlinedButton(
                                 onClick = {
                                     PdfReceiptGenerator.generateAndShareReceiptPdf(
@@ -352,12 +372,26 @@ fun HistoriScreen(
             onDismiss = { printerDialogTarget = null }
         )
     }
+
+    voidDialogTarget?.let { twd ->
+        VoidTransaksiDialog(
+            transaksiWithDetails = twd,
+            onDismiss = { voidDialogTarget = null },
+            onConfirm = { alasan, kembalikanStok ->
+                viewModel.voidTransaksi(
+                    transaksiId = twd.transaksi.id,
+                    alasan = alasan,
+                    kembalikanStok = kembalikanStok
+                )
+                voidDialogTarget = null
+            }
+        )
+    }
 }
 
 @Composable
 private fun LaporanTopHeader(
     showExportPdf: Boolean,
-    onOpenRiwayat: () -> Unit,
     onExportPdf: () -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -383,19 +417,6 @@ private fun LaporanTopHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                IconButton(
-                    onClick = onOpenRiwayat,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("header_riwayat_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.History,
-                        contentDescription = "Riwayat Transaksi",
-                        tint = InkDark
-                    )
-                }
-
                 if (showExportPdf) {
                     Surface(
                         onClick = onExportPdf,
@@ -613,7 +634,8 @@ private fun RiwayatDetailContent(
     onSelectTransaksi: (Long) -> Unit,
     onDeleteKasKecil: (PengeluaranKas) -> Unit,
     onShareReceiptPdf: (TransaksiWithDetails) -> Unit,
-    onPrintThermal: (TransaksiWithDetails) -> Unit
+    onPrintThermal: (TransaksiWithDetails) -> Unit,
+    onVoidTransaksi: (TransaksiWithDetails) -> Unit
 ) {
     if (isPortrait) {
         Box(
@@ -676,6 +698,21 @@ private fun RiwayatDetailContent(
                                 color = EspressoDark
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (!uiState.isKaryawanMode && !selected.transaksi.isVoid) {
+                                    OutlinedButton(
+                                        onClick = { onVoidTransaksi(selected) },
+                                        border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.55f)),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TerracottaRed),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier
+                                            .height(36.dp)
+                                            .testTag("void_transaksi_button")
+                                    ) {
+                                        Icon(Icons.Filled.Block, contentDescription = "Void Transaksi", modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Void", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
                                 OutlinedButton(
                                     onClick = { onShareReceiptPdf(selected) },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
@@ -899,7 +936,8 @@ private fun TransaksiHistoryRowCard(
     onClick: () -> Unit
 ) {
     val t = twd.transaksi
-    val laba = t.totalBayar - t.totalHpp
+    val isVoid = t.isVoid
+    val laba = if (isVoid) 0L else (t.totalBayar - t.totalHpp)
 
     Surface(
         modifier = Modifier
@@ -907,10 +945,18 @@ private fun TransaksiHistoryRowCard(
             .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.medium,
-        color = if (isSelected) SageGreenContainer else SubtleGrayBg,
+        color = when {
+            isSelected -> SageGreenContainer
+            isVoid -> TerracottaContainer.copy(alpha = 0.25f)
+            else -> SubtleGrayBg
+        },
         border = BorderStroke(
             width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) SageGreen else OutlineWarm
+            color = when {
+                isSelected -> SageGreen
+                isVoid -> TerracottaRed.copy(alpha = 0.45f)
+                else -> OutlineWarm
+            }
         )
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -919,13 +965,34 @@ private fun TransaksiHistoryRowCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = t.nomorStruk,
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
-                    color = EspressoDark
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = t.nomorStruk,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = if (isVoid) InkMuted else EspressoDark,
+                        textDecoration = if (isVoid) TextDecoration.LineThrough else TextDecoration.None
+                    )
+                    if (isVoid) {
+                        Surface(
+                            color = TerracottaRed,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text(
+                                text = "VOID",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 Surface(
                     color = if (t.metodePembayaran == "Tunai") SageGreenContainer else WarmCreamSurface,
                     shape = RoundedCornerShape(50)
@@ -940,12 +1007,19 @@ private fun TransaksiHistoryRowCard(
                 }
             }
 
+            val tipeLabel = if (t.tipePesanan.isNotBlank()) {
+                if (t.nomorMeja.isNotBlank()) " • ${t.tipePesanan} (${t.nomorMeja})" else " • ${t.tipePesanan}"
+            } else ""
+
             Text(
                 text = CurrencyFormatter.formatDateTime(t.waktuTransaksi) +
                     " • Kasir: ${t.namaKasir.ifBlank { "Owner" }}" +
+                    tipeLabel +
                     if (t.namaPelanggan.isNotBlank()) " • ${t.namaPelanggan}" else "",
                 style = MaterialTheme.typography.bodySmall,
-                color = TextSecondaryMocha
+                color = TextSecondaryMocha,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
 
             Row(
@@ -961,22 +1035,32 @@ private fun TransaksiHistoryRowCard(
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = EspressoDark
+                    color = if (isVoid) InkMuted else EspressoDark,
+                    textDecoration = if (isVoid) TextDecoration.LineThrough else TextDecoration.None
                 )
                 if (!isKaryawanMode) {
-                    Text(
-                        text = "HPP: ${CurrencyFormatter.formatRupiah(t.totalHpp)}",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
-                        color = TextSecondaryMocha
-                    )
-                    Text(
-                        text = "Laba: ${CurrencyFormatter.formatRupiah(laba)}",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = SageGreen
-                    )
+                    if (isVoid) {
+                        Text(
+                            text = "Dibatalkan",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TerracottaRed
+                        )
+                    } else {
+                        Text(
+                            text = "HPP: ${CurrencyFormatter.formatRupiah(t.totalHpp)}",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 12.sp,
+                            color = TextSecondaryMocha
+                        )
+                        Text(
+                            text = "Laba: ${CurrencyFormatter.formatRupiah(laba)}",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = SageGreen
+                        )
+                    }
                 }
             }
         }
@@ -1061,9 +1145,27 @@ private fun StockLogRowCard(
     isKaryawanMode: Boolean
 ) {
     val isInputBaru = log.tipeAksi == "INPUT_STOK"
-    val badgeText = if (isInputBaru) "Input Stock" else "Restock"
-    val badgeBg = if (isInputBaru) MintContainer else SageGreenContainer
-    val badgeTextColor = if (isInputBaru) EmeraldDeep else SageGreen
+    val isOpname = log.tipeAksi == "OPNAME"
+    val isNegative = log.jumlahTambah < 0.0
+    val badgeText = when (log.tipeAksi) {
+        "INPUT_STOK" -> "Input Stock"
+        "OPNAME" -> "Stock Opname"
+        else -> "Restock"
+    }
+    val badgeBg = when {
+        isOpname && isNegative -> TerracottaContainer
+        isOpname -> AmberWarningContainer
+        isInputBaru -> MintContainer
+        else -> SageGreenContainer
+    }
+    val badgeTextColor = when {
+        isOpname && isNegative -> TerracottaRed
+        isOpname -> AmberWarning
+        isInputBaru -> EmeraldDeep
+        else -> SageGreen
+    }
+    val deltaPrefix = if (log.jumlahTambah >= 0.0) "+" else "-"
+    val deltaAbs = kotlin.math.abs(log.jumlahTambah)
 
     Surface(
         shape = MaterialTheme.shapes.medium,
@@ -1087,7 +1189,7 @@ private fun StockLogRowCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = "${log.namaItem} (+${CurrencyFormatter.formatStok(log.jumlahTambah, log.satuan)})",
+                        text = "${log.namaItem} ($deltaPrefix${CurrencyFormatter.formatStok(deltaAbs, log.satuan)})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = EspressoDark,
@@ -1309,6 +1411,107 @@ private fun CatatKasKecilDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Batal") }
+        }
+    )
+}
+
+@Composable
+private fun VoidTransaksiDialog(
+    transaksiWithDetails: TransaksiWithDetails,
+    onDismiss: () -> Unit,
+    onConfirm: (alasan: String, kembalikanStok: Boolean) -> Unit
+) {
+    val t = transaksiWithDetails.transaksi
+    var alasan by remember { mutableStateOf("") }
+    var kembalikanStok by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.Block,
+                contentDescription = null,
+                tint = TerracottaRed
+            )
+        },
+        title = {
+            Text(
+                text = "Void Transaksi ${t.nomorStruk}?",
+                fontWeight = FontWeight.Bold,
+                color = InkDark
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Surface(
+                    color = TerracottaContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Total ${CurrencyFormatter.formatRupiah(t.totalBayar)} akan dikeluarkan dari omzet, laba, dan rekonsiliasi laci.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = EspressoDark,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+
+                OutlinedTextField(
+                    value = alasan,
+                    onValueChange = { alasan = it },
+                    label = { Text("Alasan Void (Opsional)") },
+                    placeholder = { Text("Misal: Salah input menu / pelanggan batal") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("void_alasan_input")
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { kembalikanStok = !kembalikanStok }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Kembalikan Stok Terpakai",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = InkDark
+                        )
+                        Text(
+                            text = "Bahan baku & produk jadi transaksi ini akan dikembalikan ke inventori.",
+                            fontSize = 11.sp,
+                            color = InkMuted
+                        )
+                    }
+                    Switch(
+                        checked = kembalikanStok,
+                        onCheckedChange = { kembalikanStok = it },
+                        colors = SwitchDefaults.colors(checkedTrackColor = EmeraldPrimary),
+                        modifier = Modifier.testTag("void_kembalikan_stok_switch")
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(alasan, kembalikanStok) },
+                colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                modifier = Modifier.testTag("confirm_void_transaksi_button")
+            ) {
+                Text("Konfirmasi Void", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = InkMuted)
+            }
         }
     )
 }

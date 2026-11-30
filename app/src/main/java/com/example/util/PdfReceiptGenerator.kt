@@ -114,9 +114,16 @@ object PdfReceiptGenerator {
         y += 14f // divider
 
         val t = twd.transaksi
+        if (t.isVoid) {
+            y += 18f
+            if (t.alasanVoid.isNotBlank()) {
+                y += layoutHeight("Alasan Void: ${t.alasanVoid}", smallGrayPaint(), CONTENT_WIDTH) + 4f
+            }
+        }
         y += 15f // nomor struk
         y += 15f // waktu
         y += 15f // kasir
+        y += 15f // tipe pesanan
         if (t.namaPelanggan.isNotBlank()) y += 15f
         y += 15f // metode bayar
         y += 14f // divider
@@ -137,9 +144,15 @@ object PdfReceiptGenerator {
         y += 14f // divider
         y += 15f // subtotal
         if (t.diskonRupiah > 0L) y += 15f
+        if (t.serviceChargeRupiah > 0L) y += 15f
+        if (t.pajakRupiah > 0L) y += 15f
         y += 20f // TOTAL
-        y += 15f // bayar
-        if (t.metodePembayaran == "Tunai") y += 15f
+        if (t.nominalTunai > 0L && t.nominalQris > 0L) {
+            y += 30f // Tunai + QRIS split
+        } else {
+            y += 15f // bayar
+            if (t.metodePembayaran == "Tunai") y += 15f
+        }
         y += 16f // divider
 
         if (pengaturan.footerStruk.isNotBlank()) {
@@ -204,9 +217,42 @@ object PdfReceiptGenerator {
         y += 12f
 
         val t = twd.transaksi
+        if (t.isVoid) {
+            val voidPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#DC2626")
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            y += drawWrappedText(
+                canvas,
+                "*** TRANSAKSI VOID (DIBATALKAN) ***",
+                voidPaint,
+                MARGIN_X,
+                y,
+                CONTENT_WIDTH,
+                Layout.Alignment.ALIGN_CENTER
+            ) + 2f
+            if (t.alasanVoid.isNotBlank()) {
+                y += drawWrappedText(
+                    canvas,
+                    "Alasan: ${t.alasanVoid} (${t.voidOleh.ifBlank { "Owner" }})",
+                    smallGrayPaint(),
+                    MARGIN_X,
+                    y,
+                    CONTENT_WIDTH,
+                    Layout.Alignment.ALIGN_CENTER
+                ) + 4f
+            }
+        }
         y += drawKeyValueRow(canvas, "No. Struk", t.nomorStruk, y, bold = true)
         y += drawKeyValueRow(canvas, "Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi), y)
         y += drawKeyValueRow(canvas, "Kasir", t.namaKasir.ifBlank { "Owner" }, y)
+        val tipeDisplay = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
+            "${t.tipePesanan} (Meja ${t.nomorMeja})"
+        } else {
+            t.tipePesanan.ifBlank { "Dine-In" }
+        }
+        y += drawKeyValueRow(canvas, "Tipe", tipeDisplay, y)
         if (t.namaPelanggan.isNotBlank()) {
             y += drawKeyValueRow(canvas, "Pelanggan", t.namaPelanggan, y)
         }
@@ -275,12 +321,33 @@ object PdfReceiptGenerator {
         if (t.diskonRupiah > 0L) {
             y += drawKeyValueRow(canvas, "Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", y)
         }
+        if (t.serviceChargeRupiah > 0L) {
+            y += drawKeyValueRow(
+                canvas,
+                "Service (${formatPct(t.serviceChargePersen)}%)",
+                CurrencyFormatter.formatRupiah(t.serviceChargeRupiah),
+                y
+            )
+        }
+        if (t.pajakRupiah > 0L) {
+            y += drawKeyValueRow(
+                canvas,
+                "Pajak (${formatPct(t.pajakPersen)}%)",
+                CurrencyFormatter.formatRupiah(t.pajakRupiah),
+                y
+            )
+        }
         y += 3f
         y += drawTotalRow(canvas, "TOTAL AKHIR", CurrencyFormatter.formatRupiah(t.totalBayar), y)
         y += 2f
-        y += drawKeyValueRow(canvas, "Bayar (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), y)
-        if (t.metodePembayaran == "Tunai") {
-            y += drawKeyValueRow(canvas, "Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), y, bold = true)
+        if (t.nominalTunai > 0L && t.nominalQris > 0L) {
+            y += drawKeyValueRow(canvas, "Bayar Tunai", CurrencyFormatter.formatRupiah(t.nominalTunai), y)
+            y += drawKeyValueRow(canvas, "Bayar QRIS", CurrencyFormatter.formatRupiah(t.nominalQris), y)
+        } else {
+            y += drawKeyValueRow(canvas, "Bayar (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), y)
+            if (t.metodePembayaran == "Tunai") {
+                y += drawKeyValueRow(canvas, "Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), y, bold = true)
+            }
         }
 
         y += 6f
@@ -424,5 +491,9 @@ object PdfReceiptGenerator {
         val maxH = 54f
         val ratio = minOf(maxW / bitmap.width.toFloat(), maxH / bitmap.height.toFloat(), 1f)
         return (bitmap.width * ratio) to (bitmap.height * ratio)
+    }
+
+    private fun formatPct(value: Double): String {
+        return if (value % 1.0 == 0.0) value.toInt().toString() else String.format(java.util.Locale.US, "%.1f", value)
     }
 }

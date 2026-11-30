@@ -78,6 +78,7 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.OutlineWarm
 import com.example.ui.theme.SageGreen
 import com.example.ui.theme.SageGreenContainer
+import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.theme.TextSecondaryMocha
 import com.example.ui.theme.WarmCreamSurface
@@ -189,12 +190,45 @@ fun ReceiptPreviewCard(
                 }
             }
 
+            if (t.isVoid) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Surface(
+                    color = TerracottaContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "TRANSAKSI VOID / DIBATALKAN",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = TerracottaRed
+                        )
+                        val reason = t.alasanVoid.ifBlank { "Tanpa alasan" }
+                        val by = t.voidOleh.ifBlank { "Owner" }
+                        Text(
+                            text = "Oleh $by • Alasan: $reason",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EspressoDark
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(10.dp))
             HorizontalDivider(color = OutlineWarm)
             Spacer(modifier = Modifier.height(8.dp))
 
             ReceiptMetaRow("Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi))
             ReceiptMetaRow("Kasir", t.namaKasir.ifBlank { "Owner" })
+            if (t.tipePesanan.isNotBlank()) {
+                val tipeStr = if (t.nomorMeja.isNotBlank()) "${t.tipePesanan} • Meja ${t.nomorMeja}" else t.tipePesanan
+                ReceiptMetaRow("Tipe Pesanan", tipeStr)
+            }
             ReceiptMetaRow("Metode", t.metodePembayaran)
             if (t.namaPelanggan.isNotBlank()) {
                 ReceiptMetaRow("Pelanggan", t.namaPelanggan)
@@ -257,12 +291,36 @@ fun ReceiptPreviewCard(
             if (t.diskonRupiah > 0L) {
                 ReceiptMoneyRow("Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", false, valueColor = TerracottaRed)
             }
+            if (t.serviceChargeRupiah > 0L) {
+                ReceiptMoneyRow(
+                    "Service (${formatReceiptPercent(t.serviceChargePersen)}%)",
+                    CurrencyFormatter.formatRupiah(t.serviceChargeRupiah),
+                    false
+                )
+            }
+            if (t.pajakRupiah > 0L) {
+                ReceiptMoneyRow(
+                    "Pajak (${formatReceiptPercent(t.pajakPersen)}%)",
+                    CurrencyFormatter.formatRupiah(t.pajakRupiah),
+                    false
+                )
+            }
             Spacer(modifier = Modifier.height(4.dp))
-            ReceiptMoneyRow("TOTAL BAYAR", CurrencyFormatter.formatRupiah(t.totalBayar), true)
+            ReceiptMoneyRow(
+                if (t.isVoid) "TOTAL (VOID)" else "TOTAL BAYAR",
+                CurrencyFormatter.formatRupiah(t.totalBayar),
+                true,
+                valueColor = if (t.isVoid) TerracottaRed else EspressoDark
+            )
             Spacer(modifier = Modifier.height(4.dp))
-            ReceiptMoneyRow("Diterima (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), false)
-            if (t.metodePembayaran == "Tunai") {
-                ReceiptMoneyRow("Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), true, valueColor = SageGreen)
+            if (t.nominalTunai > 0L && t.nominalQris > 0L) {
+                ReceiptMoneyRow("Bayar Tunai", CurrencyFormatter.formatRupiah(t.nominalTunai), false)
+                ReceiptMoneyRow("Bayar QRIS", CurrencyFormatter.formatRupiah(t.nominalQris), false)
+            } else {
+                ReceiptMoneyRow("Diterima (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), false)
+                if (t.metodePembayaran == "Tunai") {
+                    ReceiptMoneyRow("Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), true, valueColor = SageGreen)
+                }
             }
 
             if (pengaturanToko.footerStruk.isNotBlank()) {
@@ -352,17 +410,17 @@ fun ReceiptPreviewCard(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "Laba Kotor Transaksi",
+                                    text = if (t.isVoid) "Laba Kotor (VOID)" else "Laba Kotor Transaksi",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = SageGreen
+                                    color = if (t.isVoid) TerracottaRed else SageGreen
                                 )
                                 Text(
-                                    text = CurrencyFormatter.formatRupiah(t.totalBayar - t.totalHpp),
+                                    text = if (t.isVoid) "Rp 0" else CurrencyFormatter.formatRupiah(t.totalBayar - t.totalHpp),
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,
-                                    color = SageGreen
+                                    color = if (t.isVoid) TerracottaRed else SageGreen
                                 )
                             }
                         }
@@ -411,6 +469,10 @@ private fun ReceiptMoneyRow(
             color = valueColor
         )
     }
+}
+
+private fun formatReceiptPercent(value: Double): String {
+    return if (value % 1.0 == 0.0) value.toInt().toString() else String.format(java.util.Locale.getDefault(), "%.1f", value)
 }
 
 @Composable

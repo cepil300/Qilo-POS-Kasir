@@ -1,0 +1,812 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.outlined.AccessTime
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.entity.ShiftKasir
+import com.example.data.local.entity.ShiftLiveSummary
+import com.example.ui.theme.AmberWarning
+import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.BorderLight
+import com.example.ui.theme.CanvasWhite
+import com.example.ui.theme.EmeraldDeep
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.MintContainer
+import com.example.ui.theme.NeutralChipSurface
+import com.example.ui.theme.SubtleGrayBg
+import com.example.ui.theme.TerracottaContainer
+import com.example.ui.theme.TerracottaRed
+import com.example.util.CurrencyFormatter
+
+@Composable
+fun ShiftDashboardCard(
+    shiftSummary: ShiftLiveSummary,
+    onBukaShiftClick: () -> Unit,
+    onTutupShiftClick: () -> Unit,
+    onHistoryClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isOpen = shiftSummary.isShiftOpen
+    val active = shiftSummary.activeShift
+    val lastClosed = shiftSummary.recentClosedShifts.firstOrNull { it.status == "TUTUP" }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = CanvasWhite),
+        border = BorderStroke(
+            1.dp,
+            if (isOpen) EmeraldPrimary.copy(alpha = 0.35f) else BorderLight
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("shift_dashboard_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (isOpen) MintContainer else AmberWarningContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isOpen) Icons.Filled.LockOpen else Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = if (isOpen) EmeraldDeep else AmberWarning,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Shift Kasir",
+                            color = InkDark,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
+                        Surface(
+                            color = if (isOpen) MintContainer else NeutralChipSurface,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text(
+                                text = if (isOpen) "Aktif" else "Tutup",
+                                color = if (isOpen) EmeraldDeep else InkMuted,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = if (isOpen && active != null) {
+                            "Kasir: ${active.namaKasir} • Buka ${CurrencyFormatter.formatHourMinute(active.waktuBuka)}"
+                        } else if (lastClosed != null) {
+                            "Terakhir ditutup ${CurrencyFormatter.formatDateTime(lastClosed.waktuTutup)}"
+                        } else {
+                            "Buka shift untuk melacak modal laci & rekonsiliasi"
+                        },
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onHistoryClick,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BorderLight),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .testTag("shift_history_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.History,
+                        contentDescription = "Riwayat Shift",
+                        tint = InkDark,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Riwayat",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkDark
+                    )
+                }
+            }
+
+            if (isOpen) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SubtleGrayBg,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Uang Tunai Diharapkan di Laci",
+                                fontSize = 12.sp,
+                                color = InkMuted
+                            )
+                            Text(
+                                text = CurrencyFormatter.formatRupiah(shiftSummary.uangDiharapkan),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = EmeraldDeep
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Modal: ${CurrencyFormatter.formatRupiahCompact(shiftSummary.modalAwal)}",
+                                fontSize = 11.sp,
+                                color = InkMuted
+                            )
+                            Text(
+                                text = "Tunai +${CurrencyFormatter.formatRupiahCompact(shiftSummary.penjualanTunai)} • ${shiftSummary.jumlahTransaksi} trx",
+                                fontSize = 11.sp,
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            Button(
+                onClick = if (isOpen) onTutupShiftClick else onBukaShiftClick,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isOpen) TerracottaRed else EmeraldPrimary,
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag(if (isOpen) "tutup_shift_button" else "buka_shift_button")
+            ) {
+                Icon(
+                    imageVector = if (isOpen) Icons.Outlined.Lock else Icons.Filled.LockOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (isOpen) "Tutup Shift & Hitung Laci" else "Buka Shift Kasir",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun KasirShiftStatusChip(
+    shiftSummary: ShiftLiveSummary,
+    onClick: () -> Unit,
+    onHistoryClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isOpen = shiftSummary.isShiftOpen
+    val active = shiftSummary.activeShift
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(12.dp),
+            color = if (isOpen) MintContainer else AmberWarningContainer,
+            border = BorderStroke(
+                1.dp,
+                if (isOpen) EmeraldPrimary.copy(alpha = 0.35f) else AmberWarning.copy(alpha = 0.45f)
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 44.dp)
+                .testTag("kasir_shift_status_chip")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (isOpen) Icons.Filled.PointOfSale else Icons.Outlined.Lock,
+                        contentDescription = null,
+                        tint = if (isOpen) EmeraldDeep else AmberWarning,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (isOpen && active != null) {
+                            "Shift ${active.namaKasir} • Laci ${CurrencyFormatter.formatRupiahCompact(shiftSummary.uangDiharapkan)}"
+                        } else {
+                            "Shift belum dibuka • Ketuk untuk Buka Shift"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isOpen) EmeraldDeep else InkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = if (isOpen) "Tutup" else "Buka",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isOpen) TerracottaRed else EmeraldDeep,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+        }
+
+        Surface(
+            onClick = onHistoryClick,
+            shape = RoundedCornerShape(12.dp),
+            color = CanvasWhite,
+            border = BorderStroke(1.dp, BorderLight),
+            modifier = Modifier
+                .size(44.dp)
+                .testTag("kasir_shift_history_button")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Filled.History,
+                    contentDescription = "Riwayat Shift Kasir",
+                    tint = InkDark,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BukaShiftDialog(
+    namaKasir: String,
+    onDismiss: () -> Unit,
+    onConfirm: (Long, String) -> Unit
+) {
+    var modalText by remember { mutableStateOf("200000") }
+    var catatanText by remember { mutableStateOf("") }
+    val modalVal = modalText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LockOpen,
+                    contentDescription = null,
+                    tint = EmeraldPrimary
+                )
+                Text("Buka Shift Kasir", fontWeight = FontWeight.Bold, color = InkDark)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Kasir bertugas: ${namaKasir.ifBlank { "Owner" }}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmeraldDeep
+                )
+                OutlinedTextField(
+                    value = modalText,
+                    onValueChange = { modalText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Modal Awal Laci (Rp)") },
+                    prefix = { Text("Rp ", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("buka_shift_modal_input")
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(0L, 100_000L, 200_000L, 300_000L, 500_000L).forEach { preset ->
+                        Surface(
+                            onClick = { modalText = preset.toString() },
+                            shape = RoundedCornerShape(50),
+                            color = if (modalVal == preset) MintContainer else NeutralChipSurface,
+                            border = BorderStroke(
+                                1.dp,
+                                if (modalVal == preset) EmeraldPrimary else BorderLight
+                            )
+                        ) {
+                            Text(
+                                text = if (preset == 0L) "Rp 0" else CurrencyFormatter.formatRupiahCompact(preset),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (modalVal == preset) EmeraldDeep else InkDark,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = catatanText,
+                    onValueChange = { catatanText = it },
+                    label = { Text("Catatan Buka Shift (Opsional)") },
+                    placeholder = { Text("Misal: Shift Pagi, uang receh lengkap") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("buka_shift_catatan_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(modalVal, catatanText) },
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_buka_shift_button")
+            ) {
+                Text("Buka Shift", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = InkMuted)
+            }
+        }
+    )
+}
+
+@Composable
+fun TutupShiftDialog(
+    shiftSummary: ShiftLiveSummary,
+    onDismiss: () -> Unit,
+    onConfirm: (Long, String) -> Unit
+) {
+    var fisikText by remember(shiftSummary.activeShift?.id) {
+        mutableStateOf(shiftSummary.uangDiharapkan.coerceAtLeast(0L).toString())
+    }
+    var catatanText by remember { mutableStateOf("") }
+    val fisikVal = fisikText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+    val selisih = fisikVal - shiftSummary.uangDiharapkan
+    val active = shiftSummary.activeShift
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = TerracottaRed
+                )
+                Text("Tutup Shift & Hitung Laci", fontWeight = FontWeight.Bold, color = InkDark)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (active != null) {
+                    Text(
+                        text = "Kasir: ${active.namaKasir} • Buka ${CurrencyFormatter.formatDateTime(active.waktuBuka)}",
+                        fontSize = 12.sp,
+                        color = InkMuted
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SubtleGrayBg,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ShiftKeyValueRow("Modal Awal", CurrencyFormatter.formatRupiah(shiftSummary.modalAwal))
+                        ShiftKeyValueRow("Penjualan Tunai", "+${CurrencyFormatter.formatRupiah(shiftSummary.penjualanTunai)}", EmeraldPrimary)
+                        ShiftKeyValueRow("Penjualan QRIS (Non-Tunai)", CurrencyFormatter.formatRupiah(shiftSummary.penjualanQris), InkMuted)
+                        ShiftKeyValueRow("Kas Kecil Tunai", "-${CurrencyFormatter.formatRupiah(shiftSummary.kasKecilCash)}", TerracottaRed)
+                        HorizontalDivider(color = BorderLight)
+                        ShiftKeyValueRow(
+                            label = "Uang Tunai Diharapkan",
+                            value = CurrencyFormatter.formatRupiah(shiftSummary.uangDiharapkan),
+                            valueColor = EmeraldDeep,
+                            bold = true
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = fisikText,
+                    onValueChange = { fisikText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text("Uang Fisik Aktual di Laci (Rp)") },
+                    prefix = { Text("Rp ", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tutup_shift_fisik_input")
+                )
+
+                val selisihBg = when {
+                    selisih == 0L -> MintContainer
+                    selisih > 0L -> MintContainer
+                    else -> TerracottaContainer
+                }
+                val selisihColor = when {
+                    selisih >= 0L -> EmeraldDeep
+                    else -> TerracottaRed
+                }
+                val selisihLabel = when {
+                    selisih == 0L -> "Klop (Rp 0)"
+                    selisih > 0L -> "Lebih +${CurrencyFormatter.formatRupiah(selisih)}"
+                    else -> "Kurang -${CurrencyFormatter.formatRupiah(-selisih)}"
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = selisihBg,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Selisih Kas Laci",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkDark
+                        )
+                        Text(
+                            text = selisihLabel,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = selisihColor
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = catatanText,
+                    onValueChange = { catatanText = it },
+                    label = { Text("Catatan Tutup Shift (Opsional)") },
+                    placeholder = { Text("Misal: Setor ke brankas / selisih kembalian") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tutup_shift_catatan_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(fisikVal, catatanText) },
+                colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("confirm_tutup_shift_button")
+            ) {
+                Text("Tutup Shift", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal", color = InkMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ShiftKeyValueRow(
+    label: String,
+    value: String,
+    valueColor: Color = InkDark,
+    bold: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = if (bold) 13.sp else 12.sp,
+            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            color = if (bold) InkDark else InkMuted
+        )
+        Text(
+            text = value,
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = if (bold) 14.sp else 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = valueColor
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ShiftHistorySheet(
+    shifts: List<ShiftKasir>,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = CanvasWhite,
+        modifier = Modifier.testTag("shift_history_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 580.dp)
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Riwayat Shift Kasir",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark
+                    )
+                    Text(
+                        text = "${shifts.size} catatan shift tersimpan",
+                        fontSize = 12.sp,
+                        color = InkMuted
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Tutup Riwayat Shift", tint = InkDark)
+                }
+            }
+
+            HorizontalDivider(color = BorderLight)
+
+            if (shifts.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Belum ada riwayat shift kasir.",
+                        color = InkMuted,
+                        fontSize = 14.sp
+                    )
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(shifts, key = { it.id }) { shift ->
+                        val isOpen = shift.status == "BUKA"
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = SubtleGrayBg,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isOpen) EmeraldPrimary.copy(alpha = 0.45f) else BorderLight
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.AccessTime,
+                                            contentDescription = null,
+                                            tint = if (isOpen) EmeraldPrimary else InkMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = shift.namaKasir,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp,
+                                            color = InkDark
+                                        )
+                                    }
+                                    Surface(
+                                        color = if (isOpen) MintContainer else NeutralChipSurface,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text(
+                                            text = if (isOpen) "SEDANG BUKA" else "DITUTUP",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isOpen) EmeraldDeep else InkMuted,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
+                                    text = if (isOpen) {
+                                        "Buka: ${CurrencyFormatter.formatDateTime(shift.waktuBuka)}"
+                                    } else {
+                                        "${CurrencyFormatter.formatDateTime(shift.waktuBuka)} → ${CurrencyFormatter.formatHourMinute(shift.waktuTutup)}"
+                                    },
+                                    fontSize = 12.sp,
+                                    color = InkMuted
+                                )
+
+                                ShiftKeyValueRow("Modal Awal", CurrencyFormatter.formatRupiah(shift.modalAwal))
+                                if (!isOpen) {
+                                    ShiftKeyValueRow(
+                                        "Penjualan (${shift.jumlahTransaksi} trx)",
+                                        CurrencyFormatter.formatRupiah(shift.totalPenjualanTunai + shift.totalPenjualanQris)
+                                    )
+                                    ShiftKeyValueRow("Diharapkan di Laci", CurrencyFormatter.formatRupiah(shift.uangDiharapkan))
+                                    ShiftKeyValueRow("Fisik Aktual", CurrencyFormatter.formatRupiah(shift.uangFisikAkhir))
+                                    val selisihColor = if (shift.selisih >= 0L) EmeraldDeep else TerracottaRed
+                                    val selisihStr = when {
+                                        shift.selisih == 0L -> "Klop (Rp 0)"
+                                        shift.selisih > 0L -> "+${CurrencyFormatter.formatRupiah(shift.selisih)}"
+                                        else -> "-${CurrencyFormatter.formatRupiah(-shift.selisih)}"
+                                    }
+                                    ShiftKeyValueRow("Selisih", selisihStr, selisihColor, bold = true)
+                                }
+                                if (shift.catatanBuka.isNotBlank() || shift.catatanTutup.isNotBlank()) {
+                                    val note = listOfNotNull(
+                                        shift.catatanBuka.takeIf { it.isNotBlank() }?.let { "Buka: $it" },
+                                        shift.catatanTutup.takeIf { it.isNotBlank() }?.let { "Tutup: $it" }
+                                    ).joinToString(" • ")
+                                    Text(
+                                        text = note,
+                                        fontSize = 11.sp,
+                                        color = InkMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -13,13 +13,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NorthEast
@@ -44,11 +49,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDateRangePickerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +89,8 @@ import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.viewmodel.HistoriUiState
+import com.example.ui.viewmodel.MenuSalesRankStat
+import com.example.ui.viewmodel.PeriodeFilter
 import com.example.util.CurrencyFormatter
 
 @Composable
@@ -525,6 +536,7 @@ fun LaporanRingkasanContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LaporanPenjualanContent(
     uiState: HistoriUiState,
@@ -532,6 +544,7 @@ fun LaporanPenjualanContent(
     modifier: Modifier = Modifier
 ) {
     val s = uiState.summary
+    var showPenjualanMenuSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -598,6 +611,25 @@ fun LaporanPenjualanContent(
             }
         }
 
+        // Grafik Tren Penjualan (Canvas)
+        item {
+            val isSingleDay = uiState.selectedPeriod == PeriodeFilter.HARI_INI ||
+                uiState.selectedPeriod == PeriodeFilter.KEMARIN ||
+                (uiState.customEndMillis - uiState.customStartMillis) <= 26L * 60L * 60L * 1000L
+            SalesTrendCard(
+                points = uiState.salesTrend,
+                periodLabel = uiState.periodDisplayLabel,
+                isSingleDay = isSingleDay
+            )
+        }
+
+        // Performa Kasir (Khusus Owner)
+        if (!uiState.isKaryawanMode) {
+            item {
+                PerformaKasirCard(stats = uiState.cashierPerformance)
+            }
+        }
+
         // Laba / Penjualan per Produk
         item {
             LaporanSectionCard(
@@ -651,46 +683,108 @@ fun LaporanPenjualanContent(
             }
         }
 
-        // Menu Belum Terjual
+        // Penjualan Menu (3 Paling Sering Dipesan & 3 Paling Jarang Dipesan)
         item {
             LaporanSectionCard(
                 icon = Icons.Outlined.Inventory2,
-                title = "Menu Belum Terjual",
-                countBadge = "${uiState.menuBelumTerjual.size}"
-            ) {
-                if (uiState.menuBelumTerjual.isEmpty()) {
-                    Text("Semua menu sudah memiliki penjualan pada periode ini.", fontSize = 13.sp, color = InkMuted)
+                title = "Penjualan Menu",
+                subtitle = "Ketuk judul untuk lihat urutan lengkap",
+                countBadge = "${uiState.penjualanMenuUrut.size} menu",
+                onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                    { showPenjualanMenuSheet = true }
                 } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        uiState.menuBelumTerjual.forEachIndexed { idx, menu ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                    null
+                },
+                headerTestTag = "penjualan_menu_header"
+            ) {
+                if (uiState.penjualanMenuUrut.isEmpty()) {
+                    Text(
+                        text = "Belum ada daftar menu yang terdaftar.",
+                        fontSize = 13.sp,
+                        color = InkMuted
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        // Bagian Atas: 3 Menu Paling Sering Dipesan
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MintContainer
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = menu.namaMenu,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = InkDark
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.TrendingUp,
+                                        contentDescription = null,
+                                        tint = EmeraldDeep,
+                                        modifier = Modifier.size(14.dp)
                                     )
                                     Text(
-                                        text = menu.kategori,
+                                        text = "3 Paling Sering Dipesan",
                                         fontSize = 12.sp,
-                                        color = InkMuted
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldDeep
                                     )
                                 }
-                                Text(
-                                    text = CurrencyFormatter.formatRupiah(menu.hargaJual),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Medium,
-                                    fontSize = 13.sp,
-                                    color = InkDark
-                                )
                             }
-                            if (idx < uiState.menuBelumTerjual.lastIndex) {
-                                HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
+
+                            uiState.menuPalingSeringDipesan.forEachIndexed { idx, menu ->
+                                MenuRankSummaryRow(
+                                    rank = idx + 1,
+                                    menu = menu,
+                                    badgeBg = MintContainer,
+                                    badgeTextColor = EmeraldDeep,
+                                    qtyColor = if (menu.qtyTerjual > 0) EmeraldPrimary else InkMuted
+                                )
+                                if (idx < uiState.menuPalingSeringDipesan.lastIndex) {
+                                    HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = BorderLight)
+
+                        // Bagian Bawah: 3 Menu Paling Jarang Dipesan
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = AmberWarningContainer
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.SouthWest,
+                                        contentDescription = null,
+                                        tint = AmberWarning,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "3 Paling Jarang Dipesan",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AmberWarning
+                                    )
+                                }
+                            }
+
+                            uiState.menuPalingJarangDipesan.forEachIndexed { idx, menu ->
+                                val isZero = menu.qtyTerjual == 0
+                                MenuRankSummaryRow(
+                                    rank = idx + 1,
+                                    menu = menu,
+                                    badgeBg = if (isZero) TerracottaContainer else AmberWarningContainer,
+                                    badgeTextColor = if (isZero) TerracottaRed else AmberWarning,
+                                    qtyColor = if (isZero) TerracottaRed else AmberWarning
+                                )
+                                if (idx < uiState.menuPalingJarangDipesan.lastIndex) {
+                                    HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
+                                }
                             }
                         }
                     }
@@ -795,6 +889,168 @@ fun LaporanPenjualanContent(
                 )
             }
         }
+    }
+
+    if (showPenjualanMenuSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPenjualanMenuSheet = false },
+            sheetState = sheetState,
+            containerColor = CanvasWhite,
+            modifier = Modifier.testTag("penjualan_menu_full_list_sheet")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 580.dp)
+                    .navigationBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Urutan Penjualan Menu",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark
+                        )
+                        Text(
+                            text = "Paling sering dipesan hingga paling jarang (${uiState.periodDisplayLabel})",
+                            fontSize = 12.sp,
+                            color = InkMuted
+                        )
+                    }
+                    IconButton(
+                        onClick = { showPenjualanMenuSheet = false },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("close_penjualan_menu_sheet_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Tutup Urutan Penjualan Menu",
+                            tint = InkDark
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = BorderLight)
+
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(
+                        items = uiState.penjualanMenuUrut,
+                        key = { _, item -> item.menuId }
+                    ) { idx, menu ->
+                        val isTopThree = idx < 3 && menu.qtyTerjual > 0
+                        val isZero = menu.qtyTerjual == 0
+                        val badgeBg = when {
+                            isTopThree -> MintContainer
+                            isZero -> TerracottaContainer
+                            else -> NeutralChipSurface
+                        }
+                        val badgeTextColor = when {
+                            isTopThree -> EmeraldDeep
+                            isZero -> TerracottaRed
+                            else -> InkMuted
+                        }
+                        val qtyColor = when {
+                            menu.qtyTerjual > 0 -> EmeraldPrimary
+                            else -> TerracottaRed
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            MenuRankSummaryRow(
+                                rank = idx + 1,
+                                menu = menu,
+                                badgeBg = badgeBg,
+                                badgeTextColor = badgeTextColor,
+                                qtyColor = qtyColor,
+                                showOmzetIfSold = true
+                            )
+                            if (idx < uiState.penjualanMenuUrut.lastIndex) {
+                                HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuRankSummaryRow(
+    rank: Int,
+    menu: MenuSalesRankStat,
+    badgeBg: Color,
+    badgeTextColor: Color,
+    qtyColor: Color,
+    showOmzetIfSold: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(badgeBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "#$rank",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = badgeTextColor
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = menu.namaMenu,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = InkDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val subtitle = buildString {
+                append(menu.kategori)
+                append(" • ")
+                append(CurrencyFormatter.formatRupiah(menu.hargaJual))
+                if (showOmzetIfSold && menu.qtyTerjual > 0) {
+                    append(" • Omzet ")
+                    append(CurrencyFormatter.formatRupiah(menu.totalPenjualan))
+                }
+            }
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = InkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Text(
+            text = "${menu.qtyTerjual}x dipesan",
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = qtyColor
+        )
     }
 }
 
@@ -910,6 +1166,9 @@ private fun LaporanSectionCard(
     icon: ImageVector,
     title: String,
     countBadge: String?,
+    subtitle: String? = null,
+    onHeaderClick: (() -> Unit)? = null,
+    headerTestTag: String? = null,
     content: @Composable () -> Unit
 ) {
     Card(
@@ -923,12 +1182,30 @@ private fun LaporanSectionCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val headerModifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .let { base ->
+                    if (onHeaderClick != null) {
+                        base
+                            .minimumInteractiveComponentSize()
+                            .clickable(onClick = onHeaderClick)
+                            .padding(vertical = 4.dp)
+                    } else {
+                        base
+                    }
+                }
+                .let { base ->
+                    if (headerTestTag != null) base.testTag(headerTestTag) else base
+                }
+
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = headerModifier,
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -946,20 +1223,43 @@ private fun LaporanSectionCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Text(
-                        text = title,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = title,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark
+                        )
+                        if (subtitle != null) {
+                            Text(
+                                text = subtitle,
+                                fontSize = 11.sp,
+                                color = EmeraldPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
                 }
-                if (countBadge != null) {
-                    Text(
-                        text = countBadge,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = InkMuted
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (countBadge != null) {
+                        Text(
+                            text = countBadge,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkMuted
+                        )
+                    }
+                    if (onHeaderClick != null) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Lihat urutan lengkap $title",
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
             content()

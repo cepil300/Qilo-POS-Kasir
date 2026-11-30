@@ -17,7 +17,13 @@ import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.ResepAddOn
 import com.example.data.local.entity.ResepMenu
 import kotlinx.coroutines.flow.Flow
+import kotlin.math.abs
 import kotlin.math.roundToLong
+
+data class OpnameProdukEntry(
+    val menuId: Long,
+    val stokFisik: Double
+)
 
 @Dao
 interface MenuDao {
@@ -60,6 +66,34 @@ interface MenuDao {
 
     @Query("UPDATE menu SET stokLangsung = :stokBaru WHERE id = :menuId")
     suspend fun updateStokLangsung(menuId: Long, stokBaru: Double)
+
+    @Transaction
+    suspend fun updateProdukJadiStok(
+        menuId: Long,
+        nama: String,
+        stokBaru: Double,
+        hppBaru: Long,
+        stokMinimumBaru: Double
+    ): Menu {
+        val cleanNama = nama.trim()
+        require(cleanNama.isNotEmpty()) { "Nama produk jadi wajib diisi" }
+        require(stokBaru >= 0.0) { "Stok tidak boleh negatif" }
+        require(hppBaru >= 0L) { "Harga modal tidak boleh negatif" }
+        require(stokMinimumBaru >= 0.0) { "Batas minimum tidak boleh negatif" }
+
+        val existing = getMenuById(menuId)
+            ?: throw IllegalArgumentException("Produk jadi tidak ditemukan")
+        require(existing.isProdukJadi) { "Menu ini bukan produk jadi" }
+
+        val updated = existing.copy(
+            nama = cleanNama,
+            stokLangsung = stokBaru,
+            hppLangsung = hppBaru,
+            stokMinimumLangsung = stokMinimumBaru
+        )
+        updateMenu(updated)
+        return updated
+    }
 
     @Insert
     suspend fun insertLogWaste(logWaste: LogWaste): Long
@@ -304,5 +338,37 @@ interface MenuDao {
             insertResepAddOn(resepEntities)
         }
         return targetId
+    }
+
+    @Transaction
+    suspend fun stockOpnameMassalProdukJadi(entries: List<OpnameProdukEntry>): Int {
+        val now = System.currentTimeMillis()
+        var updatedCount = 0
+        for (entry in entries) {
+            val existing = getMenuById(entry.menuId) ?: continue
+            if (!existing.isProdukJadi) continue
+            val stokBaru = entry.stokFisik.coerceAtLeast(0.0)
+            val stokLama = existing.stokLangsung.coerceAtLeast(0.0)
+            val delta = stokBaru - stokLama
+            if (abs(delta) <= 1e-6) continue
+
+            updateStokLangsung(existing.id, stokBaru)
+            insertLogStok(
+                LogStok(
+                    itemId = existing.id,
+                    namaItem = existing.nama,
+                    satuan = "pcs",
+                    tipeAksi = "OPNAME",
+                    kategoriItem = "Produk Jadi",
+                    jumlahTambah = delta,
+                    stokSebelum = stokLama,
+                    stokSesudah = stokBaru,
+                    totalHargaBeli = 0L,
+                    waktu = now
+                )
+            )
+            updatedCount++
+        }
+        return updatedCount
     }
 }

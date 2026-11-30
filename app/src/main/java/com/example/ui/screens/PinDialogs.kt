@@ -139,6 +139,7 @@ fun SwitchModeDialog(
                     OwnerPinNumpadContent(
                         activeKaryawanNama = pengaturan.activeKaryawanNama,
                         lockedTargetLabel = lockedTargetLabel,
+                        expectedPinLength = pengaturan.ownerPin.length.coerceIn(5, 6),
                         onVerifyOwnerPin = onVerifyOwnerPin,
                         onSwitchToAccountPicker = onSwitchToAccountPicker,
                         onDismiss = onDismiss
@@ -606,6 +607,7 @@ private fun OwnerToKaryawanSelectorContent(
 private fun OwnerPinNumpadContent(
     activeKaryawanNama: String,
     lockedTargetLabel: String?,
+    expectedPinLength: Int = 6,
     onVerifyOwnerPin: suspend (String) -> Boolean,
     onSwitchToAccountPicker: (() -> Unit)?,
     onDismiss: () -> Unit
@@ -616,11 +618,11 @@ private fun OwnerPinNumpadContent(
     var isVerifying by remember { mutableStateOf(false) }
 
     fun appendDigit(digit: Char) {
-        if (isVerifying || pinInput.length >= 6) return
+        if (isVerifying || pinInput.length >= expectedPinLength) return
         pinError = null
         val updated = pinInput + digit
         pinInput = updated
-        if (updated.length == 6) {
+        if (updated.length == expectedPinLength) {
             isVerifying = true
             scope.launch {
                 val ok = onVerifyOwnerPin(updated)
@@ -668,7 +670,7 @@ private fun OwnerPinNumpadContent(
                 )
                 Text(
                     text = if (lockedTargetLabel != null) {
-                        "Masukkan 6 digit PIN Owner untuk membuka $lockedTargetLabel"
+                        "Masukkan $expectedPinLength digit PIN Owner untuk membuka $lockedTargetLabel"
                     } else {
                         "Kasir aktif: $activeKaryawanNama • Kembali ke Mode Owner"
                     },
@@ -678,7 +680,7 @@ private fun OwnerPinNumpadContent(
             }
         }
 
-        // Indikator 6 Digit PIN
+        // Indikator Digit PIN
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -686,7 +688,7 @@ private fun OwnerPinNumpadContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            repeat(6) { index ->
+            repeat(expectedPinLength) { index ->
                 val filled = index < pinInput.length
                 val isCurrent = index == pinInput.length
                 Surface(
@@ -731,7 +733,7 @@ private fun OwnerPinNumpadContent(
             )
         } else {
             Text(
-                text = "Masukkan 6 digit angka PIN Owner",
+                text = "Masukkan $expectedPinLength digit angka PIN Owner",
                 style = MaterialTheme.typography.labelSmall,
                 color = InkMuted,
                 textAlign = TextAlign.Center

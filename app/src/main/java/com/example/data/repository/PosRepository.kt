@@ -5,7 +5,10 @@ import com.example.data.local.dao.CheckoutLineRequest
 import com.example.data.local.dao.KaryawanDao
 import com.example.data.local.dao.KategoriDao
 import com.example.data.local.dao.MenuDao
+import com.example.data.local.dao.OpnameBahanEntry
+import com.example.data.local.dao.OpnameProdukEntry
 import com.example.data.local.dao.PengaturanDao
+import com.example.data.local.dao.ShiftDao
 import com.example.data.local.dao.TransaksiDao
 import com.example.data.local.entity.AddOn
 import com.example.data.local.entity.AddOnWithResep
@@ -19,7 +22,11 @@ import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.ShiftKasir
+import com.example.data.local.entity.ShiftLiveSummary
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.effectiveQris
+import com.example.data.local.entity.effectiveTunai
 import com.example.data.local.entity.hasOwnerPin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -31,6 +38,7 @@ class PosRepository(
     private val kategoriDao: KategoriDao,
     private val pengaturanDao: PengaturanDao,
     private val karyawanDao: KaryawanDao,
+    private val shiftDao: ShiftDao,
     private val resetAllDatabaseAction: suspend () -> Unit = {}
 ) {
     // Bahan Baku
@@ -81,6 +89,8 @@ class PosRepository(
     ): LogWaste = bahanBakuDao.catatWasteBahan(bahanId, jumlahRusak, alasan)
 
     suspend fun deleteBahan(bahan: BahanBaku) = bahanBakuDao.deleteBahan(bahan)
+
+    suspend fun updateBahan(bahan: BahanBaku) = bahanBakuDao.updateBahan(bahan)
 
     // Kategori Menu
     val allKategori: Flow<List<Kategori>> = kategoriDao.getAllKategori()
@@ -174,6 +184,28 @@ class PosRepository(
             )
         )
         return true
+    }
+
+    suspend fun skipLoginWithDefaultAccounts() {
+        val current = getPengaturanOnce()
+        val resolvedOwnerPin = if (current.hasOwnerPin()) current.ownerPin else "00000"
+        savePengaturan(
+            current.copy(
+                ownerPin = resolvedOwnerPin,
+                activeRole = "OWNER",
+                activeKaryawanNama = "Owner"
+            )
+        )
+        val existingTestKasir = karyawanDao.getKaryawanByNama("Test Kasir")
+        if (existingTestKasir == null) {
+            karyawanDao.insertKaryawan(
+                Karyawan(
+                    nama = "Test Kasir",
+                    pin = "000000",
+                    isActive = true
+                )
+            )
+        }
     }
 
     suspend fun createOwnerPin(
@@ -295,6 +327,20 @@ class PosRepository(
         )
     }
 
+    suspend fun updateProdukJadiStok(
+        menuId: Long,
+        nama: String,
+        stokBaru: Double,
+        hppBaru: Long,
+        stokMinimumBaru: Double
+    ): Menu = menuDao.updateProdukJadiStok(
+        menuId = menuId,
+        nama = nama,
+        stokBaru = stokBaru,
+        hppBaru = hppBaru,
+        stokMinimumBaru = stokMinimumBaru
+    )
+
     suspend fun catatWasteProdukJadi(
         menuId: Long,
         jumlahRusak: Double,
@@ -335,7 +381,12 @@ class PosRepository(
         uangDiterimaInput: Long,
         namaPelanggan: String,
         holdOrderId: Long?,
-        namaKasir: String = "Owner"
+        namaKasir: String = "Owner",
+        tipePesanan: String = "Dine-In",
+        nomorMeja: String = "",
+        pajakPersen: Double = 0.0,
+        serviceChargePersen: Double = 0.0,
+        nominalTunaiSplitInput: Long = 0L
     ): TransaksiWithDetails = transaksiDao.prosesCheckout(
         items = items,
         tipeDiskon = tipeDiskon,
@@ -344,8 +395,143 @@ class PosRepository(
         uangDiterimaInput = uangDiterimaInput,
         namaPelanggan = namaPelanggan,
         holdOrderId = holdOrderId,
-        namaKasir = namaKasir
+        namaKasir = namaKasir,
+        tipePesanan = tipePesanan,
+        nomorMeja = nomorMeja,
+        pajakPersen = pajakPersen,
+        serviceChargePersen = serviceChargePersen,
+        nominalTunaiSplitInput = nominalTunaiSplitInput
     )
+
+    suspend fun voidTransaksi(
+        transaksiId: Long,
+        alasan: String,
+        voidOleh: String,
+        kembalikanStok: Boolean
+    ): TransaksiWithDetails = transaksiDao.voidTransaksi(
+        transaksiId = transaksiId,
+        alasan = alasan,
+        voidOleh = voidOleh,
+        kembalikanStok = kembalikanStok
+    )
+
+    suspend fun stockOpnameMassal(
+        bahanEntries: List<OpnameBahanEntry>,
+        produkEntries: List<OpnameProdukEntry>
+    ): Int {
+        val countBahan = if (bahanEntries.isNotEmpty()) {
+            bahanBakuDao.stockOpnameMassalBahan(bahanEntries)
+        } else 0
+        val countProduk = if (produkEntries.isNotEmpty()) {
+            menuDao.stockOpnameMassalProdukJadi(produkEntries)
+        } else 0
+        return countBahan + countProduk
+    }
+
+    // Shift Kasir
+    val activeShift: Flow<ShiftKasir?> = shiftDao.observeActiveShift()
+    val allShifts: Flow<List<ShiftKasir>> = shiftDao.getAllShifts()
+    val recentClosedShifts: Flow<List<ShiftKasir>> = shiftDao.getRecentClosedShifts(20)
+
+    fun computeShiftLiveSummary(
+        activeShift: ShiftKasir?,
+        closedShifts: List<ShiftKasir>,
+        allTransaksi: List<TransaksiWithDetails>,
+        allPengeluaran: List<PengeluaranKas>
+    ): ShiftLiveSummary {
+        if (activeShift == null || activeShift.status != "BUKA") {
+            return ShiftLiveSummary(
+                activeShift = null,
+                recentClosedShifts = closedShifts
+            )
+        }
+        val shiftSales = allTransaksi.filter {
+            !it.transaksi.isVoid && it.transaksi.waktuTransaksi >= activeShift.waktuBuka
+        }
+        val penjualanTunai = shiftSales.sumOf { it.transaksi.effectiveTunai() }
+        val penjualanQris = shiftSales.sumOf { it.transaksi.effectiveQris() }
+        val totalOmzet = shiftSales.sumOf { it.transaksi.totalBayar }
+        val kasKecilCash = allPengeluaran
+            .filter { it.waktu >= activeShift.waktuBuka && !it.metodePembayaran.equals("QRIS", ignoreCase = true) }
+            .sumOf { it.nominal }
+        val uangDiharapkan = activeShift.modalAwal + penjualanTunai - kasKecilCash
+        return ShiftLiveSummary(
+            activeShift = activeShift,
+            recentClosedShifts = closedShifts,
+            modalAwal = activeShift.modalAwal,
+            penjualanTunai = penjualanTunai,
+            penjualanQris = penjualanQris,
+            totalOmzet = totalOmzet,
+            kasKecilCash = kasKecilCash,
+            uangDiharapkan = uangDiharapkan,
+            jumlahTransaksi = shiftSales.size
+        )
+    }
+
+    suspend fun bukaShift(
+        modalAwal: Long,
+        catatanBuka: String = ""
+    ): ShiftKasir {
+        require(modalAwal >= 0L) { "Modal awal tidak boleh negatif" }
+        val existingOpen = shiftDao.getActiveShiftOnce()
+        if (existingOpen != null) {
+            throw IllegalStateException("Masih ada shift aktif atas nama ${existingOpen.namaKasir}. Tutup shift terlebih dahulu.")
+        }
+        val pengaturan = getPengaturanOnce()
+        val namaKasir = if (pengaturan.activeRole == "KARYAWAN" && pengaturan.hasOwnerPin()) {
+            pengaturan.activeKaryawanNama.trim().ifBlank { "Karyawan" }
+        } else {
+            "Owner"
+        }
+        val now = System.currentTimeMillis()
+        val shift = ShiftKasir(
+            namaKasir = namaKasir,
+            waktuBuka = now,
+            waktuTutup = 0L,
+            modalAwal = modalAwal,
+            uangDiharapkan = modalAwal,
+            status = "BUKA",
+            catatanBuka = catatanBuka.trim()
+        )
+        val id = shiftDao.insertShift(shift)
+        return shift.copy(id = id)
+    }
+
+    suspend fun tutupShift(
+        uangFisikAkhir: Long,
+        catatanTutup: String = ""
+    ): ShiftKasir {
+        require(uangFisikAkhir >= 0L) { "Uang fisik akhir tidak boleh negatif" }
+        val activeShift = shiftDao.getActiveShiftOnce()
+            ?: throw IllegalStateException("Tidak ada shift kasir yang sedang dibuka")
+
+        val sales = transaksiDao.getTransaksiSinceOnce(activeShift.waktuBuka)
+            .filter { !it.transaksi.isVoid }
+        val pengeluaran = transaksiDao.getPengeluaranSinceOnce(activeShift.waktuBuka)
+        val penjualanTunai = sales.sumOf { it.transaksi.effectiveTunai() }
+        val penjualanQris = sales.sumOf { it.transaksi.effectiveQris() }
+        val kasKecilCash = pengeluaran
+            .filter { !it.metodePembayaran.equals("QRIS", ignoreCase = true) }
+            .sumOf { it.nominal }
+        val uangDiharapkan = activeShift.modalAwal + penjualanTunai - kasKecilCash
+        val selisih = uangFisikAkhir - uangDiharapkan
+        val now = System.currentTimeMillis()
+
+        val closed = activeShift.copy(
+            waktuTutup = now,
+            totalPenjualanTunai = penjualanTunai,
+            totalPenjualanQris = penjualanQris,
+            totalKasKecilCash = kasKecilCash,
+            uangDiharapkan = uangDiharapkan,
+            uangFisikAkhir = uangFisikAkhir,
+            selisih = selisih,
+            jumlahTransaksi = sales.size,
+            status = "TUTUP",
+            catatanTutup = catatanTutup.trim()
+        )
+        shiftDao.updateShift(closed)
+        return closed
+    }
 
     suspend fun insertHoldOrder(holdOrder: HoldOrder): Long =
         transaksiDao.insertHoldOrder(holdOrder)
@@ -360,7 +546,10 @@ class PosRepository(
         transaksiDao.deletePengeluaranKas(pengeluaran)
 
     // Reset Data
-    suspend fun clearAllTransaksiData() = transaksiDao.clearAllTransaksiData()
+    suspend fun clearAllTransaksiData() {
+        transaksiDao.clearAllTransaksiData()
+        shiftDao.deleteAllShifts()
+    }
 
     suspend fun resetAllDatabase() = resetAllDatabaseAction()
 }

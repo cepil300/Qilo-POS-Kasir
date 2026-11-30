@@ -2,6 +2,8 @@ package com.example.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.local.dao.OpnameBahanEntry
+import com.example.data.local.dao.OpnameProdukEntry
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengaturanToko
@@ -18,7 +20,7 @@ import kotlin.math.roundToLong
 
 enum class StokSubTab(val label: String) {
     BAHAN_BAKU("Bahan Baku"),
-    PRODUK_JADI("Stok Produk Jadi")
+    PRODUK_JADI("Produk Jadi")
 }
 
 data class BahanUiState(
@@ -323,6 +325,54 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun updateBahan(
+        bahan: BahanBaku,
+        nama: String,
+        satuan: String,
+        stok: Double,
+        hargaModalPerSatuan: Double,
+        batasMinimum: Double
+    ) {
+        val state = uiState.value
+        if (state.isKaryawanMode) {
+            draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan mengedit bahan.") }
+            return
+        }
+        val cleanNama = nama.trim()
+        if (cleanNama.isBlank()) {
+            draft.update { it.copy(feedbackMessage = "Nama bahan baku wajib diisi.") }
+            return
+        }
+        if (stok < 0.0 || hargaModalPerSatuan < 0.0 || batasMinimum < 0.0) {
+            draft.update { it.copy(feedbackMessage = "Stok, modal, dan batas minimum tidak boleh negatif.") }
+            return
+        }
+        val duplicate = state.allBahan.any {
+            it.id != bahan.id && it.nama.trim().equals(cleanNama, ignoreCase = true)
+        }
+        if (duplicate) {
+            draft.update { it.copy(feedbackMessage = "Nama bahan '$cleanNama' sudah digunakan.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.updateBahan(
+                    bahan.copy(
+                        nama = cleanNama,
+                        satuan = satuan,
+                        stok = stok,
+                        hargaModalPerSatuan = hargaModalPerSatuan,
+                        batasMinimum = batasMinimum,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+                draft.update { it.copy(feedbackMessage = "Data bahan '$cleanNama' berhasil diperbarui.") }
+            } catch (e: Exception) {
+                draft.update { it.copy(feedbackMessage = e.message ?: "Gagal memperbarui data bahan.") }
+            }
+        }
+    }
+
     fun restockProdukJadi(
         menu: Menu,
         jumlahTambah: Double,
@@ -350,6 +400,42 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun updateProdukJadiStok(
+        menu: Menu,
+        nama: String,
+        stokBaru: Double,
+        hppBaru: Long,
+        stokMinimumBaru: Double
+    ) {
+        if (uiState.value.isKaryawanMode) {
+            draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan mengedit stok produk.") }
+            return
+        }
+        val cleanNama = nama.trim()
+        if (cleanNama.isBlank()) {
+            draft.update { it.copy(feedbackMessage = "Nama produk wajib diisi.") }
+            return
+        }
+        if (stokBaru < 0.0 || hppBaru < 0L || stokMinimumBaru < 0.0) {
+            draft.update { it.copy(feedbackMessage = "Stok, modal, dan batas minimum tidak boleh negatif.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                repository.updateProdukJadiStok(
+                    menuId = menu.id,
+                    nama = cleanNama,
+                    stokBaru = stokBaru,
+                    hppBaru = hppBaru,
+                    stokMinimumBaru = stokMinimumBaru
+                )
+                draft.update { it.copy(feedbackMessage = "Data stok '$cleanNama' berhasil diperbarui.") }
+            } catch (e: Exception) {
+                draft.update { it.copy(feedbackMessage = e.message ?: "Gagal memperbarui stok produk jadi.") }
+            }
+        }
+    }
+
     fun catatWasteProdukJadi(menu: Menu, jumlahRusak: Double, alasan: String) {
         if (jumlahRusak <= 0.0) {
             draft.update { it.copy(feedbackMessage = "Jumlah rusak harus lebih dari 0.") }
@@ -364,6 +450,34 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                 }
             } catch (e: Exception) {
                 draft.update { it.copy(feedbackMessage = e.message ?: "Gagal mencatat waste produk jadi.") }
+            }
+        }
+    }
+
+    fun submitStockOpnameMassal(
+        bahanEntries: Map<Long, Double>,
+        produkEntries: Map<Long, Double>
+    ) {
+        if (uiState.value.isKaryawanMode) {
+            draft.update { it.copy(feedbackMessage = "Stock Opname hanya tersedia untuk Mode Owner.") }
+            return
+        }
+        val bahanOps = bahanEntries.map { (id, fisik) -> OpnameBahanEntry(id, fisik.coerceAtLeast(0.0)) }
+        val produkOps = produkEntries.map { (id, fisik) -> OpnameProdukEntry(id, fisik.coerceAtLeast(0.0)) }
+        viewModelScope.launch {
+            try {
+                val updatedCount = repository.stockOpnameMassal(bahanOps, produkOps)
+                draft.update {
+                    it.copy(
+                        feedbackMessage = if (updatedCount > 0) {
+                            "Stock Opname selesai: $updatedCount item disesuaikan & dicatat ke log stok."
+                        } else {
+                            "Tidak ada perubahan stok yang disimpan."
+                        }
+                    )
+                }
+            } catch (e: Exception) {
+                draft.update { it.copy(feedbackMessage = e.message ?: "Gagal menyimpan Stock Opname.") }
             }
         }
     }

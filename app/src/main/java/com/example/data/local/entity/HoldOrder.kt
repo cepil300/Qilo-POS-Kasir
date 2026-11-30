@@ -13,7 +13,9 @@ data class HoldOrder(
     val itemsJson: String,
     val tipeDiskon: String = "NOMINAL",
     val nilaiDiskon: Long = 0L,
-    val totalEstimasi: Long
+    val totalEstimasi: Long,
+    val tipePesanan: String = "Dine-In",
+    val nomorMeja: String = ""
 )
 
 data class HoldOrderItemDraft(

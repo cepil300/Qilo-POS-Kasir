@@ -1,8 +1,13 @@
 package com.example.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import com.example.data.local.database.AppDatabase
 import java.io.File
@@ -19,9 +24,18 @@ data class BackupFileInfo(
     val createdAt: Long
 )
 
+data class BackupSaveResult(
+    val backupInfo: BackupFileInfo,
+    val savedLocationLabel: String,
+    val savedToCustomFolder: Boolean,
+    val fallbackReason: String? = null
+)
+
 object DatabaseBackupHelper {
 
     private const val BACKUP_DIR_NAME = "backups"
+    private const val PUBLIC_BACKUP_SUBDIR = "Qilo/Backup"
+    private const val BACKUP_MIME_TYPE = "application/x-sqlite3"
     private val SQLITE_MAGIC = "SQLite format 3".toByteArray(Charsets.US_ASCII)
 
     private fun getBackupDir(context: Context): File {
@@ -30,7 +44,56 @@ object DatabaseBackupHelper {
         }
     }
 
-    fun createBackup(context: Context): Result<BackupFileInfo> {
+    private fun canWriteDirectRootBackupDir(): Boolean {
+        return runCatching {
+            @Suppress("DEPRECATION")
+            val rootDir = Environment.getExternalStorageDirectory() ?: return false
+            val targetDir = File(rootDir, PUBLIC_BACKUP_SUBDIR)
+            if (!targetDir.exists()) {
+                targetDir.mkdirs()
+            }
+            targetDir.exists() && targetDir.isDirectory && targetDir.canWrite()
+        }.getOrDefault(false)
+    }
+
+    fun getDefaultInternalStorageLabel(): String {
+        return when {
+            canWriteDirectRootBackupDir() -> "Internal HP / $PUBLIC_BACKUP_SUBDIR"
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> "Internal HP / Documents/$PUBLIC_BACKUP_SUBDIR"
+            else -> "Internal HP / Android/data/.../$PUBLIC_BACKUP_SUBDIR"
+        }
+    }
+
+    fun formatTreeUriLabel(treeUri: Uri): String {
+        return runCatching {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val colonIndex = docId.indexOf(':')
+            if (colonIndex >= 0) {
+                val volume = docId.substring(0, colonIndex)
+                val relativePath = docId.substring(colonIndex + 1).trim('/')
+                val storagePrefix = if (volume.equals("primary", ignoreCase = true)) {
+                    "Internal HP"
+                } else {
+                    "Penyimpanan ($volume)"
+                }
+                if (relativePath.isBlank()) {
+                    "$storagePrefix (Root)"
+                } else {
+                    "$storagePrefix / $relativePath"
+                }
+            } else {
+                docId.ifBlank { treeUri.lastPathSegment ?: "Folder Pilihan" }
+            }
+        }.getOrElse {
+            treeUri.lastPathSegment ?: "Folder Pilihan"
+        }
+    }
+
+    fun createBackup(
+        context: Context,
+        customFolderUri: String = "",
+        customFolderLabel: String = ""
+    ): Result<BackupSaveResult> {
         return try {
             val db = AppDatabase.getInstance(context)
             db.checkpointWal()
@@ -42,7 +105,8 @@ object DatabaseBackupHelper {
 
             val now = System.currentTimeMillis()
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date(now))
-            val outFile = File(getBackupDir(context), "KopiKasir_Backup_$stamp.db")
+            val fileName = "Qilo_Backup_$stamp.db"
+            val outFile = File(getBackupDir(context), fileName)
 
             FileInputStream(dbFile).use { input ->
                 FileOutputStream(outFile).use { output ->
@@ -50,17 +114,161 @@ object DatabaseBackupHelper {
                 }
             }
 
+            val info = BackupFileInfo(
+                fileName = outFile.name,
+                filePath = outFile.absolutePath,
+                sizeBytes = outFile.length(),
+                createdAt = outFile.lastModified()
+            )
+
+            // 1. Jika pengguna memilih lokasi folder manual (SAF)
+            if (customFolderUri.isNotBlank()) {
+                val treeUri = runCatching { Uri.parse(customFolderUri) }.getOrNull()
+                if (treeUri != null) {
+                    val safResult = writeBackupToSafTree(context, outFile, fileName, treeUri)
+                    if (safResult.isSuccess) {
+                        val label = customFolderLabel.ifBlank { formatTreeUriLabel(treeUri) }
+                        return Result.success(
+                            BackupSaveResult(
+                                backupInfo = info,
+                                savedLocationLabel = label,
+                                savedToCustomFolder = true
+                            )
+                        )
+                    }
+                }
+                val defaultLoc = writeBackupToDefaultInternalStorage(context, outFile, fileName)
+                return Result.success(
+                    BackupSaveResult(
+                        backupInfo = info,
+                        savedLocationLabel = defaultLoc,
+                        savedToCustomFolder = false,
+                        fallbackReason = "Folder pilihan tidak dapat diakses, disimpan ke lokasi default."
+                    )
+                )
+            }
+
+            // 2. Default: langsung simpan ke penyimpanan internal handphone (/Qilo/Backup atau Documents/Qilo/Backup)
+            val savedLoc = writeBackupToDefaultInternalStorage(context, outFile, fileName)
             Result.success(
-                BackupFileInfo(
-                    fileName = outFile.name,
-                    filePath = outFile.absolutePath,
-                    sizeBytes = outFile.length(),
-                    createdAt = outFile.lastModified()
+                BackupSaveResult(
+                    backupInfo = info,
+                    savedLocationLabel = savedLoc,
+                    savedToCustomFolder = false
                 )
             )
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun writeBackupToSafTree(
+        context: Context,
+        sourceFile: File,
+        fileName: String,
+        treeUri: Uri
+    ): Result<Uri> {
+        return try {
+            val resolver = context.contentResolver
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val targetUri = DocumentsContract.createDocument(
+                resolver,
+                parentDocUri,
+                BACKUP_MIME_TYPE,
+                fileName
+            ) ?: return Result.failure(IllegalStateException("Gagal membuat file di folder tujuan."))
+
+            resolver.openOutputStream(targetUri)?.use { output ->
+                FileInputStream(sourceFile).use { input ->
+                    input.copyTo(output)
+                }
+            } ?: return Result.failure(IllegalStateException("Tidak dapat menulis ke folder tujuan."))
+
+            Result.success(targetUri)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun writeBackupToDefaultInternalStorage(
+        context: Context,
+        sourceFile: File,
+        fileName: String
+    ): String {
+        // Coba simpan langsung ke /Qilo/Backup di penyimpanan internal jika sistem mengizinkan
+        val directWritten = runCatching {
+            @Suppress("DEPRECATION")
+            val rootDir = Environment.getExternalStorageDirectory()
+            if (rootDir != null) {
+                val targetDir = File(rootDir, PUBLIC_BACKUP_SUBDIR).apply { mkdirs() }
+                if (targetDir.exists() && targetDir.canWrite()) {
+                    val destFile = File(targetDir, fileName)
+                    FileInputStream(sourceFile).use { input ->
+                        FileOutputStream(destFile).use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    return@runCatching true
+                }
+            }
+            false
+        }.getOrDefault(false)
+
+        if (directWritten) {
+            return "Internal HP / $PUBLIC_BACKUP_SUBDIR"
+        }
+
+        // Android 10+ Scoped Storage: simpan ke Documents/Qilo/Backup (bukan folder Download)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val relativePath = "${Environment.DIRECTORY_DOCUMENTS}/$PUBLIC_BACKUP_SUBDIR"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, BACKUP_MIME_TYPE)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relativePath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val collectionUri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val insertedUri = runCatching {
+                resolver.insert(collectionUri, values)
+            }.getOrNull()
+
+            if (insertedUri != null) {
+                val wrote = runCatching {
+                    resolver.openOutputStream(insertedUri)?.use { output ->
+                        FileInputStream(sourceFile).use { input ->
+                            input.copyTo(output)
+                        }
+                    } ?: error("Output stream null")
+                    val doneValues = ContentValues().apply {
+                        put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    }
+                    resolver.update(insertedUri, doneValues, null, null)
+                    true
+                }.getOrDefault(false)
+
+                if (wrote) {
+                    return "Internal HP / Documents/$PUBLIC_BACKUP_SUBDIR"
+                } else {
+                    runCatching { resolver.delete(insertedUri, null, null) }
+                }
+            }
+        }
+
+        val appExtDir = context.getExternalFilesDir(null)
+        if (appExtDir != null) {
+            val backupSubDir = File(appExtDir, PUBLIC_BACKUP_SUBDIR).apply { mkdirs() }
+            val extOutFile = File(backupSubDir, fileName)
+            FileInputStream(sourceFile).use { input ->
+                FileOutputStream(extOutFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
+            return extOutFile.parent ?: "Internal HP / $PUBLIC_BACKUP_SUBDIR"
+        }
+
+        return sourceFile.parent ?: "Penyimpanan Aplikasi"
     }
 
     fun listBackups(context: Context): List<BackupFileInfo> {

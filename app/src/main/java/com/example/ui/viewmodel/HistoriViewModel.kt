@@ -10,6 +10,8 @@ import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.effectiveQris
+import com.example.data.local.entity.effectiveTunai
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import com.example.util.CsvExporter
@@ -60,11 +62,13 @@ data class ProductProfitStat(
     val laba: Long
 )
 
-data class UnsoldMenuStat(
+data class MenuSalesRankStat(
     val menuId: Long,
     val namaMenu: String,
     val kategori: String,
-    val hargaJual: Long
+    val hargaJual: Long,
+    val qtyTerjual: Int,
+    val totalPenjualan: Long
 )
 
 data class PeakHourStat(
@@ -72,6 +76,20 @@ data class PeakHourStat(
     val timeWindow: String,
     val transaksiCount: Int,
     val totalOmzet: Long
+)
+
+data class SalesTrendPoint(
+    val label: String,
+    val omzet: Long,
+    val transaksiCount: Int
+)
+
+data class CashierPerformanceStat(
+    val namaKasir: String,
+    val transaksiCount: Int,
+    val totalOmzet: Long,
+    val avgTicket: Long,
+    val voidCount: Int
 )
 
 data class FinancialSummary(
@@ -102,8 +120,12 @@ data class HistoriUiState(
     val activeListTab: HistoriListTab = HistoriListTab.TRANSAKSI,
     val summary: FinancialSummary = FinancialSummary(),
     val labaPerProduk: List<ProductProfitStat> = emptyList(),
-    val menuBelumTerjual: List<UnsoldMenuStat> = emptyList(),
+    val penjualanMenuUrut: List<MenuSalesRankStat> = emptyList(),
+    val menuPalingSeringDipesan: List<MenuSalesRankStat> = emptyList(),
+    val menuPalingJarangDipesan: List<MenuSalesRankStat> = emptyList(),
     val waktuPalingRamai: List<PeakHourStat> = emptyList(),
+    val salesTrend: List<SalesTrendPoint> = emptyList(),
+    val cashierPerformance: List<CashierPerformanceStat> = emptyList(),
     val transaksiList: List<TransaksiWithDetails> = emptyList(),
     val pengeluaranList: List<PengeluaranKas> = emptyList(),
     val stokLogList: List<LogStok> = emptyList(),
@@ -179,6 +201,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         @Suppress("UNCHECKED_CAST")
         val spec = values[1] as Triple<PeriodeFilter, Pair<Long, Long>, Pair<Long, Long>>
         val period = spec.first
+        val activeRange = spec.second
         val customPair = spec.third
         val listTab = values[2] as HistoriListTab
         @Suppress("UNCHECKED_CAST")
@@ -197,15 +220,12 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         val feedback = values[10] as String?
         val pengaturanToko = values[11] as PengaturanToko
 
-        val omzetTunai = transaksiList
-            .filter { it.transaksi.metodePembayaran == "Tunai" }
-            .sumOf { it.transaksi.totalBayar }
-        val omzetQris = transaksiList
-            .filter { it.transaksi.metodePembayaran != "Tunai" }
-            .sumOf { it.transaksi.totalBayar }
+        val activeTransaksi = transaksiList.filter { !it.transaksi.isVoid }
+        val omzetTunai = activeTransaksi.sumOf { it.transaksi.effectiveTunai() }
+        val omzetQris = activeTransaksi.sumOf { it.transaksi.effectiveQris() }
         val omzetKotor = omzetTunai + omzetQris
 
-        val hppTerpakai = transaksiList.sumOf { it.transaksi.totalHpp }
+        val hppTerpakai = activeTransaksi.sumOf { it.transaksi.totalHpp }
         val nilaiWaste = wasteList.sumOf { it.nilaiKerugianHpp }
         val totalHppGabungan = hppTerpakai + nilaiWaste
         val totalKasKecilCash = pengeluaranList
@@ -222,9 +242,9 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         val totalNilaiStok = allBahan.sumOf { (it.stok * it.hargaModalPerSatuan).roundToLong() } +
             allMenus.filter { it.menu.isProdukJadi }.sumOf { (it.menu.stokLangsung * it.menu.hppLangsung).roundToLong() }
 
-        // Hitung Laba per Produk
+        // Hitung Laba per Produk (dari transaksi aktif non-void)
         val profitAccumulator = linkedMapOf<Long, MutableList<com.example.data.local.entity.DetailTransaksi>>()
-        transaksiList.forEach { twd ->
+        activeTransaksi.forEach { twd ->
             twd.details.forEach { detail ->
                 profitAccumulator.getOrPut(detail.menuId) { mutableListOf() }.add(detail)
             }
@@ -245,21 +265,34 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         }.sortedByDescending { it.laba }
 
         val soldMenuIds = profitAccumulator.keys
-        val menuBelumTerjual = allMenus
-            .filter { it.menu.id !in soldMenuIds }
-            .map {
-                UnsoldMenuStat(
-                    menuId = it.menu.id,
-                    namaMenu = it.menu.nama,
-                    kategori = it.menu.kategori,
-                    hargaJual = it.menu.hargaJual
-                )
-            }
+        val penjualanMenuUrut = allMenus.map { mwr ->
+            val details = profitAccumulator[mwr.menu.id].orEmpty()
+            MenuSalesRankStat(
+                menuId = mwr.menu.id,
+                namaMenu = mwr.menu.nama,
+                kategori = mwr.menu.kategori,
+                hargaJual = mwr.menu.hargaJual,
+                qtyTerjual = details.sumOf { it.qty },
+                totalPenjualan = details.sumOf { it.subtotalItem }
+            )
+        }.sortedWith(
+            compareByDescending<MenuSalesRankStat> { it.qtyTerjual }
+                .thenByDescending { it.totalPenjualan }
+                .thenBy { it.namaMenu.lowercase(Locale.getDefault()) }
+        )
+        val menuPalingSeringDipesan = penjualanMenuUrut.take(3)
+        val menuPalingJarangDipesan = penjualanMenuUrut
+            .sortedWith(
+                compareBy<MenuSalesRankStat> { it.qtyTerjual }
+                    .thenBy { it.totalPenjualan }
+                    .thenBy { it.namaMenu.lowercase(Locale.getDefault()) }
+            )
+            .take(3)
 
         // Hitung Waktu Paling Ramai
         val cal = Calendar.getInstance()
         val hourBuckets = mutableMapOf<Int, MutableList<TransaksiWithDetails>>()
-        transaksiList.forEach { twd ->
+        activeTransaksi.forEach { twd ->
             cal.timeInMillis = twd.transaksi.waktuTransaksi
             val hour = cal.get(Calendar.HOUR_OF_DAY)
             hourBuckets.getOrPut(hour) { mutableListOf() }.add(twd)
@@ -274,6 +307,31 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
             )
         }.sortedWith(compareByDescending<PeakHourStat> { it.transaksiCount }.thenByDescending { it.totalOmzet })
             .take(5)
+
+        val salesTrend = buildSalesTrend(
+            period = period,
+            range = activeRange,
+            activeTransaksi = activeTransaksi
+        )
+
+        val cashierPerformance = transaksiList
+            .groupBy { it.transaksi.namaKasir.trim().ifBlank { "Owner" } }
+            .map { (kasir, list) ->
+                val validSales = list.filter { !it.transaksi.isVoid }
+                val totalOmzet = validSales.sumOf { it.transaksi.totalBayar }
+                val avgTicket = if (validSales.isNotEmpty()) totalOmzet / validSales.size else 0L
+                CashierPerformanceStat(
+                    namaKasir = kasir,
+                    transaksiCount = validSales.size,
+                    totalOmzet = totalOmzet,
+                    avgTicket = avgTicket,
+                    voidCount = list.count { it.transaksi.isVoid }
+                )
+            }
+            .sortedWith(
+                compareByDescending<CashierPerformanceStat> { it.totalOmzet }
+                    .thenByDescending { it.transaksiCount }
+            )
 
         val selectedTransaksi = transaksiList.find { it.transaksi.id == selectedId }
             ?: transaksiList.firstOrNull()
@@ -295,7 +353,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
                 omzetKotor = omzetKotor,
                 omzetTunai = omzetTunai,
                 omzetQris = omzetQris,
-                jumlahTransaksi = transaksiList.size,
+                jumlahTransaksi = activeTransaksi.size,
                 jenisMenuTerjual = soldMenuIds.size,
                 hppTerpakai = hppTerpakai,
                 nilaiWaste = nilaiWaste,
@@ -310,8 +368,12 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
                 totalNilaiStok = totalNilaiStok
             ),
             labaPerProduk = labaPerProduk,
-            menuBelumTerjual = menuBelumTerjual,
+            penjualanMenuUrut = penjualanMenuUrut,
+            menuPalingSeringDipesan = menuPalingSeringDipesan,
+            menuPalingJarangDipesan = menuPalingJarangDipesan,
             waktuPalingRamai = waktuPalingRamai,
+            salesTrend = salesTrend,
+            cashierPerformance = cashierPerformance,
             transaksiList = transaksiList,
             pengeluaranList = pengeluaranList,
             stokLogList = stokLogList,
@@ -406,6 +468,32 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun voidTransaksi(
+        transaksiId: Long,
+        alasan: String,
+        kembalikanStok: Boolean
+    ) {
+        val state = uiState.value
+        if (state.isKaryawanMode) {
+            feedbackMessage.value = "Void transaksi hanya tersedia untuk Mode Owner."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val voided = repository.voidTransaksi(
+                    transaksiId = transaksiId,
+                    alasan = alasan,
+                    voidOleh = state.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" },
+                    kembalikanStok = kembalikanStok
+                )
+                val stokNote = if (kembalikanStok) " & stok dikembalikan" else ""
+                feedbackMessage.value = "Transaksi ${voided.transaksi.nomorStruk} di-VOID$stokNote."
+            } catch (e: Exception) {
+                feedbackMessage.value = e.message ?: "Gagal membatalkan transaksi."
+            }
+        }
+    }
+
     fun hapusPengeluaranKas(pengeluaran: PengeluaranKas) {
         if (uiState.value.isKaryawanMode) {
             feedbackMessage.value = "Mode Karyawan tidak diizinkan menghapus catatan kas kecil."
@@ -414,6 +502,64 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         viewModelScope.launch {
             repository.deletePengeluaranKas(pengeluaran)
             feedbackMessage.value = "Catatan kas kecil dihapus."
+        }
+    }
+
+    private fun buildSalesTrend(
+        period: PeriodeFilter,
+        range: Pair<Long, Long>,
+        activeTransaksi: List<TransaksiWithDetails>
+    ): List<SalesTrendPoint> {
+        val isSingleDay = period == PeriodeFilter.HARI_INI ||
+            period == PeriodeFilter.KEMARIN ||
+            (range.second - range.first) <= 26L * 60L * 60L * 1000L
+
+        val cal = Calendar.getInstance()
+        return if (isSingleDay) {
+            val byHour = activeTransaksi.groupBy { twd ->
+                cal.timeInMillis = twd.transaksi.waktuTransaksi
+                cal.get(Calendar.HOUR_OF_DAY)
+            }
+            val minHour = minOf(8, byHour.keys.minOrNull() ?: 8)
+            val maxHour = maxOf(21, byHour.keys.maxOrNull() ?: 21)
+            (minHour..maxHour).map { hour ->
+                val list = byHour[hour].orEmpty()
+                SalesTrendPoint(
+                    label = String.format(Locale.getDefault(), "%02d", hour),
+                    omzet = list.sumOf { it.transaksi.totalBayar },
+                    transaksiCount = list.size
+                )
+            }
+        } else {
+            val dayFmt = java.text.SimpleDateFormat("dd/MM", Locale.getDefault())
+            val keyFmt = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
+            val byDay = activeTransaksi.groupBy { twd ->
+                keyFmt.format(java.util.Date(twd.transaksi.waktuTransaksi))
+            }
+            val startCal = Calendar.getInstance().apply {
+                timeInMillis = range.first
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val endMillis = range.second
+            val points = mutableListOf<SalesTrendPoint>()
+            var guard = 0
+            while (startCal.timeInMillis <= endMillis && guard < 31) {
+                val key = keyFmt.format(startCal.time)
+                val list = byDay[key].orEmpty()
+                points.add(
+                    SalesTrendPoint(
+                        label = dayFmt.format(startCal.time),
+                        omzet = list.sumOf { it.transaksi.totalBayar },
+                        transaksiCount = list.size
+                    )
+                )
+                startCal.add(Calendar.DAY_OF_MONTH, 1)
+                guard++
+            }
+            points
         }
     }
 

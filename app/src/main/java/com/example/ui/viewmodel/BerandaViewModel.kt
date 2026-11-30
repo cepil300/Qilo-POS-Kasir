@@ -5,7 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.ShiftKasir
+import com.example.data.local.entity.ShiftLiveSummary
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.effectiveQris
+import com.example.data.local.entity.effectiveTunai
 import com.example.data.repository.PosRepository
 import com.example.util.CurrencyFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +34,8 @@ data class BerandaActivityItem(
     val subtitle: String,
     val amount: Long,
     val isInflow: Boolean,
-    val timestamp: Long
+    val timestamp: Long,
+    val isVoid: Boolean = false
 )
 
 data class BerandaUiState(
@@ -57,6 +62,7 @@ data class BerandaUiState(
     val totalBahan: Int = 0,
     val lowStockCount: Int = 0,
     val totalMenuCount: Int = 0,
+    val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
     val aktivitasTerakhir: List<BerandaActivityItem> = emptyList(),
     val feedbackMessage: String? = null
 )
@@ -76,6 +82,8 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         repository.allLogWaste,
         repository.allBahan,
         repository.allMenuWithResep,
+        repository.activeShift,
+        repository.recentClosedShifts,
         feedbackMessage
     ) { values ->
         val pengaturanToko = values[0] as PengaturanToko
@@ -95,17 +103,17 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         val allBahan = values[7] as List<com.example.data.local.entity.BahanBaku>
         @Suppress("UNCHECKED_CAST")
         val allMenu = values[8] as List<com.example.data.local.entity.MenuWithResep>
-        val feedback = values[9] as String?
+        val activeShift = values[9] as ShiftKasir?
+        @Suppress("UNCHECKED_CAST")
+        val closedShifts = values[10] as List<ShiftKasir>
+        val feedback = values[11] as String?
 
-        val omzetTunai = transaksiToday
-            .filter { it.transaksi.metodePembayaran == "Tunai" }
-            .sumOf { it.transaksi.totalBayar }
-        val omzetQris = transaksiToday
-            .filter { it.transaksi.metodePembayaran != "Tunai" }
-            .sumOf { it.transaksi.totalBayar }
+        val activeTransaksiToday = transaksiToday.filter { !it.transaksi.isVoid }
+        val omzetTunai = activeTransaksiToday.sumOf { it.transaksi.effectiveTunai() }
+        val omzetQris = activeTransaksiToday.sumOf { it.transaksi.effectiveQris() }
         val penjualanHariIni = omzetTunai + omzetQris
 
-        val hppTerpakai = transaksiToday.sumOf { it.transaksi.totalHpp }
+        val hppTerpakai = activeTransaksiToday.sumOf { it.transaksi.totalHpp }
         val nilaiWaste = wasteToday.sumOf { it.nilaiKerugianHpp }
         val totalHppGabungan = hppTerpakai + nilaiWaste
         val pengeluaranCashHariIni = pengeluaranToday
@@ -120,7 +128,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
 
         val yesterdayRange = CurrencyFormatter.getYesterdayRange()
         val transaksiYesterday = allTransaksi.filter {
-            it.transaksi.waktuTransaksi in yesterdayRange.first..yesterdayRange.second
+            !it.transaksi.isVoid && it.transaksi.waktuTransaksi in yesterdayRange.first..yesterdayRange.second
         }
         val pengeluaranYesterday = allPengeluaran.filter {
             it.waktu in yesterdayRange.first..yesterdayRange.second
@@ -146,7 +154,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
 
         val monthRange = CurrencyFormatter.getThisMonthRange()
         val omzetKotorBulanIni = allTransaksi
-            .filter { it.transaksi.waktuTransaksi in monthRange.first..monthRange.second }
+            .filter { !it.transaksi.isVoid && it.transaksi.waktuTransaksi in monthRange.first..monthRange.second }
             .sumOf { it.transaksi.totalBayar }
         val kasBulanIni = allPengeluaran
             .filter { it.waktu in monthRange.first..monthRange.second }
@@ -157,6 +165,13 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             allMenu.filter { it.menu.isProdukJadi }.sumOf { (it.menu.stokLangsung * it.menu.hppLangsung).roundToLong() }
         val lowStockCount = allBahan.count { it.stok <= it.batasMinimum + 1e-6 } +
             allMenu.count { it.menu.isProdukJadi && it.menu.stokLangsung <= it.menu.stokMinimumLangsung + 1e-6 }
+
+        val shiftSummary = repository.computeShiftLiveSummary(
+            activeShift = activeShift,
+            closedShifts = closedShifts,
+            allTransaksi = allTransaksi,
+            allPengeluaran = allPengeluaran
+        )
 
         val recentSales = allTransaksi.take(5).map { tw ->
             val firstMenu = tw.details.firstOrNull()?.namaMenu ?: "Pesanan"
@@ -169,11 +184,12 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             BerandaActivityItem(
                 id = "sale_${tw.transaksi.id}",
                 type = BerandaActivityType.PENJUALAN,
-                title = "Penjualan ${tw.transaksi.nomorStruk}",
-                subtitle = summaryDesc,
+                title = if (tw.transaksi.isVoid) "VOID ${tw.transaksi.nomorStruk}" else "Penjualan ${tw.transaksi.nomorStruk}",
+                subtitle = if (tw.transaksi.isVoid) "Dibatalkan • $summaryDesc" else summaryDesc,
                 amount = tw.transaksi.totalBayar,
                 isInflow = true,
-                timestamp = tw.transaksi.waktuTransaksi
+                timestamp = tw.transaksi.waktuTransaksi,
+                isVoid = tw.transaksi.isVoid
             )
         }
 
@@ -211,7 +227,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             penjualanHariIni = penjualanHariIni,
             omzetTunaiHariIni = omzetTunai,
             omzetQrisHariIni = omzetQris,
-            jumlahTransaksiHariIni = transaksiToday.size,
+            jumlahTransaksiHariIni = activeTransaksiToday.size,
             hppTerpakaiHariIni = hppTerpakai,
             nilaiWasteHariIni = nilaiWaste,
             totalHppGabunganHariIni = totalHppGabungan,
@@ -229,6 +245,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             totalBahan = allBahan.size,
             lowStockCount = lowStockCount,
             totalMenuCount = allMenu.size,
+            shiftSummary = shiftSummary,
             aktivitasTerakhir = aktivitasTerakhir,
             feedbackMessage = feedback
         )
@@ -237,6 +254,33 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = BerandaUiState()
     )
+
+    fun bukaShift(modalAwal: Long, catatan: String = "") {
+        viewModelScope.launch {
+            try {
+                val shift = repository.bukaShift(modalAwal, catatan)
+                feedbackMessage.value = "Shift kasir (${shift.namaKasir}) dibuka dengan modal ${CurrencyFormatter.formatRupiah(shift.modalAwal)}."
+            } catch (e: Exception) {
+                feedbackMessage.value = e.message ?: "Gagal membuka shift kasir."
+            }
+        }
+    }
+
+    fun tutupShift(uangFisikAkhir: Long, catatan: String = "") {
+        viewModelScope.launch {
+            try {
+                val closed = repository.tutupShift(uangFisikAkhir, catatan)
+                val selisihText = when {
+                    closed.selisih == 0L -> "Klop (Rp 0)"
+                    closed.selisih > 0L -> "+${CurrencyFormatter.formatRupiah(closed.selisih)}"
+                    else -> "-${CurrencyFormatter.formatRupiah(-closed.selisih)}"
+                }
+                feedbackMessage.value = "Shift ditutup (${closed.jumlahTransaksi} transaksi). Selisih laci: $selisihText."
+            } catch (e: Exception) {
+                feedbackMessage.value = e.message ?: "Gagal menutup shift kasir."
+            }
+        }
+    }
 
     fun tambahPengeluaranKas(
         keterangan: String,
