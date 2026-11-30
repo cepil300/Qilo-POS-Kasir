@@ -666,9 +666,7 @@ private fun BahanInventoryListPanel(
     modifier: Modifier = Modifier
 ) {
     val isProdukJadiTab = uiState.activeSubTab == StokSubTab.PRODUK_JADI
-    val lowStockCount = if (isProdukJadiTab) uiState.lowProdukJadiCount else uiState.lowBahanCount
-    val otherSubTab = if (isProdukJadiTab) StokSubTab.BAHAN_BAKU else StokSubTab.PRODUK_JADI
-    val otherLowCount = if (isProdukJadiTab) uiState.lowBahanCount else uiState.lowProdukJadiCount
+    val lowStockCount = uiState.totalLowStockCount
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     val searchExpanded = showSearchBar || uiState.searchQuery.isNotEmpty()
 
@@ -679,7 +677,7 @@ private fun BahanInventoryListPanel(
         border = BorderStroke(1.dp, OutlineWarm)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Barisan chip sejajar: Bahan Baku, Produk Jadi, toggle Menipis + ikon kaca pembesar di kanan
+            // Barisan chip sejajar: Bahan Baku, Produk Jadi, Menipis (gabungan) + ikon kaca pembesar di kanan
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -700,7 +698,7 @@ private fun BahanInventoryListPanel(
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         StokSubTab.entries.forEach { tab ->
-                            val selected = uiState.activeSubTab == tab
+                            val selected = !uiState.onlyLowStock && uiState.activeSubTab == tab
                             val count = if (tab == StokSubTab.BAHAN_BAKU) uiState.allBahan.size else uiState.allProdukJadi.size
                             Surface(
                                 color = if (selected) SageGreenContainer else CardSurfaceLight,
@@ -842,7 +840,11 @@ private fun BahanInventoryListPanel(
                 }
 
                 AnimatedVisibility(visible = searchExpanded) {
-                    val searchPlaceholder = if (isProdukJadiTab) "Cari nama produk jadi..." else "Cari nama bahan baku..."
+                    val searchPlaceholder = when {
+                        uiState.onlyLowStock -> "Cari bahan baku atau produk jadi menipis..."
+                        isProdukJadiTab -> "Cari nama produk jadi..."
+                        else -> "Cari nama bahan baku..."
+                    }
                     OutlinedTextField(
                         value = uiState.searchQuery,
                         onValueChange = onSearchChange,
@@ -866,28 +868,6 @@ private fun BahanInventoryListPanel(
                             .testTag("stok_search_input")
                     )
                 }
-
-                if (uiState.onlyLowStock && otherLowCount > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Surface(
-                            color = TerracottaContainer,
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.4f)),
-                            modifier = Modifier.clickable { onSubTabChange(otherSubTab) }
-                        ) {
-                            Text(
-                                text = "$otherLowCount ${otherSubTab.label} menipis",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = TerracottaRed,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
             }
 
             HorizontalDivider(color = OutlineWarm)
@@ -907,7 +887,82 @@ private fun BahanInventoryListPanel(
                 HorizontalDivider(color = OutlineWarm)
             }
 
-            if (isProdukJadiTab) {
+            if (uiState.onlyLowStock) {
+                if (uiState.filteredBahan.isEmpty() && uiState.filteredProdukJadi.isEmpty()) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.padding(16.dp)
+                        ) {
+                            Icon(Icons.Filled.Inventory2, contentDescription = null, tint = TextSecondaryMocha, modifier = Modifier.size(44.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (uiState.searchQuery.isNotBlank()) {
+                                    "Tidak ada stok menipis yang cocok."
+                                } else {
+                                    "Tidak ada bahan baku atau produk jadi yang menipis saat ini."
+                                },
+                                color = TextSecondaryMocha
+                            )
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (uiState.filteredBahan.isNotEmpty()) {
+                            item(key = "header_low_bahan") {
+                                Text(
+                                    text = "Bahan Baku (${uiState.filteredBahan.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TerracottaRed,
+                                    modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                                )
+                            }
+                            items(uiState.filteredBahan, key = { "bahan_${it.id}" }) { bahan ->
+                                BahanInventoryRowCard(
+                                    bahan = bahan,
+                                    isPortrait = isPortrait,
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    onRestock = { onQuickRestock(bahan) },
+                                    onEdit = { onEditBahan(bahan) },
+                                    onWaste = { onQuickWaste(bahan) },
+                                    onDelete = { onDelete(bahan) }
+                                )
+                            }
+                        }
+                        if (uiState.filteredProdukJadi.isNotEmpty()) {
+                            item(key = "header_low_produk_jadi") {
+                                Text(
+                                    text = "Produk Jadi (${uiState.filteredProdukJadi.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TerracottaRed,
+                                    modifier = Modifier.padding(
+                                        start = 2.dp,
+                                        end = 2.dp,
+                                        top = if (uiState.filteredBahan.isNotEmpty()) 8.dp else 2.dp,
+                                        bottom = 2.dp
+                                    )
+                                )
+                            }
+                            items(uiState.filteredProdukJadi, key = { "produk_${it.id}" }) { menu ->
+                                ProdukJadiInventoryRowCard(
+                                    menu = menu,
+                                    isPortrait = isPortrait,
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    onRestock = { onRestockProdukJadi(menu) },
+                                    onEdit = { onEditProdukJadi(menu) },
+                                    onWaste = { onWasteProdukJadi(menu) }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (isProdukJadiTab) {
                 if (uiState.filteredProdukJadi.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(
@@ -919,8 +974,6 @@ private fun BahanInventoryListPanel(
                             Text(
                                 text = if (uiState.allProdukJadi.isEmpty()) {
                                     "Belum ada Produk Jadi. Tambahkan di tab Menu > Produk Jadi (Tanpa Racikan)."
-                                } else if (uiState.onlyLowStock) {
-                                    "Tidak ada produk jadi yang menipis saat ini."
                                 } else {
                                     "Tidak ada produk jadi yang cocok."
                                 },
@@ -953,11 +1006,7 @@ private fun BahanInventoryListPanel(
                             Icon(Icons.Filled.Inventory2, contentDescription = null, tint = TextSecondaryMocha, modifier = Modifier.size(44.dp))
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = if (uiState.onlyLowStock) {
-                                    "Tidak ada bahan baku yang menipis saat ini."
-                                } else {
-                                    "Tidak ada bahan baku yang cocok."
-                                },
+                                text = "Tidak ada bahan baku yang cocok.",
                                 color = TextSecondaryMocha
                             )
                         }

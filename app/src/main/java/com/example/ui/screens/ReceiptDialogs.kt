@@ -152,7 +152,7 @@ fun ReceiptPreviewCard(
                     Spacer(modifier = Modifier.height(6.dp))
                 }
                 Text(
-                    text = pengaturanToko.namaToko.ifBlank { "KOPI KASIR" },
+                    text = pengaturanToko.namaToko.ifBlank { "Qilo" },
                     style = MaterialTheme.typography.titleLarge,
                     color = EspressoDark,
                     fontWeight = FontWeight.Bold,
@@ -209,7 +209,7 @@ fun ReceiptPreviewCard(
                             color = TerracottaRed
                         )
                         val reason = t.alasanVoid.ifBlank { "Tanpa alasan" }
-                        val by = t.voidOleh.ifBlank { "Owner" }
+                        val by = t.voidOleh.ifBlank { "Pemilik" }
                         Text(
                             text = "Oleh $by • Alasan: $reason",
                             style = MaterialTheme.typography.bodySmall,
@@ -224,7 +224,7 @@ fun ReceiptPreviewCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             ReceiptMetaRow("Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi))
-            ReceiptMetaRow("Kasir", t.namaKasir.ifBlank { "Owner" })
+            ReceiptMetaRow("Kasir", t.namaKasir.ifBlank { "Pemilik" })
             if (t.tipePesanan.isNotBlank()) {
                 val tipeStr = if (t.nomorMeja.isNotBlank()) "${t.tipePesanan} • Meja ${t.nomorMeja}" else t.tipePesanan
                 ReceiptMetaRow("Tipe Pesanan", tipeStr)

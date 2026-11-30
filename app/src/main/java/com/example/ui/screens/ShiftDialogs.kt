@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,7 +89,9 @@ fun ShiftDashboardCard(
     onBukaShiftClick: () -> Unit,
     onTutupShiftClick: () -> Unit,
     onHistoryClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isKaryawanMode: Boolean = false,
+    useModalAwal: Boolean = true
 ) {
     val isOpen = shiftSummary.isShiftOpen
     val active = shiftSummary.activeShift
@@ -160,10 +163,10 @@ fun ShiftDashboardCard(
                     Text(
                         text = if (isOpen && active != null) {
                             "Kasir: ${active.namaKasir} • Buka ${CurrencyFormatter.formatHourMinute(active.waktuBuka)}"
-                        } else if (lastClosed != null) {
+                        } else if (!isKaryawanMode && lastClosed != null) {
                             "Terakhir ditutup ${CurrencyFormatter.formatDateTime(lastClosed.waktuTutup)}"
                         } else {
-                            "Buka shift untuk melacak modal laci & rekonsiliasi"
+                            "Buka shift saat mulai bertugas & tutup saat selesai"
                         },
                         color = InkMuted,
                         fontSize = 12.sp,
@@ -172,32 +175,34 @@ fun ShiftDashboardCard(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onHistoryClick,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, BorderLight),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .testTag("shift_history_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.History,
-                        contentDescription = "Riwayat Shift",
-                        tint = InkDark,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Riwayat",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = InkDark
-                    )
+                if (!isKaryawanMode) {
+                    OutlinedButton(
+                        onClick = onHistoryClick,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, BorderLight),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .testTag("shift_history_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.History,
+                            contentDescription = "Riwayat Shift",
+                            tint = InkDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Riwayat",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkDark
+                        )
+                    }
                 }
             }
 
-            if (isOpen) {
+            if (isOpen && !isKaryawanMode) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = SubtleGrayBg,
@@ -231,7 +236,11 @@ fun ShiftDashboardCard(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Modal: ${CurrencyFormatter.formatRupiahCompact(shiftSummary.modalAwal)}",
+                                text = if (useModalAwal || shiftSummary.modalAwal > 0L) {
+                                    "Modal: ${CurrencyFormatter.formatRupiahCompact(shiftSummary.modalAwal)}"
+                                } else {
+                                    "Tanpa modal awal"
+                                },
                                 fontSize = 11.sp,
                                 color = InkMuted
                             )
@@ -367,11 +376,18 @@ fun KasirShiftStatusChip(
 fun BukaShiftDialog(
     namaKasir: String,
     onDismiss: () -> Unit,
-    onConfirm: (Long, String) -> Unit
+    onConfirm: (Long, String) -> Unit,
+    useModalAwal: Boolean = true
 ) {
-    var modalText by remember { mutableStateOf("200000") }
+    var modalText by remember(useModalAwal) {
+        mutableStateOf(if (useModalAwal) "200000" else "0")
+    }
     var catatanText by remember { mutableStateOf("") }
-    val modalVal = modalText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+    val modalVal = if (useModalAwal) {
+        modalText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+    } else {
+        0L
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -395,44 +411,63 @@ fun BukaShiftDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Kasir bertugas: ${namaKasir.ifBlank { "Owner" }}",
+                    text = "Kasir bertugas: ${namaKasir.ifBlank { "Pemilik" }}",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = EmeraldDeep
                 )
-                OutlinedTextField(
-                    value = modalText,
-                    onValueChange = { modalText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Modal Awal Laci (Rp)") },
-                    prefix = { Text("Rp ", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("buka_shift_modal_input")
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf(0L, 100_000L, 200_000L, 300_000L, 500_000L).forEach { preset ->
-                        Surface(
-                            onClick = { modalText = preset.toString() },
-                            shape = RoundedCornerShape(50),
-                            color = if (modalVal == preset) MintContainer else NeutralChipSurface,
-                            border = BorderStroke(
-                                1.dp,
-                                if (modalVal == preset) EmeraldPrimary else BorderLight
-                            )
-                        ) {
-                            Text(
-                                text = if (preset == 0L) "Rp 0" else CurrencyFormatter.formatRupiahCompact(preset),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (modalVal == preset) EmeraldDeep else InkDark,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
+                if (useModalAwal) {
+                    OutlinedTextField(
+                        value = modalText,
+                        onValueChange = { modalText = it.filter { ch -> ch.isDigit() } },
+                        label = { Text("Modal Awal Laci (Rp)") },
+                        prefix = { Text("Rp ", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("buka_shift_modal_input")
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(0L, 100_000L, 200_000L, 300_000L, 500_000L).forEach { preset ->
+                            Surface(
+                                onClick = { modalText = preset.toString() },
+                                shape = RoundedCornerShape(50),
+                                color = if (modalVal == preset) MintContainer else NeutralChipSurface,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (modalVal == preset) EmeraldPrimary else BorderLight
+                                )
+                            ) {
+                                Text(
+                                    text = if (preset == 0L) "Rp 0" else CurrencyFormatter.formatRupiahCompact(preset),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (modalVal == preset) EmeraldDeep else InkDark,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
                         }
+                    }
+                } else {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MintContainer,
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("buka_shift_no_modal_info")
+                    ) {
+                        Text(
+                            text = "Mode shift tanpa uang modal awal aktif (Modal awal: Rp 0).",
+                            fontSize = 12.sp,
+                            color = EmeraldDeep,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(12.dp)
+                        )
                     }
                 }
                 OutlinedTextField(
@@ -470,13 +505,20 @@ fun BukaShiftDialog(
 fun TutupShiftDialog(
     shiftSummary: ShiftLiveSummary,
     onDismiss: () -> Unit,
-    onConfirm: (Long, String) -> Unit
+    onConfirm: (Long, String) -> Unit,
+    isKaryawanMode: Boolean = false,
+    useModalAwal: Boolean = true
 ) {
-    var fisikText by remember(shiftSummary.activeShift?.id) {
-        mutableStateOf(shiftSummary.uangDiharapkan.coerceAtLeast(0L).toString())
+    var fisikText by remember(shiftSummary.activeShift?.id, isKaryawanMode) {
+        mutableStateOf(
+            if (isKaryawanMode) "" else shiftSummary.uangDiharapkan.coerceAtLeast(0L).toString()
+        )
     }
     var catatanText by remember { mutableStateOf("") }
     val fisikVal = fisikText.filter { it.isDigit() }.toLongOrNull() ?: 0L
+    val canConfirm = !isKaryawanMode || fisikText.isNotBlank()
+    val showFinancialDetails = !isKaryawanMode
+    val totalPenjualan = shiftSummary.penjualanTunai + shiftSummary.penjualanQris
     val selisih = fisikVal - shiftSummary.uangDiharapkan
     val active = shiftSummary.activeShift
 
@@ -509,26 +551,18 @@ fun TutupShiftDialog(
                     )
                 }
 
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SubtleGrayBg,
-                    border = BorderStroke(1.dp, BorderLight),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                if (isKaryawanMode) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = AmberWarningContainer,
+                        border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        ShiftKeyValueRow("Modal Awal", CurrencyFormatter.formatRupiah(shiftSummary.modalAwal))
-                        ShiftKeyValueRow("Penjualan Tunai", "+${CurrencyFormatter.formatRupiah(shiftSummary.penjualanTunai)}", EmeraldPrimary)
-                        ShiftKeyValueRow("Penjualan QRIS (Non-Tunai)", CurrencyFormatter.formatRupiah(shiftSummary.penjualanQris), InkMuted)
-                        ShiftKeyValueRow("Kas Kecil Tunai", "-${CurrencyFormatter.formatRupiah(shiftSummary.kasKecilCash)}", TerracottaRed)
-                        HorizontalDivider(color = BorderLight)
-                        ShiftKeyValueRow(
-                            label = "Uang Tunai Diharapkan",
-                            value = CurrencyFormatter.formatRupiah(shiftSummary.uangDiharapkan),
-                            valueColor = EmeraldDeep,
-                            bold = true
+                        Text(
+                            text = "Masukkan jumlah uang fisik aktual di laci, lalu tekan tombol Tutup Shift. Rincian penjualan, modal awal, dan selisih kas akan ditampilkan setelah shift ditutup.",
+                            fontSize = 12.sp,
+                            color = InkDark,
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
@@ -537,6 +571,7 @@ fun TutupShiftDialog(
                     value = fisikText,
                     onValueChange = { fisikText = it.filter { ch -> ch.isDigit() } },
                     label = { Text("Uang Fisik Aktual di Laci (Rp)") },
+                    placeholder = { Text("Masukkan jumlah uang fisik") },
                     prefix = { Text("Rp ", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -545,47 +580,37 @@ fun TutupShiftDialog(
                         .testTag("tutup_shift_fisik_input")
                 )
 
-                val selisihBg = when {
-                    selisih == 0L -> MintContainer
-                    selisih > 0L -> MintContainer
-                    else -> TerracottaContainer
-                }
-                val selisihColor = when {
-                    selisih >= 0L -> EmeraldDeep
-                    else -> TerracottaRed
-                }
-                val selisihLabel = when {
-                    selisih == 0L -> "Klop (Rp 0)"
-                    selisih > 0L -> "Lebih +${CurrencyFormatter.formatRupiah(selisih)}"
-                    else -> "Kurang -${CurrencyFormatter.formatRupiah(-selisih)}"
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = selisihBg,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
+                if (showFinancialDetails) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = SubtleGrayBg,
+                        border = BorderStroke(1.dp, BorderLight),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .testTag("tutup_shift_detail_card")
                     ) {
-                        Text(
-                            text = "Selisih Kas Laci",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkDark
-                        )
-                        Text(
-                            text = selisihLabel,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            color = selisihColor
-                        )
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (useModalAwal || shiftSummary.modalAwal > 0L) {
+                                ShiftKeyValueRow("Modal Awal", CurrencyFormatter.formatRupiah(shiftSummary.modalAwal))
+                            }
+                            ShiftKeyValueRow("Penjualan Tunai", "+${CurrencyFormatter.formatRupiah(shiftSummary.penjualanTunai)}", EmeraldPrimary)
+                            ShiftKeyValueRow("Penjualan QRIS (Non-Tunai)", CurrencyFormatter.formatRupiah(shiftSummary.penjualanQris), InkMuted)
+                            ShiftKeyValueRow("Penjualan Total", CurrencyFormatter.formatRupiah(totalPenjualan))
+                            ShiftKeyValueRow("Kas Kecil Tunai", "-${CurrencyFormatter.formatRupiah(shiftSummary.kasKecilCash)}", TerracottaRed)
+                            HorizontalDivider(color = BorderLight)
+                            ShiftKeyValueRow(
+                                label = "Uang Tunai Diharapkan",
+                                value = CurrencyFormatter.formatRupiah(shiftSummary.uangDiharapkan),
+                                valueColor = EmeraldDeep,
+                                bold = true
+                            )
+                        }
                     }
+
+                    SelisihKasLaciCard(selisih = selisih)
                 }
 
                 OutlinedTextField(
@@ -603,6 +628,7 @@ fun TutupShiftDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(fisikVal, catatanText) },
+                enabled = canConfirm,
                 colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
                 modifier = Modifier
                     .heightIn(min = 48.dp)
@@ -619,6 +645,177 @@ fun TutupShiftDialog(
     )
 }
 
+data class TutupShiftReviewSnapshot(
+    val namaKasir: String,
+    val waktuBuka: Long,
+    val modalAwal: Long,
+    val penjualanTunai: Long,
+    val penjualanQris: Long,
+    val kasKecilCash: Long,
+    val uangDiharapkan: Long,
+    val uangFisikAktual: Long,
+    val catatan: String = "",
+    val useModalAwal: Boolean = true
+)
+
+@Composable
+fun TutupShiftResultDialog(
+    snapshot: TutupShiftReviewSnapshot,
+    onDismiss: () -> Unit
+) {
+    val totalPenjualan = snapshot.penjualanTunai + snapshot.penjualanQris
+    val selisih = snapshot.uangFisikAktual - snapshot.uangDiharapkan
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PointOfSale,
+                    contentDescription = null,
+                    tint = EmeraldPrimary
+                )
+                Text("Rincian Tutup Shift", fontWeight = FontWeight.Bold, color = InkDark)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Kasir: ${snapshot.namaKasir} • Buka ${CurrencyFormatter.formatDateTime(snapshot.waktuBuka)}",
+                    fontSize = 12.sp,
+                    color = InkMuted
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SubtleGrayBg,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("tutup_shift_detail_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (snapshot.useModalAwal || snapshot.modalAwal > 0L) {
+                            ShiftKeyValueRow("Modal Awal", CurrencyFormatter.formatRupiah(snapshot.modalAwal))
+                        }
+                        ShiftKeyValueRow("Penjualan Tunai", "+${CurrencyFormatter.formatRupiah(snapshot.penjualanTunai)}", EmeraldPrimary)
+                        ShiftKeyValueRow("Penjualan QRIS (Non-Tunai)", CurrencyFormatter.formatRupiah(snapshot.penjualanQris), InkMuted)
+                        ShiftKeyValueRow("Penjualan Total", CurrencyFormatter.formatRupiah(totalPenjualan))
+                        ShiftKeyValueRow("Kas Kecil Tunai", "-${CurrencyFormatter.formatRupiah(snapshot.kasKecilCash)}", TerracottaRed)
+                        HorizontalDivider(color = BorderLight)
+                        ShiftKeyValueRow(
+                            label = "Uang Tunai Diharapkan",
+                            value = CurrencyFormatter.formatRupiah(snapshot.uangDiharapkan),
+                            valueColor = EmeraldDeep,
+                            bold = true
+                        )
+                        ShiftKeyValueRow(
+                            label = "Uang Fisik Aktual",
+                            value = CurrencyFormatter.formatRupiah(snapshot.uangFisikAktual),
+                            valueColor = InkDark,
+                            bold = true
+                        )
+                    }
+                }
+
+                SelisihKasLaciCard(selisih = selisih)
+
+                if (snapshot.catatan.isNotBlank()) {
+                    Text(
+                        text = "Catatan: ${snapshot.catatan}",
+                        fontSize = 12.sp,
+                        color = InkMuted
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("close_tutup_shift_result_button")
+            ) {
+                Text("Selesai", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun SelisihKasLaciCard(
+    selisih: Long,
+    modifier: Modifier = Modifier
+) {
+    val selisihBg = if (selisih >= 0L) MintContainer else TerracottaContainer
+    val selisihColor = if (selisih >= 0L) EmeraldDeep else TerracottaRed
+    val selisihStatus = when {
+        selisih == 0L -> "Klop"
+        selisih > 0L -> "Lebih"
+        else -> "Kurang"
+    }
+    val selisihAmount = when {
+        selisih == 0L -> "Rp 0"
+        selisih > 0L -> "+${CurrencyFormatter.formatRupiah(selisih)}"
+        else -> "-${CurrencyFormatter.formatRupiah(-selisih)}"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = selisihBg,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("tutup_shift_selisih_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Selisih Kas Laci",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = InkMuted
+                )
+                Text(
+                    text = selisihStatus,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = selisihColor
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = selisihAmount,
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 15.sp,
+                color = selisihColor,
+                maxLines = 1,
+                textAlign = TextAlign.End
+            )
+        }
+    }
+}
+
 @Composable
 private fun ShiftKeyValueRow(
     label: String,
@@ -628,21 +825,24 @@ private fun ShiftKeyValueRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
             text = label,
             fontSize = if (bold) 13.sp else 12.sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = if (bold) InkDark else InkMuted
+            color = if (bold) InkDark else InkMuted,
+            modifier = Modifier.weight(1f)
         )
         Text(
             text = value,
             fontFamily = JetBrainsMonoFamily,
             fontSize = if (bold) 14.sp else 12.sp,
             fontWeight = FontWeight.Bold,
-            color = valueColor
+            color = valueColor,
+            maxLines = 1,
+            textAlign = TextAlign.End
         )
     }
 }

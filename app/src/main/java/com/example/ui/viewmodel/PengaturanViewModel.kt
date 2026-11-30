@@ -13,9 +13,9 @@ import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
-import com.example.util.AppUpdateHelper
-import com.example.util.AppUpdateInfo
+import com.example.util.AppUpdateCoordinator
 import com.example.util.BackupFileInfo
 import com.example.util.BluetoothPrinterHelper
 import com.example.util.DatabaseBackupHelper
@@ -38,6 +38,7 @@ import java.io.FileOutputStream
 enum class PengaturanPage(val title: String) {
     PROFIL_TOKO("Profil Toko"),
     KARYAWAN_PIN("Manajemen Karyawan & PIN"),
+    MODE_SHIFT("Mode Shift Kasir"),
     TAMPILAN("Tampilan"),
     KATEGORI("Kategori Menu"),
     STRUK("Pengaturan Struk"),
@@ -51,7 +52,7 @@ enum class PengaturanPage(val title: String) {
 }
 
 enum class KaryawanPinSubPage(val title: String) {
-    OWNER_PIN("Ubah PIN Owner"),
+    OWNER_PIN("Nama & PIN Pemilik"),
     KARYAWAN_PIN("Ubah PIN Karyawan")
 }
 
@@ -71,7 +72,6 @@ data class PengaturanUiState(
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
     val isCheckingUpdate: Boolean = false,
-    val availableUpdate: AppUpdateInfo? = null,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -90,7 +90,6 @@ private data class PengaturanDraft(
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
     val isCheckingUpdate: Boolean = false,
-    val availableUpdate: AppUpdateInfo? = null,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -122,7 +121,6 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             isRestoring = draft.isRestoring,
             isResetting = draft.isResetting,
             isCheckingUpdate = draft.isCheckingUpdate,
-            availableUpdate = draft.availableUpdate,
             shouldRecreateApp = draft.shouldRecreateApp,
             feedbackMessage = draft.feedbackMessage
         )
@@ -157,23 +155,17 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         if (draftState.value.isCheckingUpdate) return
         viewModelScope.launch {
             draftState.update { it.copy(isCheckingUpdate = true) }
-            val result = AppUpdateHelper.checkLatestRelease(BuildConfig.VERSION_NAME)
+            val result = AppUpdateCoordinator.checkManually()
             result.onSuccess { updateInfo ->
-                if (updateInfo != null) {
-                    draftState.update {
-                        it.copy(
-                            isCheckingUpdate = false,
-                            availableUpdate = updateInfo
-                        )
-                    }
-                } else {
-                    draftState.update {
-                        it.copy(
-                            isCheckingUpdate = false,
-                            availableUpdate = null,
-                            feedbackMessage = "Aplikasi sudah menggunakan versi terbaru"
-                        )
-                    }
+                draftState.update {
+                    it.copy(
+                        isCheckingUpdate = false,
+                        feedbackMessage = if (updateInfo == null) {
+                            "Aplikasi sudah menggunakan versi terbaru"
+                        } else {
+                            null
+                        }
+                    )
                 }
             }.onFailure { err ->
                 draftState.update {
@@ -182,32 +174,6 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                         feedbackMessage = err.message ?: "Gagal memeriksa pembaruan aplikasi."
                     )
                 }
-            }
-        }
-    }
-
-    fun dismissUpdateDialog() {
-        draftState.update { it.copy(availableUpdate = null) }
-    }
-
-    fun startDownloadAndInstall(context: Context, update: AppUpdateInfo) {
-        val started = AppUpdateHelper.downloadAndInstallApk(
-            context = context,
-            apkUrl = update.apkDownloadUrl,
-            fileName = update.fileName
-        )
-        if (started) {
-            draftState.update {
-                it.copy(
-                    availableUpdate = null,
-                    feedbackMessage = "Mengunduh pembaruan ${update.tagName}. Progres tampil di bilah notifikasi."
-                )
-            }
-        } else {
-            draftState.update {
-                it.copy(
-                    feedbackMessage = "Izinkan instalasi dari sumber ini di Pengaturan, lalu ketuk Download & Update lagi."
-                )
             }
         }
     }
@@ -292,11 +258,11 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         val cleanAnswer = securityAnswer.trim()
 
         if (cleanNew.length != 6) {
-            draftState.update { it.copy(feedbackMessage = "PIN Owner harus tepat 6 digit angka.") }
+            draftState.update { it.copy(feedbackMessage = "PIN Pemilik harus tepat 6 digit angka.") }
             return
         }
         if (cleanNew != cleanConfirm) {
-            draftState.update { it.copy(feedbackMessage = "Konfirmasi PIN Owner tidak cocok.") }
+            draftState.update { it.copy(feedbackMessage = "Konfirmasi PIN Pemilik tidak cocok.") }
             return
         }
         if (cleanQuestion.isNotBlank() && cleanAnswer.isBlank()) {
@@ -315,12 +281,12 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 draftState.update {
                     it.copy(
                         editedPengaturan = null,
-                        feedbackMessage = "PIN Owner 6 digit berhasil dibuat."
+                        feedbackMessage = "PIN Pemilik 6 digit berhasil dibuat."
                     )
                 }
                 onSuccess()
             } else {
-                draftState.update { it.copy(feedbackMessage = "PIN Owner sudah ada. Gunakan ubah PIN.") }
+                draftState.update { it.copy(feedbackMessage = "PIN Pemilik sudah ada. Gunakan ubah PIN.") }
             }
         }
     }
@@ -336,7 +302,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         val cleanAnswer = answer.trim()
 
         if (cleanPin.length !in 5..6) {
-            draftState.update { it.copy(feedbackMessage = "Masukkan PIN Owner saat ini.") }
+            draftState.update { it.copy(feedbackMessage = "Masukkan PIN Pemilik saat ini.") }
             return
         }
         if (cleanQuestion.isBlank()) {
@@ -359,7 +325,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 }
                 onSuccess()
             } else {
-                draftState.update { it.copy(feedbackMessage = "PIN Owner saat ini tidak sesuai.") }
+                draftState.update { it.copy(feedbackMessage = "PIN Pemilik saat ini tidak sesuai.") }
             }
         }
     }
@@ -370,11 +336,11 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         val cleanConfirm = confirmPin.filter { it.isDigit() }
 
         if (cleanOld.length !in 5..6) {
-            draftState.update { it.copy(feedbackMessage = "Masukkan PIN Owner saat ini.") }
+            draftState.update { it.copy(feedbackMessage = "Masukkan PIN Pemilik saat ini.") }
             return
         }
         if (cleanNew.length != 6) {
-            draftState.update { it.copy(feedbackMessage = "PIN Owner baru harus tepat 6 digit angka.") }
+            draftState.update { it.copy(feedbackMessage = "PIN Pemilik baru harus tepat 6 digit angka.") }
             return
         }
         if (cleanNew != cleanConfirm) {
@@ -388,12 +354,35 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 draftState.update {
                     it.copy(
                         editedPengaturan = null,
-                        feedbackMessage = "PIN Owner 6 digit berhasil diperbarui."
+                        feedbackMessage = "PIN Pemilik 6 digit berhasil diperbarui."
                     )
                 }
                 onSuccess()
             } else {
-                draftState.update { it.copy(feedbackMessage = "PIN Owner lama tidak sesuai.") }
+                draftState.update { it.copy(feedbackMessage = "PIN Pemilik lama tidak sesuai.") }
+            }
+        }
+    }
+
+    fun updateNamaPemilik(namaBaru: String, onSuccess: () -> Unit = {}) {
+        val cleanName = namaBaru.trim()
+        if (cleanName.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Nama pemilik tidak boleh kosong.") }
+            return
+        }
+        viewModelScope.launch {
+            autoSaveJob?.cancel()
+            val updated = repository.updateNamaPemilik(cleanName)
+            if (updated) {
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        feedbackMessage = "Nama pemilik berhasil diperbarui menjadi '$cleanName'."
+                    )
+                }
+                onSuccess()
+            } else {
+                draftState.update { it.copy(feedbackMessage = "Nama pemilik gagal diperbarui.") }
             }
         }
     }
@@ -517,12 +506,25 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onNamaTokoChange(value: String) = updatePengaturanField({ it.copy(namaToko = value) })
+    fun onNamaPemilikChange(value: String) = updatePengaturanField({ current ->
+        val isOwnerActive = current.activeRole != "KARYAWAN" || !current.hasOwnerPin()
+        val resolvedActiveName = if (isOwnerActive) {
+            value.trim().ifBlank { "Pemilik" }
+        } else {
+            current.activeKaryawanNama
+        }
+        current.copy(
+            namaPemilik = value,
+            activeKaryawanNama = resolvedActiveName
+        )
+    })
     fun onAlamatChange(value: String) = updatePengaturanField({ it.copy(alamatDanTelepon = value) })
     fun onHeaderTambahanChange(value: String) = updatePengaturanField({ it.copy(headerTambahan = value) })
     fun onFooterStrukChange(value: String) = updatePengaturanField({ it.copy(footerStruk = value) })
     fun onTampilkanLogoChange(show: Boolean) = updatePengaturanField({ it.copy(tampilkanLogo = show) }, saveImmediately = true)
     fun onDefaultKasirGridChange(isGrid: Boolean) = updatePengaturanField({ it.copy(defaultKasirGrid = isGrid) }, saveImmediately = true)
     fun onNotifStokMenipisChange(enabled: Boolean) = updatePengaturanField({ it.copy(notifStokMenipis = enabled) }, saveImmediately = true)
+    fun onShiftUseModalAwalChange(enabled: Boolean) = updatePengaturanField({ it.copy(shiftUseModalAwal = enabled) }, saveImmediately = true)
     fun onPersenStokMenipisChange(persen: Int) = updatePengaturanField({ it.copy(persenStokMenipis = persen.coerceIn(1, 99)) }, saveImmediately = true)
     fun onThemeModeChange(themeMode: String) = updatePengaturanField({ it.copy(themeMode = themeMode) }, saveImmediately = true)
     fun onAccentThemeChange(accentTheme: String) = updatePengaturanField({ it.copy(accentTheme = accentTheme) }, saveImmediately = true)
@@ -532,9 +534,15 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun saveStrukSettingsNow() {
         autoSaveJob?.cancel()
         val current = uiState.value.pengaturan
+        val cleanOwnerName = current.resolvedNamaPemilik()
+        val isOwnerActive = current.activeRole != "KARYAWAN" || !current.hasOwnerPin()
+        val normalized = current.copy(
+            namaPemilik = cleanOwnerName,
+            activeKaryawanNama = if (isOwnerActive) cleanOwnerName else current.activeKaryawanNama
+        )
         viewModelScope.launch {
             draftState.update { it.copy(isSavingStruk = true) }
-            repository.savePengaturan(current)
+            repository.savePengaturan(normalized)
             draftState.update {
                 it.copy(
                     editedPengaturan = null,

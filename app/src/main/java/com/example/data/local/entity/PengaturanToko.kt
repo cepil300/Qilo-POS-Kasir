@@ -6,10 +6,10 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "pengaturan_toko")
 data class PengaturanToko(
     @PrimaryKey val id: Int = 1,
-    val namaToko: String = "KOPI KASIR",
+    val namaToko: String = "Qilo",
     val alamatDanTelepon: String = "Jl. Kopi Nusantara No. 12 • 0812-3456-7890",
     val headerTambahan: String = "Specialty Coffee & Eatery",
-    val footerStruk: String = "Terima kasih atas kunjungan Anda!\nWiFi: KopiKasir_Guest / kopi1234",
+    val footerStruk: String = "Terima kasih atas kunjungan Anda!\nWiFi: Qilo_Guest / qilo1234",
     val logoPath: String = "",
     val tampilkanLogo: Boolean = false,
     val defaultPrinterName: String = "",
@@ -22,16 +22,21 @@ data class PengaturanToko(
     val accentTheme: String = "QILO_BLUE",
     val ownerPin: String = "",
     val activeRole: String = "OWNER",
-    val activeKaryawanNama: String = "Owner",
+    val activeKaryawanNama: String = "Pemilik",
     val securityQuestion: String = "",
     val securityAnswer: String = "",
     val backupFolderUri: String = "",
     val backupFolderLabel: String = "",
     val qrisImagePath: String = "",
     val pajakPersen: Double = 0.0,
-    val serviceChargePersen: Double = 0.0
+    val serviceChargePersen: Double = 0.0,
+    val shiftUseModalAwal: Boolean = true,
+    val namaPemilik: String = "Pemilik"
 )
 
 fun PengaturanToko.hasOwnerPin(): Boolean =
     ownerPin.length in 5..6 && ownerPin.all { it.isDigit() }
+
+fun PengaturanToko.resolvedNamaPemilik(): String =
+    namaPemilik.trim().ifBlank { "Pemilik" }
 

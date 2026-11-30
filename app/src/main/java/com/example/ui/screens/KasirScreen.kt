@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -37,6 +40,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Remove
@@ -83,9 +87,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +103,7 @@ import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.MenuWithResep
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.CaramelAccent
 import com.example.ui.theme.CaramelContainer
 import com.example.ui.theme.CardSurfaceLight
@@ -128,12 +135,10 @@ fun KasirScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedMenuForAddOn by remember { mutableStateOf<MenuWithResep?>(null) }
+    var editingCartItem by remember { mutableStateOf<CartItem?>(null) }
     var showHoldInputDialog by remember { mutableStateOf(false) }
     var showHoldListDialog by remember { mutableStateOf(false) }
     var showCartSheet by remember { mutableStateOf(false) }
-    var showBukaShiftDialog by remember { mutableStateOf(false) }
-    var showTutupShiftDialog by remember { mutableStateOf(false) }
-    var showShiftHistorySheet by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(uiState.pengaturanToko.defaultKasirGrid) }
 
     LaunchedEffect(uiState.pengaturanToko.defaultKasirGrid) {
@@ -171,20 +176,6 @@ fun KasirScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    KasirShiftStatusChip(
-                        shiftSummary = uiState.shiftSummary,
-                        onClick = {
-                            if (uiState.shiftSummary.isShiftOpen) {
-                                showTutupShiftDialog = true
-                            } else {
-                                showBukaShiftDialog = true
-                            }
-                        },
-                        onHistoryClick = { showShiftHistorySheet = true }
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -359,7 +350,7 @@ fun KasirScreen(
                 PortraitStickyCartBar(
                     uiState = uiState,
                     onOpenCartSheet = { showCartSheet = true },
-                    onOrderClick = viewModel::openPaymentScreen
+                    onOrderClick = { showCartSheet = true }
                 )
             }
         } else {
@@ -376,20 +367,6 @@ fun KasirScreen(
                         .weight(0.60f)
                         .fillMaxHeight()
                 ) {
-                    KasirShiftStatusChip(
-                        shiftSummary = uiState.shiftSummary,
-                        onClick = {
-                            if (uiState.shiftSummary.isShiftOpen) {
-                                showTutupShiftDialog = true
-                            } else {
-                                showBukaShiftDialog = true
-                            }
-                        },
-                        onHistoryClick = { showShiftHistorySheet = true }
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -419,6 +396,34 @@ fun KasirScreen(
                                 .weight(1f)
                                 .testTag("kasir_search_input")
                         )
+
+                        OutlinedButton(
+                            onClick = { showHoldListDialog = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            shape = MaterialTheme.shapes.medium,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = SageGreenContainer,
+                                contentColor = EmeraldDeep
+                            ),
+                            border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .height(52.dp)
+                                .testTag("open_hold_list_button")
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (uiState.holdOrders.isNotEmpty()) {
+                                        Badge(containerColor = SageGreen, contentColor = Color.White) {
+                                            Text("${uiState.holdOrders.size}")
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(Icons.Filled.Bookmarks, contentDescription = "Daftar Hold", modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Hold", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -538,7 +543,7 @@ fun KasirScreen(
                     uiState = uiState,
                     viewModel = viewModel,
                     onOpenHoldInput = { showHoldInputDialog = true },
-                    onOpenHoldList = { showHoldListDialog = true },
+                    onEditCartItem = { item -> editingCartItem = item },
                     modifier = Modifier
                         .weight(0.40f)
                         .fillMaxHeight()
@@ -568,16 +573,14 @@ fun KasirScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .imePadding()
                     .heightIn(max = 540.dp)
             ) {
                 CartPanelContent(
                     uiState = uiState,
                     viewModel = viewModel,
                     onOpenHoldInput = { showHoldInputDialog = true },
-                    onOpenHoldList = {
-                        showCartSheet = false
-                        showHoldListDialog = true
-                    },
+                    onEditCartItem = { item -> editingCartItem = item },
                     onOrderClick = {
                         showCartSheet = false
                         viewModel.openPaymentScreen()
@@ -600,6 +603,28 @@ fun KasirScreen(
             onConfirm = { chosenAddOns, note ->
                 viewModel.addItemToCart(menu, chosenAddOns, note)
                 selectedMenuForAddOn = null
+            }
+        )
+    }
+
+    editingCartItem?.let { item ->
+        val menu = item.menuWithResep
+        val allowedIds = menu.allowedAddOns.map { it.id }.toSet()
+        val menuSpecificAddOns = (
+            (if (menu.menu.hasAddOn) uiState.allAddOns.filter { it.addOn.id in allowedIds } else emptyList()) +
+                item.selectedAddOns
+            ).distinctBy { it.addOn.id }
+        AddOnSelectionDialog(
+            menuWithResep = menu,
+            allAddOns = menuSpecificAddOns,
+            initialSelectedAddOns = item.selectedAddOns,
+            initialCatatan = item.catatan,
+            confirmButtonLabel = "Simpan",
+            canSelectCheck = { addOns -> viewModel.canUpdateCartItemAddOns(item.lineId, addOns) },
+            onDismiss = { editingCartItem = null },
+            onConfirm = { chosenAddOns, note ->
+                viewModel.updateCartItem(item.lineId, chosenAddOns, note)
+                editingCartItem = null
             }
         )
     }
@@ -635,42 +660,6 @@ fun KasirScreen(
             transaksiWithDetails = completed,
             pengaturanToko = uiState.pengaturanToko,
             onDismiss = viewModel::dismissReceiptDialog
-        )
-    }
-
-    if (showBukaShiftDialog) {
-        val kasirName = uiState.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" }
-        BukaShiftDialog(
-            namaKasir = kasirName,
-            onDismiss = { showBukaShiftDialog = false },
-            onConfirm = { modalAwal, catatan ->
-                viewModel.bukaShift(modalAwal, catatan)
-                showBukaShiftDialog = false
-            }
-        )
-    }
-
-    if (showTutupShiftDialog) {
-        TutupShiftDialog(
-            shiftSummary = uiState.shiftSummary,
-            onDismiss = { showTutupShiftDialog = false },
-            onConfirm = { uangFisik, catatan ->
-                viewModel.tutupShift(uangFisik, catatan)
-                showTutupShiftDialog = false
-            }
-        )
-    }
-
-    if (showShiftHistorySheet) {
-        val allShifts = remember(uiState.shiftSummary) {
-            buildList {
-                uiState.shiftSummary.activeShift?.let { add(it) }
-                addAll(uiState.shiftSummary.recentClosedShifts.filter { it.id != uiState.shiftSummary.activeShift?.id })
-            }
-        }
-        ShiftHistorySheet(
-            shifts = allShifts,
-            onDismiss = { showShiftHistorySheet = false }
         )
     }
 }
@@ -760,24 +749,22 @@ private fun PortraitStickyCartBar(
     val hasItems = uiState.cartItems.isNotEmpty()
 
     Surface(
-        color = CardSurfaceLight,
-        tonalElevation = 2.dp,
-        shadowElevation = 6.dp,
+        color = CanvasWhite,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("portrait_cart_bar")
     ) {
-        Column {
-            HorizontalDivider(color = OutlineWarm)
-            Surface(
-                color = CardSurfaceLight,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, OutlineWarm),
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
+        Surface(
+            color = CardSurfaceLight,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, OutlineWarm),
+            shadowElevation = 2.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -885,7 +872,7 @@ private fun PortraitStickyCartBar(
             }
         }
     }
-}
+
 
 @Composable
 private fun MenuGridCard(
@@ -1133,7 +1120,7 @@ private fun CartAndPaymentPanel(
     uiState: KasirUiState,
     viewModel: KasirViewModel,
     onOpenHoldInput: () -> Unit,
-    onOpenHoldList: () -> Unit,
+    onEditCartItem: (CartItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1147,7 +1134,7 @@ private fun CartAndPaymentPanel(
             uiState = uiState,
             viewModel = viewModel,
             onOpenHoldInput = onOpenHoldInput,
-            onOpenHoldList = onOpenHoldList,
+            onEditCartItem = onEditCartItem,
             onOrderClick = viewModel::openPaymentScreen,
             modifier = Modifier.fillMaxSize()
         )
@@ -1159,7 +1146,7 @@ private fun CartPanelContent(
     uiState: KasirUiState,
     viewModel: KasirViewModel,
     onOpenHoldInput: () -> Unit,
-    onOpenHoldList: () -> Unit,
+    onEditCartItem: (CartItem) -> Unit,
     onOrderClick: () -> Unit,
     onCloseSheet: (() -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -1192,33 +1179,6 @@ private fun CartPanelContent(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(
-                    onClick = onOpenHoldList,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = SageGreenContainer,
-                        contentColor = EmeraldDeep
-                    ),
-                    border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.25f)),
-                    modifier = Modifier
-                        .height(40.dp)
-                        .testTag("open_hold_list_button")
-                ) {
-                    BadgedBox(
-                        badge = {
-                            if (uiState.holdOrders.isNotEmpty()) {
-                                Badge(containerColor = SageGreen, contentColor = Color.White) {
-                                    Text("${uiState.holdOrders.size}")
-                                }
-                            }
-                        }
-                    ) {
-                        Icon(Icons.Filled.Bookmarks, contentDescription = "Daftar Hold", modifier = Modifier.size(18.dp))
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Hold", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                }
-
                 IconButton(
                     onClick = onOpenHoldInput,
                     enabled = uiState.cartItems.isNotEmpty(),
@@ -1301,6 +1261,7 @@ private fun CartPanelContent(
                     items(uiState.cartItems, key = { it.lineId }) { item ->
                         CartItemRow(
                             item = item,
+                            onEdit = { onEditCartItem(item) },
                             onIncrement = { viewModel.incrementCartItem(item.lineId) },
                             onDecrement = { viewModel.decrementCartItem(item.lineId) },
                             onRemove = { viewModel.removeCartItem(item.lineId) }
@@ -1354,11 +1315,14 @@ private fun CartPanelContent(
                 }
             }
             if (uiState.tipePesanan == OrderType.DINE_IN) {
+                val focusManager = LocalFocusManager.current
                 OutlinedTextField(
                     value = uiState.nomorMejaInput,
                     onValueChange = viewModel::onNomorMejaChange,
                     placeholder = { Text("No. Meja (opsional, misal: 04)", fontSize = 12.sp) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1457,15 +1421,17 @@ private fun CartPanelContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .testTag("order_button")
+                    .testTag("bayar_button")
             ) {
                 Icon(Icons.Filled.ShoppingCartCheckout, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "ORDER",
+                    text = "Konfirmasi Pesanan",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp
+                    letterSpacing = 0.4.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -1475,6 +1441,7 @@ private fun CartPanelContent(
 @Composable
 private fun CartItemRow(
     item: CartItem,
+    onEdit: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
     onRemove: () -> Unit
@@ -1484,7 +1451,7 @@ private fun CartItemRow(
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         // Bagian Kiri (Rata Kiri): Nama Item (+ varian kecil) & 1 Nominal Total Harga Item
         Column(
@@ -1526,11 +1493,30 @@ private fun CartItemRow(
             )
         }
 
-        // Bagian Tengah: Kontrol Quantity Ringkas (- qty +)
+        // Bagian Tengah: Tombol Edit Varian/Add-on + Kontrol Quantity Ringkas (- qty +)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            Surface(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clickable(onClick = onEdit)
+                    .testTag("edit_cart_item_${item.lineId}"),
+                shape = RoundedCornerShape(7.dp),
+                color = CaramelContainer,
+                border = BorderStroke(1.dp, CaramelAccent.copy(alpha = 0.45f))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Filled.Edit,
+                        contentDescription = "Edit varian atau add-on",
+                        tint = CaramelAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
             Surface(
                 modifier = Modifier
                     .size(30.dp)
@@ -1595,12 +1581,17 @@ private fun CartItemRow(
 private fun AddOnSelectionDialog(
     menuWithResep: MenuWithResep,
     allAddOns: List<AddOnWithResep>,
+    initialSelectedAddOns: List<AddOnWithResep> = emptyList(),
+    initialCatatan: String = "",
+    confirmButtonLabel: String = "Tambah",
     canSelectCheck: (List<AddOnWithResep>) -> Pair<Boolean, String?>,
     onDismiss: () -> Unit,
     onConfirm: (List<AddOnWithResep>, String) -> Unit
 ) {
-    val selectedAddOns = remember { mutableStateListOf<AddOnWithResep>() }
-    var catatan by remember { mutableStateOf("") }
+    val selectedAddOns = remember(menuWithResep.menu.id, initialSelectedAddOns) {
+        mutableStateListOf<AddOnWithResep>().apply { addAll(initialSelectedAddOns) }
+    }
+    var catatan by remember(menuWithResep.menu.id, initialCatatan) { mutableStateOf(initialCatatan) }
 
     val totalPerUnit = menuWithResep.menu.hargaJual + selectedAddOns.sumOf { it.addOn.hargaTambahan }
 
@@ -1624,72 +1615,80 @@ private fun AddOnSelectionDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Pilih Varian / Add-on:",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EspressoDark
-                )
+                if (allAddOns.isEmpty()) {
+                    Text(
+                        text = "Menu ini tidak memiliki pilihan varian / add-on.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryMocha
+                    )
+                } else {
+                    Text(
+                        text = "Pilih Varian / Add-on:",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = EspressoDark
+                    )
 
-                allAddOns.forEach { addOnWithResep ->
-                    val isSelected = selectedAddOns.any { it.addOn.id == addOnWithResep.addOn.id }
-                    val candidateList = if (isSelected) {
-                        selectedAddOns.filterNot { it.addOn.id == addOnWithResep.addOn.id }
-                    } else {
-                        selectedAddOns + addOnWithResep
-                    }
-                    val (canAdd, errorMsg) = if (isSelected) true to null else canSelectCheck(candidateList)
+                    allAddOns.forEach { addOnWithResep ->
+                        val isSelected = selectedAddOns.any { it.addOn.id == addOnWithResep.addOn.id }
+                        val candidateList = if (isSelected) {
+                            selectedAddOns.filterNot { it.addOn.id == addOnWithResep.addOn.id }
+                        } else {
+                            selectedAddOns + addOnWithResep
+                        }
+                        val (canAdd, errorMsg) = if (isSelected) true to null else canSelectCheck(candidateList)
 
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(enabled = isSelected || canAdd) {
-                                if (isSelected) {
-                                    selectedAddOns.removeAll { it.addOn.id == addOnWithResep.addOn.id }
-                                } else if (canAdd) {
-                                    selectedAddOns.add(addOnWithResep)
-                                }
-                            },
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) CaramelContainer else WarmCreamSurface,
-                        border = BorderStroke(1.dp, if (isSelected) CaramelAccent else OutlineWarm)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(
-                                checked = isSelected,
-                                enabled = isSelected || canAdd,
-                                onCheckedChange = { checked ->
-                                    if (checked && canAdd) {
-                                        selectedAddOns.add(addOnWithResep)
-                                    } else if (!checked) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = isSelected || canAdd) {
+                                    if (isSelected) {
                                         selectedAddOns.removeAll { it.addOn.id == addOnWithResep.addOn.id }
+                                    } else if (canAdd) {
+                                        selectedAddOns.add(addOnWithResep)
+                                    }
+                                },
+                            shape = MaterialTheme.shapes.small,
+                            color = if (isSelected) CaramelContainer else WarmCreamSurface,
+                            border = BorderStroke(1.dp, if (isSelected) CaramelAccent else OutlineWarm)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    enabled = isSelected || canAdd,
+                                    onCheckedChange = { checked ->
+                                        if (checked && canAdd) {
+                                            selectedAddOns.add(addOnWithResep)
+                                        } else if (!checked) {
+                                            selectedAddOns.removeAll { it.addOn.id == addOnWithResep.addOn.id }
+                                        }
+                                    }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = addOnWithResep.addOn.nama,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSelected || canAdd) EspressoDark else TextSecondaryMocha.copy(alpha = 0.5f)
+                                    )
+                                    if (!canAdd && !isSelected) {
+                                        Text(
+                                            text = errorMsg ?: "Stok bahan habis",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TerracottaRed
+                                        )
                                     }
                                 }
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = addOnWithResep.addOn.nama,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSelected || canAdd) EspressoDark else TextSecondaryMocha.copy(alpha = 0.5f)
+                                    text = "+${CurrencyFormatter.formatRupiah(addOnWithResep.addOn.hargaTambahan)}",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = CaramelAccent
                                 )
-                                if (!canAdd && !isSelected) {
-                                    Text(
-                                        text = errorMsg ?: "Stok bahan habis",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TerracottaRed
-                                    )
-                                }
                             }
-                            Text(
-                                text = "+${CurrencyFormatter.formatRupiah(addOnWithResep.addOn.hargaTambahan)}",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CaramelAccent
-                            )
                         }
                     }
                 }
@@ -1710,7 +1709,7 @@ private fun AddOnSelectionDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
                 modifier = Modifier.height(48.dp)
             ) {
-                Text("Tambah • ${CurrencyFormatter.formatRupiah(totalPerUnit)}")
+                Text("$confirmButtonLabel • ${CurrencyFormatter.formatRupiah(totalPerUnit)}")
             }
         },
         dismissButton = {

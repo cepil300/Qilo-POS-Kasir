@@ -10,6 +10,7 @@ import com.example.data.local.entity.ShiftLiveSummary
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.effectiveQris
 import com.example.data.local.entity.effectiveTunai
+import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
 import com.example.util.CurrencyFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -49,6 +51,8 @@ data class BerandaUiState(
     val nilaiWasteHariIni: Long = 0L,
     val totalHppGabunganHariIni: Long = 0L,
     val pengeluaranHariIni: Long = 0L,
+    val pengeluaranCashHariIni: Long = 0L,
+    val pengeluaranQrisHariIni: Long = 0L,
     val labaKotorHariIni: Long = 0L,
     val labaBersihHariIni: Long = 0L,
     val penjualanDeltaPersen: Int? = null,
@@ -62,10 +66,16 @@ data class BerandaUiState(
     val totalBahan: Int = 0,
     val lowStockCount: Int = 0,
     val totalMenuCount: Int = 0,
+    val penjualanMenuUrut: List<MenuSalesRankStat> = emptyList(),
+    val menuPalingSeringDipesan: List<MenuSalesRankStat> = emptyList(),
+    val menuPalingJarangDipesan: List<MenuSalesRankStat> = emptyList(),
     val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
     val aktivitasTerakhir: List<BerandaActivityItem> = emptyList(),
     val feedbackMessage: String? = null
-)
+) {
+    val isKaryawanMode: Boolean
+        get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
+}
 
 class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
 
@@ -118,6 +128,9 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         val totalHppGabungan = hppTerpakai + nilaiWaste
         val pengeluaranCashHariIni = pengeluaranToday
             .filter { !it.metodePembayaran.equals("QRIS", ignoreCase = true) }
+            .sumOf { it.nominal }
+        val pengeluaranQrisHariIni = pengeluaranToday
+            .filter { it.metodePembayaran.equals("QRIS", ignoreCase = true) }
             .sumOf { it.nominal }
         val pengeluaranHariIni = pengeluaranToday.sumOf { it.nominal }
 
@@ -221,6 +234,36 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             .sortedByDescending { it.timestamp }
             .take(5)
 
+        val menuDetailMap = linkedMapOf<Long, MutableList<com.example.data.local.entity.DetailTransaksi>>()
+        activeTransaksiToday.forEach { twd ->
+            twd.details.forEach { detail ->
+                menuDetailMap.getOrPut(detail.menuId) { mutableListOf() }.add(detail)
+            }
+        }
+        val penjualanMenuUrut = allMenu.map { mwr ->
+            val details = menuDetailMap[mwr.menu.id].orEmpty()
+            MenuSalesRankStat(
+                menuId = mwr.menu.id,
+                namaMenu = mwr.menu.nama,
+                kategori = mwr.menu.kategori,
+                hargaJual = mwr.menu.hargaJual,
+                qtyTerjual = details.sumOf { it.qty },
+                totalPenjualan = details.sumOf { it.subtotalItem }
+            )
+        }.sortedWith(
+            compareByDescending<MenuSalesRankStat> { it.qtyTerjual }
+                .thenByDescending { it.totalPenjualan }
+                .thenBy { it.namaMenu.lowercase(Locale.getDefault()) }
+        )
+        val menuPalingSeringDipesan = penjualanMenuUrut.take(3)
+        val menuPalingJarangDipesan = penjualanMenuUrut
+            .sortedWith(
+                compareBy<MenuSalesRankStat> { it.qtyTerjual }
+                    .thenBy { it.totalPenjualan }
+                    .thenBy { it.namaMenu.lowercase(Locale.getDefault()) }
+            )
+            .take(3)
+
         BerandaUiState(
             pengaturanToko = pengaturanToko,
             tanggalHariIniMillis = System.currentTimeMillis(),
@@ -232,6 +275,8 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             nilaiWasteHariIni = nilaiWaste,
             totalHppGabunganHariIni = totalHppGabungan,
             pengeluaranHariIni = pengeluaranHariIni,
+            pengeluaranCashHariIni = pengeluaranCashHariIni,
+            pengeluaranQrisHariIni = pengeluaranQrisHariIni,
             labaKotorHariIni = labaKotor,
             labaBersihHariIni = labaBersih,
             penjualanDeltaPersen = penjualanDeltaPersen,
@@ -245,6 +290,9 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             totalBahan = allBahan.size,
             lowStockCount = lowStockCount,
             totalMenuCount = allMenu.size,
+            penjualanMenuUrut = penjualanMenuUrut,
+            menuPalingSeringDipesan = menuPalingSeringDipesan,
+            menuPalingJarangDipesan = menuPalingJarangDipesan,
             shiftSummary = shiftSummary,
             aktivitasTerakhir = aktivitasTerakhir,
             feedbackMessage = feedback
@@ -259,7 +307,11 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 val shift = repository.bukaShift(modalAwal, catatan)
-                feedbackMessage.value = "Shift kasir (${shift.namaKasir}) dibuka dengan modal ${CurrencyFormatter.formatRupiah(shift.modalAwal)}."
+                feedbackMessage.value = if (shift.modalAwal > 0L) {
+                    "Shift kasir (${shift.namaKasir}) dibuka dengan modal ${CurrencyFormatter.formatRupiah(shift.modalAwal)}."
+                } else {
+                    "Shift kasir (${shift.namaKasir}) dibuka tanpa uang modal awal."
+                }
             } catch (e: Exception) {
                 feedbackMessage.value = e.message ?: "Gagal membuka shift kasir."
             }

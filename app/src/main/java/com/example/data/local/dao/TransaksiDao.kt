@@ -151,8 +151,8 @@ interface TransaksiDao {
             }
         }
 
-        val cleanAlasan = alasan.trim().ifBlank { "Dibatalkan oleh Owner" }
-        val cleanOleh = voidOleh.trim().ifBlank { "Owner" }
+        val cleanAlasan = alasan.trim().ifBlank { "Dibatalkan oleh Pemilik" }
+        val cleanOleh = voidOleh.trim().ifBlank { "Pemilik" }
         markTransaksiVoid(
             id = transaksiId,
             alasan = cleanAlasan,
@@ -188,7 +188,7 @@ interface TransaksiDao {
         uangDiterimaInput: Long,
         namaPelanggan: String,
         holdOrderId: Long?,
-        namaKasir: String = "Owner",
+        namaKasir: String = "Pemilik",
         tipePesanan: String = "Dine-In",
         nomorMeja: String = "",
         pajakPersen: Double = 0.0,
@@ -413,7 +413,7 @@ interface TransaksiDao {
             uangDiterima = uangDiterima,
             kembalian = kembalian,
             namaPelanggan = namaPelanggan.trim(),
-            namaKasir = namaKasir.trim().ifBlank { "Owner" },
+            namaKasir = namaKasir.trim().ifBlank { "Pemilik" },
             tipePesanan = cleanTipePesanan,
             nomorMeja = cleanNomorMeja,
             pajakPersen = cleanPajakPersen,

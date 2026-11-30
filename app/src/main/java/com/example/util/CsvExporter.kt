@@ -30,7 +30,7 @@ object CsvExporter {
                 if (!exists()) mkdirs()
             }
             val fileStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-            val csvFile = File(exportDir, "Laporan_KopiKasir_$fileStamp.csv")
+            val csvFile = File(exportDir, "Laporan_Qilo_$fileStamp.csv")
 
             val sb = StringBuilder()
 
@@ -126,7 +126,7 @@ object CsvExporter {
                 val totalPenjualanExport = if (t.isVoid) 0L else t.totalBayar
                 val totalHppExport = if (t.isVoid) 0L else t.totalHpp
                 val keuntunganBersih = totalPenjualanExport - totalHppExport
-                val kasirLabel = t.namaKasir.ifBlank { "Owner" }
+                val kasirLabel = t.namaKasir.ifBlank { "Pemilik" }
                 val strukLabel = if (t.isVoid) "[VOID] ${t.nomorStruk}" else t.nomorStruk
                 val tipeLabel = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
                     "${t.tipePesanan} (${t.nomorMeja})"
@@ -213,7 +213,7 @@ object CsvExporter {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/csv"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Laporan KopiKasir ($periodLabel)")
+                putExtra(Intent.EXTRA_SUBJECT, "Laporan Qilo ($periodLabel)")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 

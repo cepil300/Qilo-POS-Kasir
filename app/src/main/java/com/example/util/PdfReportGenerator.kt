@@ -330,7 +330,7 @@ object PdfReportGenerator {
                     drawGridHeaderRow(MARGIN_X, colWidths, headers, headerHeight = 24f, textSize = 9.5f)
                 }
                 val t = twd.transaksi
-                val kasirName = t.namaKasir.ifBlank { "Owner" }
+                val kasirName = t.namaKasir.ifBlank { "Pemilik" }
                 val itemsSummary = twd.details.joinToString(", ") { "${it.qty}x ${it.namaMenu}" }
                 val voidPrefix = if (t.isVoid) "[VOID] " else ""
 

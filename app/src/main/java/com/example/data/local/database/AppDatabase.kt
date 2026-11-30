@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 14,
+    version = 19,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -137,11 +137,11 @@ abstract class AppDatabase : RoomDatabase() {
                         logoPath, tampilkanLogo, defaultPrinterName, defaultPrinterAddress
                     ) VALUES (
                         1,
-                        'KOPI KASIR',
+                        'Qilo',
                         'Jl. Kopi Nusantara No. 12 • 0812-3456-7890',
                         'Specialty Coffee & Eatery',
                         'Terima kasih atas kunjungan Anda!
-WiFi: KopiKasir_Guest / kopi1234',
+WiFi: Qilo_Guest / qilo1234',
                         '',
                         0,
                         '',
@@ -299,6 +299,166 @@ WiFi: KopiKasir_Guest / kopi1234',
             }
         }
 
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE pengaturan_toko SET namaToko = 'Qilo' WHERE namaToko = 'KOPI KASIR'")
+                db.execSQL("UPDATE pengaturan_toko SET footerStruk = REPLACE(footerStruk, 'KopiKasir_Guest / kopi1234', 'Qilo_Guest / qilo1234') WHERE footerStruk LIKE '%KopiKasir_Guest%'")
+            }
+        }
+
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN shiftUseModalAwal INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
+        private val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE pengaturan_toko SET activeKaryawanNama = 'Pemilik' WHERE activeKaryawanNama = 'Owner'")
+                db.execSQL("UPDATE shift_kasir SET namaKasir = 'Pemilik' WHERE namaKasir = 'Owner'")
+                db.execSQL("UPDATE transaksi SET namaKasir = 'Pemilik' WHERE namaKasir = 'Owner'")
+                db.execSQL("UPDATE transaksi SET voidOleh = 'Pemilik' WHERE voidOleh = 'Owner'")
+                db.execSQL("UPDATE transaksi SET alasanVoid = 'Dibatalkan oleh Pemilik' WHERE alasanVoid = 'Dibatalkan oleh Owner'")
+            }
+        }
+
+        private val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN namaPemilik TEXT NOT NULL DEFAULT 'Pemilik'")
+            }
+        }
+
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Hapus menu bawaan selain Matcha Latte beserta relasinya
+                db.execSQL(
+                    """
+                    DELETE FROM resep_menu WHERE menuId IN (
+                        SELECT id FROM menu WHERE nama IN (
+                            'Kopi Susu Gula Aren', 'Caffe Latte', 'Americano',
+                            'Vanilla Latte', 'Signature Chocolate', 'Butter Croissant'
+                        )
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM menu_add_on_cross_ref WHERE menuId IN (
+                        SELECT id FROM menu WHERE nama IN (
+                            'Kopi Susu Gula Aren', 'Caffe Latte', 'Americano',
+                            'Vanilla Latte', 'Signature Chocolate', 'Butter Croissant'
+                        )
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM menu WHERE nama IN (
+                        'Kopi Susu Gula Aren', 'Caffe Latte', 'Americano',
+                        'Vanilla Latte', 'Signature Chocolate', 'Butter Croissant'
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE menu SET nama = 'Dummy Matcha Latte'
+                    WHERE nama = 'Matcha Latte'
+                      AND NOT EXISTS (SELECT 1 FROM menu WHERE nama = 'Dummy Matcha Latte')
+                    """.trimIndent()
+                )
+
+                // Hapus add-on bawaan selain untuk Matcha Latte
+                db.execSQL(
+                    """
+                    DELETE FROM resep_add_on WHERE addOnId IN (
+                        SELECT id FROM add_on WHERE nama IN (
+                            'Iced (Es + Cup 16oz)', 'Extra Espresso Shot', 'Extra Gula Aren'
+                        )
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM menu_add_on_cross_ref WHERE addOnId IN (
+                        SELECT id FROM add_on WHERE nama IN (
+                            'Iced (Es + Cup 16oz)', 'Extra Espresso Shot', 'Extra Gula Aren'
+                        )
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM add_on WHERE nama IN (
+                        'Iced (Es + Cup 16oz)', 'Extra Espresso Shot', 'Extra Gula Aren'
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    UPDATE add_on SET nama = 'Dummy Tambah Oat Milk'
+                    WHERE nama = 'Tambah Oat Milk'
+                      AND NOT EXISTS (SELECT 1 FROM add_on WHERE nama = 'Dummy Tambah Oat Milk')
+                    """.trimIndent()
+                )
+
+                // Hapus stok bahan baku bawaan selain untuk Matcha Latte & add-on-nya
+                db.execSQL(
+                    """
+                    DELETE FROM resep_menu WHERE bahanId IN (
+                        SELECT id FROM bahan_baku WHERE nama IN (
+                            'Biji Kopi Espresso', 'Gula Aren Cair', 'Bubuk Cokelat Premium',
+                            'Sirup Vanilla', 'Cup Kertas Hot 8oz', 'Croissant Butter'
+                        )
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM resep_add_on WHERE bahanId IN (
+                        SELECT id FROM bahan_baku WHERE nama IN (
+                            'Biji Kopi Espresso', 'Gula Aren Cair', 'Bubuk Cokelat Premium',
+                            'Sirup Vanilla', 'Cup Kertas Hot 8oz', 'Croissant Butter'
+                        )
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    DELETE FROM bahan_baku WHERE nama IN (
+                        'Biji Kopi Espresso', 'Gula Aren Cair', 'Bubuk Cokelat Premium',
+                        'Sirup Vanilla', 'Cup Kertas Hot 8oz', 'Croissant Butter'
+                    )
+                    """.trimIndent()
+                )
+
+                val bahanRenames = listOf(
+                    "Susu UHT Full Cream" to "Dummy Susu UHT Full Cream",
+                    "Oat Milk Barista" to "Dummy Oat Milk Barista",
+                    "Bubuk Matcha Jepang" to "Dummy Bubuk Matcha Jepang",
+                    "Cup Plastik 16oz + Tutup" to "Dummy Cup Plastik 16oz + Tutup",
+                    "Es Batu Kristal" to "Dummy Es Batu Kristal"
+                )
+                bahanRenames.forEach { (oldName, newName) ->
+                    db.execSQL(
+                        """
+                        UPDATE bahan_baku SET nama = '$newName'
+                        WHERE nama = '$oldName'
+                          AND NOT EXISTS (SELECT 1 FROM bahan_baku WHERE nama = '$newName')
+                        """.trimIndent()
+                    )
+                }
+
+                // Tambahkan 1 snack ringan pada Produk Jadi
+                db.execSQL(
+                    """
+                    INSERT INTO menu (nama, kategori, hargaJual, isActive, hasAddOn, isProdukJadi, stokLangsung, stokMinimumLangsung, hppLangsung)
+                    SELECT 'Dummy Snack Ciki', 'Makanan', 5000, 1, 0, 1, 20.0, 5.0, 3000
+                    WHERE NOT EXISTS (SELECT 1 FROM menu WHERE nama = 'Dummy Snack Ciki')
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -319,7 +479,12 @@ WiFi: KopiKasir_Guest / kopi1234',
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15,
+                        MIGRATION_15_16,
+                        MIGRATION_16_17,
+                        MIGRATION_17_18,
+                        MIGRATION_18_19
                     )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())
@@ -364,19 +529,10 @@ private suspend fun seedInitialData(db: AppDatabase) {
     kategoriDao.insertKategori(Kategori(nama = "Non-Kopi", urutan = 1))
     kategoriDao.insertKategori(Kategori(nama = "Makanan", urutan = 2))
 
-    // 1. Seed Bahan Baku
-    val kopiId = bahanDao.insertBahan(
-        BahanBaku(
-            nama = "Biji Kopi Espresso",
-            satuan = "gram",
-            stok = 2000.0,
-            hargaModalPerSatuan = 220.0,
-            batasMinimum = 250.0
-        )
-    )
+    // 1. Seed Bahan Baku (khusus kebutuhan Dummy Matcha Latte & add-on-nya)
     val susuId = bahanDao.insertBahan(
         BahanBaku(
-            nama = "Susu UHT Full Cream",
+            nama = "Dummy Susu UHT Full Cream",
             satuan = "gram",
             stok = 5000.0,
             hargaModalPerSatuan = 20.0,
@@ -385,179 +541,55 @@ private suspend fun seedInitialData(db: AppDatabase) {
     )
     val oatId = bahanDao.insertBahan(
         BahanBaku(
-            nama = "Oat Milk Barista",
+            nama = "Dummy Oat Milk Barista",
             satuan = "gram",
             stok = 2000.0,
             hargaModalPerSatuan = 45.0,
             batasMinimum = 300.0
         )
     )
-    val gulaArenId = bahanDao.insertBahan(
-        BahanBaku(
-            nama = "Gula Aren Cair",
-            satuan = "gram",
-            stok = 1500.0,
-            hargaModalPerSatuan = 35.0,
-            batasMinimum = 200.0
-        )
-    )
     val matchaId = bahanDao.insertBahan(
         BahanBaku(
-            nama = "Bubuk Matcha Jepang",
+            nama = "Dummy Bubuk Matcha Jepang",
             satuan = "gram",
             stok = 600.0,
             hargaModalPerSatuan = 350.0,
             batasMinimum = 100.0
         )
     )
-    val cokelatId = bahanDao.insertBahan(
-        BahanBaku(
-            nama = "Bubuk Cokelat Premium",
-            satuan = "gram",
-            stok = 800.0,
-            hargaModalPerSatuan = 120.0,
-            batasMinimum = 150.0
-        )
-    )
-    val vanillaId = bahanDao.insertBahan(
-        BahanBaku(
-            nama = "Sirup Vanilla",
-            satuan = "gram",
-            stok = 1000.0,
-            hargaModalPerSatuan = 85.0,
-            batasMinimum = 150.0
-        )
-    )
     val cup16Id = bahanDao.insertBahan(
         BahanBaku(
-            nama = "Cup Plastik 16oz + Tutup",
+            nama = "Dummy Cup Plastik 16oz + Tutup",
             satuan = "pcs",
             stok = 120.0,
             hargaModalPerSatuan = 950.0,
             batasMinimum = 20.0
         )
     )
-    val cup8Id = bahanDao.insertBahan(
-        BahanBaku(
-            nama = "Cup Kertas Hot 8oz",
-            satuan = "pcs",
-            stok = 80.0,
-            hargaModalPerSatuan = 850.0,
-            batasMinimum = 15.0
-        )
-    )
     val esBatuId = bahanDao.insertBahan(
         BahanBaku(
-            nama = "Es Batu Kristal",
+            nama = "Dummy Es Batu Kristal",
             satuan = "gram",
             stok = 6000.0,
             hargaModalPerSatuan = 5.0,
             batasMinimum = 1000.0
         )
     )
-    val croissantId = bahanDao.insertBahan(
-        BahanBaku(
-            nama = "Croissant Butter",
-            satuan = "pcs",
-            stok = 15.0,
-            hargaModalPerSatuan = 12000.0,
-            batasMinimum = 5.0
-        )
-    )
 
-    // 2. Seed Varian / Add-on & Resep terlebih dahulu agar bisa dipetakan ke Menu
-    val icedId = menuDao.saveAddOnWithResep(
-        addOnId = null,
-        nama = "Iced (Es + Cup 16oz)",
-        hargaTambahan = 3000L,
-        komposisi = listOf(
-            esBatuId to 120.0,
-            cup16Id to 1.0
-        )
-    )
-    val extraShotId = menuDao.saveAddOnWithResep(
-        addOnId = null,
-        nama = "Extra Espresso Shot",
-        hargaTambahan = 6000L,
-        komposisi = listOf(
-            kopiId to 18.0
-        )
-    )
+    // 2. Seed Varian / Add-on khusus Dummy Matcha Latte
     val oatMilkId = menuDao.saveAddOnWithResep(
         addOnId = null,
-        nama = "Tambah Oat Milk",
+        nama = "Dummy Tambah Oat Milk",
         hargaTambahan = 8000L,
         komposisi = listOf(
             oatId to 100.0
         )
     )
-    val extraGulaArenId = menuDao.saveAddOnWithResep(
-        addOnId = null,
-        nama = "Extra Gula Aren",
-        hargaTambahan = 4000L,
-        komposisi = listOf(
-            gulaArenId to 20.0
-        )
-    )
 
-    // 3. Seed Menu Utama, Resep & Add-on Spesifik per Menu
+    // 3. Seed Menu Utama & Produk Jadi
     menuDao.saveMenuWithResep(
         menuId = null,
-        nama = "Kopi Susu Gula Aren",
-        kategori = "Kopi",
-        hargaJual = 22000L,
-        komposisi = listOf(
-            kopiId to 18.0,
-            susuId to 150.0,
-            gulaArenId to 25.0,
-            cup16Id to 1.0,
-            esBatuId to 120.0
-        ),
-        hasAddOn = true,
-        allowedAddOnIds = listOf(extraShotId, oatMilkId, extraGulaArenId)
-    )
-    menuDao.saveMenuWithResep(
-        menuId = null,
-        nama = "Caffe Latte",
-        kategori = "Kopi",
-        hargaJual = 25000L,
-        komposisi = listOf(
-            kopiId to 18.0,
-            susuId to 180.0,
-            cup8Id to 1.0
-        ),
-        hasAddOn = true,
-        allowedAddOnIds = listOf(icedId, extraShotId, oatMilkId)
-    )
-    menuDao.saveMenuWithResep(
-        menuId = null,
-        nama = "Americano",
-        kategori = "Kopi",
-        hargaJual = 18000L,
-        komposisi = listOf(
-            kopiId to 18.0,
-            cup8Id to 1.0
-        ),
-        hasAddOn = true,
-        allowedAddOnIds = listOf(icedId, extraShotId)
-    )
-    menuDao.saveMenuWithResep(
-        menuId = null,
-        nama = "Vanilla Latte",
-        kategori = "Kopi",
-        hargaJual = 27000L,
-        komposisi = listOf(
-            kopiId to 18.0,
-            susuId to 170.0,
-            vanillaId to 20.0,
-            cup8Id to 1.0
-        ),
-        hasAddOn = true,
-        allowedAddOnIds = listOf(icedId, extraShotId, oatMilkId)
-    )
-    menuDao.saveMenuWithResep(
-        menuId = null,
-        nama = "Matcha Latte",
+        nama = "Dummy Matcha Latte",
         kategori = "Non-Kopi",
         hargaJual = 26000L,
         komposisi = listOf(
@@ -569,29 +601,17 @@ private suspend fun seedInitialData(db: AppDatabase) {
         hasAddOn = true,
         allowedAddOnIds = listOf(oatMilkId)
     )
-    menuDao.saveMenuWithResep(
-        menuId = null,
-        nama = "Signature Chocolate",
-        kategori = "Non-Kopi",
-        hargaJual = 24000L,
-        komposisi = listOf(
-            cokelatId to 25.0,
-            susuId to 180.0,
-            cup16Id to 1.0,
-            esBatuId to 120.0
-        ),
-        hasAddOn = true,
-        allowedAddOnIds = listOf(oatMilkId)
-    )
-    menuDao.saveMenuWithResep(
-        menuId = null,
-        nama = "Butter Croissant",
-        kategori = "Makanan",
-        hargaJual = 25000L,
-        komposisi = listOf(
-            croissantId to 1.0
-        ),
-        hasAddOn = false,
-        allowedAddOnIds = emptyList()
+    menuDao.insertMenu(
+        Menu(
+            nama = "Dummy Snack Ciki",
+            kategori = "Makanan",
+            hargaJual = 5000L,
+            isActive = true,
+            hasAddOn = false,
+            isProdukJadi = true,
+            stokLangsung = 20.0,
+            stokMinimumLangsung = 5.0,
+            hppLangsung = 3000L
+        )
     )
 }

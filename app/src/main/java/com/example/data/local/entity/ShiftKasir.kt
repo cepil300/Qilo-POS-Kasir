@@ -6,7 +6,7 @@ import androidx.room.PrimaryKey
 @Entity(tableName = "shift_kasir")
 data class ShiftKasir(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val namaKasir: String = "Owner",
+    val namaKasir: String = "Pemilik",
     val waktuBuka: Long = System.currentTimeMillis(),
     val waktuTutup: Long = 0L,
     val modalAwal: Long = 0L,

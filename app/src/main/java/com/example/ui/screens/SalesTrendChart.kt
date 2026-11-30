@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ShowChart
@@ -19,6 +22,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -64,10 +69,11 @@ fun SalesTrendCard(
 ) {
     val peakPoint = points.maxByOrNull { it.omzet }
     val maxOmzet = (peakPoint?.omzet ?: 0L).coerceAtLeast(1L)
+    val totalOmzetTrend = points.sumOf { it.omzet }
     val hasSales = points.any { it.omzet > 0L }
 
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -91,27 +97,20 @@ fun SalesTrendCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MintContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ShowChart,
-                            contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                            .width(4.dp)
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(EmeraldPrimary)
+                    )
                     Column {
                         Text(
-                            text = "Grafik Tren Penjualan",
+                            text = "Pergerakan Omzet",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark
                         )
                         Text(
-                            text = if (isSingleDay) "Per jam • $periodLabel" else "Per hari • $periodLabel",
+                            text = if (isSingleDay) "Distribusi per jam • $periodLabel" else "Distribusi harian • $periodLabel",
                             fontSize = 11.sp,
                             color = InkMuted
                         )
@@ -121,150 +120,234 @@ fun SalesTrendCard(
                 if (hasSales && peakPoint != null) {
                     Surface(
                         color = MintContainer,
-                        shape = RoundedCornerShape(50)
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f))
                     ) {
-                        Text(
-                            text = "Puncak ${if (isSingleDay) "${peakPoint.label}:00" else peakPoint.label}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = EmeraldDeep,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ShowChart,
+                                contentDescription = null,
+                                tint = EmeraldDeep,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "Puncak ${if (isSingleDay) "${peakPoint.label}:00" else peakPoint.label}",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldDeep
+                            )
+                        }
                     }
                 }
             }
 
             if (points.isEmpty() || !hasSales) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(110.dp),
-                    contentAlignment = Alignment.Center
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NeutralChipSurface.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = "Belum ada transaksi penjualan untuk ditampilkan pada grafik.",
-                        fontSize = 12.sp,
-                        color = InkMuted,
-                        textAlign = TextAlign.Center
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(104.dp)
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Belum ada transaksi penjualan untuk ditampilkan pada grafik.",
+                            fontSize = 12.sp,
+                            color = InkMuted,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             } else {
                 val primaryColor = EmeraldPrimary
-                val barFill = EmeraldPrimary.copy(alpha = 0.22f)
-                val barPeakFill = EmeraldPrimary.copy(alpha = 0.42f)
+                val deepColor = EmeraldDeep
+                val areaTop = EmeraldPrimary.copy(alpha = 0.26f)
+                val areaBottom = EmeraldPrimary.copy(alpha = 0.02f)
+                val barIdle = EmeraldPrimary.copy(alpha = 0.14f)
+                val barPeak = EmeraldPrimary.copy(alpha = 0.34f)
                 val gridColor = BorderLight
 
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(150.dp)
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NeutralChipSurface.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, BorderLight.copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    val w = size.width
-                    val h = size.height
-                    val topPad = 10.dp.toPx()
-                    val bottomPad = 6.dp.toPx()
-                    val chartH = (h - topPad - bottomPad).coerceAtLeast(1f)
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(154.dp)
+                        ) {
+                            val w = size.width
+                            val h = size.height
+                            val topPad = 12.dp.toPx()
+                            val bottomPad = 6.dp.toPx()
+                            val chartH = (h - topPad - bottomPad).coerceAtLeast(1f)
+                            val baseY = topPad + chartH
 
-                    // Horizontal dashed grid lines
-                    val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
-                    listOf(0f, 0.5f, 1f).forEach { frac ->
-                        val y = topPad + chartH * frac
-                        drawLine(
-                            color = gridColor,
-                            start = Offset(0f, y),
-                            end = Offset(w, y),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dashEffect
-                        )
-                    }
+                            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+                            listOf(0f, 0.5f, 1f).forEach { frac ->
+                                val y = topPad + chartH * frac
+                                drawLine(
+                                    color = gridColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(w, y),
+                                    strokeWidth = 1.dp.toPx(),
+                                    pathEffect = if (frac < 1f) dashEffect else null
+                                )
+                            }
 
-                    val n = points.size
-                    val stepX = if (n > 1) w / n else w
-                    val barW = (stepX * 0.52f).coerceIn(4.dp.toPx(), 24.dp.toPx())
-                    val linePath = Path()
-                    val nodePoints = mutableListOf<Pair<Offset, Boolean>>()
+                            val n = points.size
+                            val stepX = if (n > 1) w / n else w
+                            val barW = (stepX * 0.44f).coerceIn(4.dp.toPx(), 18.dp.toPx())
+                            val linePath = Path()
+                            val areaPath = Path()
+                            val nodePoints = mutableListOf<Pair<Offset, Boolean>>()
 
-                    points.forEachIndexed { idx, pt ->
-                        val cx = stepX * idx + stepX / 2f
-                        val ratio = (pt.omzet.toFloat() / maxOmzet.toFloat()).coerceIn(0f, 1f)
-                        val barH = chartH * ratio
-                        val topY = topPad + (chartH - barH)
-                        val isPeak = pt == peakPoint && pt.omzet > 0L
+                            points.forEachIndexed { idx, pt ->
+                                val cx = stepX * idx + stepX / 2f
+                                val ratio = (pt.omzet.toFloat() / maxOmzet.toFloat()).coerceIn(0f, 1f)
+                                val barH = chartH * ratio
+                                val topY = topPad + (chartH - barH)
+                                val isPeak = pt == peakPoint && pt.omzet > 0L
 
-                        if (pt.omzet > 0L) {
-                            drawRoundRect(
-                                color = if (isPeak) barPeakFill else barFill,
-                                topLeft = Offset(cx - barW / 2f, topY),
-                                size = Size(barW, barH.coerceAtLeast(3.dp.toPx())),
-                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                            )
+                                if (pt.omzet > 0L) {
+                                    drawRoundRect(
+                                        color = if (isPeak) barPeak else barIdle,
+                                        topLeft = Offset(cx - barW / 2f, topY),
+                                        size = Size(barW, barH.coerceAtLeast(3.dp.toPx())),
+                                        cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                                    )
+                                }
+
+                                val nodePos = Offset(cx, topY)
+                                if (idx == 0) {
+                                    linePath.moveTo(nodePos.x, nodePos.y)
+                                    areaPath.moveTo(nodePos.x, baseY)
+                                    areaPath.lineTo(nodePos.x, nodePos.y)
+                                } else {
+                                    val prevPos = nodePoints[idx - 1].first
+                                    val midX = (prevPos.x + nodePos.x) / 2f
+                                    linePath.cubicTo(midX, prevPos.y, midX, nodePos.y, nodePos.x, nodePos.y)
+                                    areaPath.cubicTo(midX, prevPos.y, midX, nodePos.y, nodePos.x, nodePos.y)
+                                }
+                                if (idx == points.lastIndex) {
+                                    areaPath.lineTo(nodePos.x, baseY)
+                                    areaPath.close()
+                                }
+                                nodePoints += nodePos to isPeak
+                            }
+
+                            if (points.size > 1) {
+                                drawPath(
+                                    path = areaPath,
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(areaTop, areaBottom),
+                                        startY = topPad,
+                                        endY = baseY
+                                    )
+                                )
+                                drawPath(
+                                    path = linePath,
+                                    color = primaryColor,
+                                    style = Stroke(
+                                        width = 2.4.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                )
+                            }
+
+                            nodePoints.forEachIndexed { idx, (pos, isPeak) ->
+                                if (points[idx].omzet > 0L || isPeak) {
+                                    if (isPeak) {
+                                        drawCircle(
+                                            color = deepColor.copy(alpha = 0.22f),
+                                            radius = 9.dp.toPx(),
+                                            center = pos
+                                        )
+                                    }
+                                    val r = if (isPeak) 5.dp.toPx() else 3.2.dp.toPx()
+                                    drawCircle(color = if (isPeak) deepColor else primaryColor, radius = r, center = pos)
+                                    drawCircle(color = Color.White, radius = r * 0.45f, center = pos)
+                                }
+                            }
                         }
 
-                        val nodePos = Offset(cx, topY)
-                        if (idx == 0) {
-                            linePath.moveTo(nodePos.x, nodePos.y)
-                        } else {
-                            linePath.lineTo(nodePos.x, nodePos.y)
+                        val maxLabels = 7
+                        val stepLabel = ((points.size - 1) / (maxLabels - 1).coerceAtLeast(1)).coerceAtLeast(1)
+                        val visibleIndices = points.indices.filter { it == 0 || it == points.lastIndex || it % stepLabel == 0 }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            visibleIndices.forEach { idx ->
+                                Text(
+                                    text = if (isSingleDay) "${points[idx].label}:00" else points[idx].label,
+                                    fontSize = 10.sp,
+                                    fontWeight = if (points[idx] == peakPoint) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (points[idx] == peakPoint) EmeraldDeep else InkMuted,
+                                    maxLines = 1
+                                )
+                            }
                         }
-                        nodePoints += nodePos to isPeak
-                    }
-
-                    drawPath(
-                        path = linePath,
-                        color = primaryColor,
-                        style = Stroke(
-                            width = 2.2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round
-                        )
-                    )
-
-                    nodePoints.forEachIndexed { idx, (pos, isPeak) ->
-                        if (points[idx].omzet > 0L || isPeak) {
-                            val r = if (isPeak) 5.dp.toPx() else 3.2.dp.toPx()
-                            drawCircle(color = primaryColor, radius = r, center = pos)
-                            drawCircle(color = Color.White, radius = r * 0.45f, center = pos)
-                        }
-                    }
-                }
-
-                // Sample X-axis labels cleanly so they don't crowd on small screens
-                val maxLabels = 7
-                val stepLabel = ((points.size - 1) / (maxLabels - 1).coerceAtLeast(1)).coerceAtLeast(1)
-                val visibleIndices = points.indices.filter { it == 0 || it == points.lastIndex || it % stepLabel == 0 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    visibleIndices.forEach { idx ->
-                        Text(
-                            text = if (isSingleDay) "${points[idx].label}:00" else points[idx].label,
-                            fontSize = 10.sp,
-                            color = InkMuted,
-                            maxLines = 1
-                        )
                     }
                 }
 
                 if (peakPoint != null) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Omzet puncak: ${CurrencyFormatter.formatRupiah(peakPoint.omzet)}",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = EmeraldDeep
-                        )
-                        Text(
-                            text = "${peakPoint.transaksiCount} transaksi pada puncak",
-                            fontSize = 11.sp,
-                            color = InkMuted
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MintContainer.copy(alpha = 0.55f),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Text("Omzet Puncak", fontSize = 10.sp, color = InkMuted)
+                                Text(
+                                    text = CurrencyFormatter.formatRupiah(peakPoint.omzet),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldDeep,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = NeutralChipSurface,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Text("Aktivitas Puncak", fontSize = 10.sp, color = InkMuted)
+                                Text(
+                                    text = "${peakPoint.transaksiCount} transaksi",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -277,8 +360,10 @@ fun PerformaKasirCard(
     stats: List<CashierPerformanceStat>,
     modifier: Modifier = Modifier
 ) {
+    val totalAllOmzet = stats.sumOf { it.totalOmzet }.coerceAtLeast(1L)
+
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -301,10 +386,14 @@ fun PerformaKasirCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MintContainer),
-                        contentAlignment = Alignment.Center
+                            .width(4.dp)
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(EmeraldPrimary)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Badge,
@@ -312,20 +401,26 @@ fun PerformaKasirCard(
                             tint = EmeraldPrimary,
                             modifier = Modifier.size(18.dp)
                         )
+                        Text(
+                            text = "Kontribusi Kasir",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark
+                        )
                     }
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = NeutralChipSurface
+                ) {
                     Text(
-                        text = "Performa Kasir",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark
+                        text = "${stats.size} kasir",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkMuted,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                     )
                 }
-                Text(
-                    text = "${stats.size} kasir",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = InkMuted
-                )
             }
 
             if (stats.isEmpty()) {
@@ -337,73 +432,106 @@ fun PerformaKasirCard(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     stats.forEachIndexed { idx, stat ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        val shareFraction = (stat.totalOmzet.toFloat() / totalAllOmzet.toFloat()).coerceIn(0f, 1f)
+                        val sharePercent = (shareFraction * 100f).toInt()
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (idx == 0) MintContainer.copy(alpha = 0.35f) else NeutralChipSurface.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                1.dp,
+                                if (idx == 0) EmeraldPrimary.copy(alpha = 0.25f) else BorderLight.copy(alpha = 0.7f)
+                            )
                         ) {
-                            Box(
+                            Column(
                                 modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (idx == 0) MintContainer else NeutralChipSurface),
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Text(
-                                    text = "#${idx + 1}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (idx == 0) EmeraldDeep else InkMuted
-                                )
-                            }
-
-                            Column(modifier = Modifier.weight(1f)) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = stat.namaKasir,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = InkDark,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (stat.voidCount > 0) {
-                                        Surface(
-                                            color = TerracottaContainer,
-                                            shape = RoundedCornerShape(50)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(if (idx == 0) EmeraldPrimary else NeutralChipSurface),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "${idx + 1}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (idx == 0) Color.White else InkMuted
+                                        )
+                                    }
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                text = "${stat.voidCount} void",
-                                                fontSize = 10.sp,
+                                                text = stat.namaKasir,
                                                 fontWeight = FontWeight.Bold,
-                                                color = TerracottaRed,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                fontSize = 14.sp,
+                                                color = InkDark,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
+                                            if (stat.voidCount > 0) {
+                                                Surface(
+                                                    color = TerracottaContainer,
+                                                    shape = RoundedCornerShape(50)
+                                                ) {
+                                                    Text(
+                                                        text = "${stat.voidCount} void",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = TerracottaRed,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
                                         }
+                                        Text(
+                                            text = "${stat.transaksiCount} transaksi • Rata-rata ${CurrencyFormatter.formatRupiah(stat.avgTicket)}",
+                                            fontSize = 11.sp,
+                                            color = InkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = CurrencyFormatter.formatRupiah(stat.totalOmzet),
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.sp,
+                                            color = EmeraldDeep
+                                        )
+                                        Text(
+                                            text = "$sharePercent% porsi",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = InkMuted
+                                        )
                                     }
                                 }
-                                Text(
-                                    text = "${stat.transaksiCount} transaksi • Rata-rata ${CurrencyFormatter.formatRupiah(stat.avgTicket)}",
-                                    fontSize = 12.sp,
-                                    color = InkMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+
+                                LinearProgressIndicator(
+                                    progress = { shareFraction },
+                                    color = if (idx == 0) EmeraldPrimary else EmeraldDeep.copy(alpha = 0.65f),
+                                    trackColor = CanvasWhite,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(50))
                                 )
                             }
-
-                            Text(
-                                text = CurrencyFormatter.formatRupiah(stat.totalOmzet),
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = EmeraldPrimary
-                            )
-                        }
-                        if (idx < stats.lastIndex) {
-                            HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
                         }
                     }
                 }

@@ -69,6 +69,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -128,6 +129,7 @@ fun SwitchModeDialog(
                 }
                 !isKaryawanMode && lockedTargetLabel == null -> {
                     OwnerToKaryawanSelectorContent(
+                        ownerName = pengaturan.resolvedNamaPemilik(),
                         activeKaryawanList = activeKaryawanList,
                         onSelectKaryawan = onSelectKaryawan,
                         onOpenKaryawanSettings = onOpenKaryawanSettings,
@@ -159,7 +161,7 @@ private fun CreateOwnerPinPromptContent(
 ) {
     val scope = rememberCoroutineScope()
     var storeNameInput by remember {
-        mutableStateOf(if (initialStoreName == "KOPI KASIR") "" else initialStoreName)
+        mutableStateOf(if (initialStoreName == "Qilo" || initialStoreName == "KOPI KASIR") "" else initialStoreName)
     }
     var pinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
@@ -198,7 +200,7 @@ private fun CreateOwnerPinPromptContent(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Buat PIN Owner Dahulu",
+                    text = "Buat PIN Pemilik Dahulu",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = InkDark
@@ -229,7 +231,7 @@ private fun CreateOwnerPinPromptContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Belum ada PIN Owner. Lengkapi Nama Toko, 6 digit PIN Owner, dan pertanyaan Lupa PIN.",
+                text = "Belum ada PIN Pemilik. Lengkapi Nama Toko, 6 digit PIN Pemilik, dan pertanyaan Lupa PIN.",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkDark,
                 modifier = Modifier.padding(12.dp)
@@ -257,7 +259,7 @@ private fun CreateOwnerPinPromptContent(
                     pinInput = it.filter { ch -> ch.isDigit() }.take(6)
                     errorMessage = null
                 },
-                label = { Text("Buat PIN Owner (6 Digit)") },
+                label = { Text("Buat PIN Pemilik (6 Digit)") },
                 singleLine = true,
                 visualTransformation = transformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -272,7 +274,7 @@ private fun CreateOwnerPinPromptContent(
                     confirmPinInput = it.filter { ch -> ch.isDigit() }.take(6)
                     errorMessage = null
                 },
-                label = { Text("Konfirmasi PIN Owner") },
+                label = { Text("Konfirmasi PIN Pemilik") },
                 singleLine = true,
                 visualTransformation = transformation,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -321,7 +323,7 @@ private fun CreateOwnerPinPromptContent(
                 onClick = {
                     when {
                         storeNameInput.isBlank() -> errorMessage = "Nama toko wajib diisi."
-                        pinInput.length != 6 -> errorMessage = "PIN Owner harus tepat 6 digit angka."
+                        pinInput.length != 6 -> errorMessage = "PIN Pemilik harus tepat 6 digit angka."
                         pinInput != confirmPinInput -> errorMessage = "Konfirmasi PIN tidak cocok."
                         securityQuestionInput.isBlank() -> errorMessage = "Pertanyaan keamanan wajib diisi."
                         securityAnswerInput.isBlank() -> errorMessage = "Jawaban keamanan wajib diisi."
@@ -336,7 +338,7 @@ private fun CreateOwnerPinPromptContent(
                                 )
                                 isSaving = false
                                 if (!ok) {
-                                    errorMessage = "Gagal menyimpan PIN Owner."
+                                    errorMessage = "Gagal menyimpan PIN Pemilik."
                                 }
                             }
                         }
@@ -364,7 +366,7 @@ private fun CreateOwnerPinPromptContent(
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Simpan PIN Owner", fontWeight = FontWeight.Bold)
+                Text("Simpan PIN Pemilik", fontWeight = FontWeight.Bold)
             }
         }
 
@@ -407,6 +409,7 @@ private fun CreateOwnerPinPromptContent(
 
 @Composable
 private fun OwnerToKaryawanSelectorContent(
+    ownerName: String,
     activeKaryawanList: List<Karyawan>,
     onSelectKaryawan: (Karyawan) -> Unit,
     onOpenKaryawanSettings: (() -> Unit)?,
@@ -445,7 +448,7 @@ private fun OwnerToKaryawanSelectorContent(
                     color = InkDark
                 )
                 Text(
-                    text = "Saat ini: Owner (Akses Penuh)",
+                    text = "Saat ini: $ownerName (Akses Penuh)",
                     style = MaterialTheme.typography.bodySmall,
                     color = EmeraldPrimary,
                     fontWeight = FontWeight.SemiBold
@@ -506,7 +509,7 @@ private fun OwnerToKaryawanSelectorContent(
             }
         } else {
             Text(
-                text = "Ketuk nama kasir untuk langsung masuk ke Mode Karyawan (Beranda, Menu & Pengaturan akan dikunci dengan PIN Owner):",
+                text = "Ketuk nama kasir untuk langsung masuk ke Mode Karyawan (Menu & Pengaturan akan dikunci dengan PIN Pemilik):",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkMuted
             )
@@ -628,7 +631,7 @@ private fun OwnerPinNumpadContent(
                 val ok = onVerifyOwnerPin(updated)
                 isVerifying = false
                 if (!ok) {
-                    pinError = "PIN Owner salah. Silakan coba lagi."
+                    pinError = "PIN Pemilik salah. Silakan coba lagi."
                     pinInput = ""
                 }
             }
@@ -663,16 +666,16 @@ private fun OwnerPinNumpadContent(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Verifikasi PIN Owner",
+                    text = "Verifikasi PIN Pemilik",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = InkDark
                 )
                 Text(
                     text = if (lockedTargetLabel != null) {
-                        "Masukkan $expectedPinLength digit PIN Owner untuk membuka $lockedTargetLabel"
+                        "Masukkan $expectedPinLength digit PIN Pemilik untuk membuka $lockedTargetLabel"
                     } else {
-                        "Kasir aktif: $activeKaryawanNama • Kembali ke Mode Owner"
+                        "Kasir aktif: $activeKaryawanNama • Kembali ke Mode Pemilik"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = InkMuted
@@ -733,7 +736,7 @@ private fun OwnerPinNumpadContent(
             )
         } else {
             Text(
-                text = "Masukkan $expectedPinLength digit angka PIN Owner",
+                text = "Masukkan $expectedPinLength digit angka PIN Pemilik",
                 style = MaterialTheme.typography.labelSmall,
                 color = InkMuted,
                 textAlign = TextAlign.Center

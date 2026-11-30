@@ -28,6 +28,7 @@ import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.effectiveQris
 import com.example.data.local.entity.effectiveTunai
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -168,7 +169,7 @@ class PosRepository(
         savePengaturan(
             current.copy(
                 activeRole = "OWNER",
-                activeKaryawanNama = "Owner"
+                activeKaryawanNama = current.resolvedNamaPemilik()
             )
         )
         return true
@@ -180,7 +181,7 @@ class PosRepository(
         savePengaturan(
             current.copy(
                 activeRole = "OWNER",
-                activeKaryawanNama = "Owner"
+                activeKaryawanNama = current.resolvedNamaPemilik()
             )
         )
         return true
@@ -193,7 +194,7 @@ class PosRepository(
             current.copy(
                 ownerPin = resolvedOwnerPin,
                 activeRole = "OWNER",
-                activeKaryawanNama = "Owner"
+                activeKaryawanNama = current.resolvedNamaPemilik()
             )
         )
         val existingTestKasir = karyawanDao.getKaryawanByNama("Test Kasir")
@@ -227,7 +228,7 @@ class PosRepository(
                 securityQuestion = cleanQuestion,
                 securityAnswer = cleanAnswer,
                 activeRole = "OWNER",
-                activeKaryawanNama = "Owner"
+                activeKaryawanNama = current.resolvedNamaPemilik()
             )
         )
         return true
@@ -250,7 +251,7 @@ class PosRepository(
             current.copy(
                 ownerPin = newPin,
                 activeRole = "OWNER",
-                activeKaryawanNama = "Owner"
+                activeKaryawanNama = current.resolvedNamaPemilik()
             )
         )
         return true
@@ -280,6 +281,20 @@ class PosRepository(
         if (!current.hasOwnerPin() || current.ownerPin != oldPin) return false
         if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
         savePengaturan(current.copy(ownerPin = newPin))
+        return true
+    }
+
+    suspend fun updateNamaPemilik(namaBaru: String): Boolean {
+        val cleanName = namaBaru.trim()
+        if (cleanName.isBlank()) return false
+        val current = getPengaturanOnce()
+        val isOwnerActive = current.activeRole != "KARYAWAN" || !current.hasOwnerPin()
+        savePengaturan(
+            current.copy(
+                namaPemilik = cleanName,
+                activeKaryawanNama = if (isOwnerActive) cleanName else current.activeKaryawanNama
+            )
+        )
         return true
     }
 
@@ -381,7 +396,7 @@ class PosRepository(
         uangDiterimaInput: Long,
         namaPelanggan: String,
         holdOrderId: Long?,
-        namaKasir: String = "Owner",
+        namaKasir: String = "Pemilik",
         tipePesanan: String = "Dine-In",
         nomorMeja: String = "",
         pajakPersen: Double = 0.0,
@@ -478,18 +493,19 @@ class PosRepository(
             throw IllegalStateException("Masih ada shift aktif atas nama ${existingOpen.namaKasir}. Tutup shift terlebih dahulu.")
         }
         val pengaturan = getPengaturanOnce()
+        val effectiveModal = if (pengaturan.shiftUseModalAwal) modalAwal else 0L
         val namaKasir = if (pengaturan.activeRole == "KARYAWAN" && pengaturan.hasOwnerPin()) {
             pengaturan.activeKaryawanNama.trim().ifBlank { "Karyawan" }
         } else {
-            "Owner"
+            pengaturan.resolvedNamaPemilik()
         }
         val now = System.currentTimeMillis()
         val shift = ShiftKasir(
             namaKasir = namaKasir,
             waktuBuka = now,
             waktuTutup = 0L,
-            modalAwal = modalAwal,
-            uangDiharapkan = modalAwal,
+            modalAwal = effectiveModal,
+            uangDiharapkan = effectiveModal,
             status = "BUKA",
             catatanBuka = catatanBuka.trim()
         )

@@ -307,7 +307,7 @@ object DatabaseBackupHelper {
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "Backup Database KopiKasir (${file.name})")
+                putExtra(Intent.EXTRA_SUBJECT, "Backup Database Qilo (${file.name})")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val chooser = Intent.createChooser(intent, "Simpan / Bagikan File Backup").apply {
@@ -339,7 +339,7 @@ object DatabaseBackupHelper {
 
             if (!isValidSqliteFile(tempFile)) {
                 tempFile.delete()
-                return Result.failure(IllegalArgumentException("File bukan database SQLite KopiKasir yang valid."))
+                return Result.failure(IllegalArgumentException("File bukan database SQLite Qilo yang valid."))
             }
 
             val result = replaceDatabaseWith(context, tempFile)

@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.graphics.BitmapFactory
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,21 +22,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.CallMade
-import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Storefront
-import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Receipt
@@ -103,6 +99,7 @@ import com.example.ui.viewmodel.BerandaActivityItem
 import com.example.ui.viewmodel.BerandaActivityType
 import com.example.ui.viewmodel.BerandaUiState
 import com.example.ui.viewmodel.BerandaViewModel
+import com.example.ui.viewmodel.FinancialSummary
 import com.example.util.CurrencyFormatter
 import java.io.File
 
@@ -112,9 +109,11 @@ fun BerandaScreen(
     onNavigateTab: (PosNavTab) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    activeRoleLabel: String = "Owner",
+    activeRoleLabel: String = "Pemilik",
     onOpenModeSwitch: (() -> Unit)? = null,
-    onOpenMonthlyOmzetReport: () -> Unit = { onNavigateTab(PosNavTab.HISTORI) }
+    onOpenMonthlyOmzetReport: () -> Unit = { onNavigateTab(PosNavTab.HISTORI) },
+    triggerBukaShift: Boolean = false,
+    onConsumeTriggerBukaShift: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -123,7 +122,9 @@ fun BerandaScreen(
     var showCashflowInfoDialog by rememberSaveable { mutableStateOf(false) }
     var showBukaShiftDialog by remember { mutableStateOf(false) }
     var showTutupShiftDialog by remember { mutableStateOf(false) }
+    var tutupShiftReview by remember { mutableStateOf<TutupShiftReviewSnapshot?>(null) }
     var showShiftHistorySheet by remember { mutableStateOf(false) }
+    var showPenjualanMenuSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -133,8 +134,18 @@ fun BerandaScreen(
         }
     }
 
+    LaunchedEffect(triggerBukaShift) {
+        if (triggerBukaShift) {
+            if (!uiState.shiftSummary.isShiftOpen) {
+                showBukaShiftDialog = true
+            }
+            onConsumeTriggerBukaShift()
+        }
+    }
+
     Scaffold(
         containerColor = SubtleGrayBg,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
@@ -164,7 +175,26 @@ fun BerandaScreen(
                     )
                 }
 
-                if (isPortrait) {
+                if (uiState.isKaryawanMode) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (isPortrait) 16.dp else 20.dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            ShiftDashboardCard(
+                                shiftSummary = uiState.shiftSummary,
+                                isKaryawanMode = true,
+                                useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
+                                onBukaShiftClick = { showBukaShiftDialog = true },
+                                onTutupShiftClick = { showTutupShiftDialog = true },
+                                onHistoryClick = {},
+                                modifier = Modifier.widthIn(max = 600.dp)
+                            )
+                        }
+                    }
+                } else if (isPortrait) {
                     item {
                         Column(
                             modifier = Modifier
@@ -175,6 +205,8 @@ fun BerandaScreen(
                             RingkasanHariIniSection(uiState = uiState, columns = 2)
                             ShiftDashboardCard(
                                 shiftSummary = uiState.shiftSummary,
+                                isKaryawanMode = false,
+                                useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
                                 onBukaShiftClick = { showBukaShiftDialog = true },
                                 onTutupShiftClick = { showTutupShiftDialog = true },
                                 onHistoryClick = { showShiftHistorySheet = true }
@@ -183,11 +215,33 @@ fun BerandaScreen(
                                 uiState = uiState,
                                 onClick = onOpenMonthlyOmzetReport
                             )
-                            ArusKasSection(
-                                uiState = uiState,
+                            CashflowProportionCard(
+                                summary = FinancialSummary(
+                                    omzetKotor = uiState.penjualanHariIni,
+                                    omzetTunai = uiState.omzetTunaiHariIni,
+                                    omzetQris = uiState.omzetQrisHariIni,
+                                    totalKasKecil = uiState.pengeluaranHariIni,
+                                    totalKasKecilCash = uiState.pengeluaranCashHariIni,
+                                    totalKasKecilQris = uiState.pengeluaranQrisHariIni,
+                                    arusKasBersih = uiState.arusKasBersihHariIni,
+                                    estimasiTunaiDiLaci = uiState.estimasiTunaiDiLaci
+                                ),
                                 isExpanded = isCashflowExpanded,
                                 onToggleExpand = { isCashflowExpanded = !isCashflowExpanded },
-                                onInfoClick = { showCashflowInfoDialog = true }
+                                onInfoClick = { showCashflowInfoDialog = true },
+                                title = "Siklus Kas"
+                            )
+                            PenjualanMenuCard(
+                                penjualanMenuUrut = uiState.penjualanMenuUrut,
+                                menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
+                                menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
+                                onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                                    { showPenjualanMenuSheet = true }
+                                } else {
+                                    null
+                                },
+                                headerTestTag = "beranda_penjualan_menu_header",
+                                subtitle = "Hari ini"
                             )
                             AktivitasTerakhirSection(
                                 aktivitas = uiState.aktivitasTerakhir,
@@ -211,6 +265,8 @@ fun BerandaScreen(
                                 RingkasanHariIniSection(uiState = uiState, columns = 2)
                                 ShiftDashboardCard(
                                     shiftSummary = uiState.shiftSummary,
+                                    isKaryawanMode = false,
+                                    useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
                                     onBukaShiftClick = { showBukaShiftDialog = true },
                                     onTutupShiftClick = { showTutupShiftDialog = true },
                                     onHistoryClick = { showShiftHistorySheet = true }
@@ -224,11 +280,33 @@ fun BerandaScreen(
                                     uiState = uiState,
                                     onClick = onOpenMonthlyOmzetReport
                                 )
-                                ArusKasSection(
-                                    uiState = uiState,
+                                CashflowProportionCard(
+                                    summary = FinancialSummary(
+                                        omzetKotor = uiState.penjualanHariIni,
+                                        omzetTunai = uiState.omzetTunaiHariIni,
+                                        omzetQris = uiState.omzetQrisHariIni,
+                                        totalKasKecil = uiState.pengeluaranHariIni,
+                                        totalKasKecilCash = uiState.pengeluaranCashHariIni,
+                                        totalKasKecilQris = uiState.pengeluaranQrisHariIni,
+                                        arusKasBersih = uiState.arusKasBersihHariIni,
+                                        estimasiTunaiDiLaci = uiState.estimasiTunaiDiLaci
+                                    ),
                                     isExpanded = isCashflowExpanded,
                                     onToggleExpand = { isCashflowExpanded = !isCashflowExpanded },
-                                    onInfoClick = { showCashflowInfoDialog = true }
+                                    onInfoClick = { showCashflowInfoDialog = true },
+                                    title = "Siklus Kas"
+                                )
+                                PenjualanMenuCard(
+                                    penjualanMenuUrut = uiState.penjualanMenuUrut,
+                                    menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
+                                    menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
+                                    onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                                        { showPenjualanMenuSheet = true }
+                                    } else {
+                                        null
+                                    },
+                                    headerTestTag = "beranda_penjualan_menu_header",
+                                    subtitle = "Hari ini"
                                 )
                                 AktivitasTerakhirSection(
                                     aktivitas = uiState.aktivitasTerakhir,
@@ -248,14 +326,14 @@ fun BerandaScreen(
             containerColor = CanvasWhite,
             title = {
                 Text(
-                    text = "Info Arus Kas Hari Ini",
+                    text = "Info Siklus Kas Hari Ini",
                     fontWeight = FontWeight.Bold,
                     color = InkDark
                 )
             },
             text = {
                 Text(
-                    text = "Arus kas bersih dihitung dari total uang masuk penjualan hari ini (Tunai & QRIS) dikurangi pengeluaran kas kecil hari ini. Ketuk 'Rincian arus kas' untuk melihat detail per metode bayar.",
+                    text = "Siklus kas bersih dihitung dari total uang masuk penjualan hari ini (Tunai & QRIS) dikurangi pengeluaran kas kecil hari ini. Ketuk 'Lihat rincian pos rekening' untuk melihat detail per metode bayar.",
                     color = InkMuted,
                     fontSize = 14.sp
                 )
@@ -269,9 +347,14 @@ fun BerandaScreen(
     }
 
     if (showBukaShiftDialog) {
-        val kasirName = uiState.pengaturanToko.activeKaryawanNama.ifBlank { activeRoleLabel }
+        val kasirName = if (uiState.isKaryawanMode) {
+            uiState.pengaturanToko.activeKaryawanNama.ifBlank { activeRoleLabel }
+        } else {
+            activeRoleLabel
+        }
         BukaShiftDialog(
             namaKasir = kasirName,
+            useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
             onDismiss = { showBukaShiftDialog = false },
             onConfirm = { modalAwal, catatan ->
                 viewModel.bukaShift(modalAwal, catatan)
@@ -283,15 +366,39 @@ fun BerandaScreen(
     if (showTutupShiftDialog) {
         TutupShiftDialog(
             shiftSummary = uiState.shiftSummary,
+            isKaryawanMode = uiState.isKaryawanMode,
+            useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
             onDismiss = { showTutupShiftDialog = false },
             onConfirm = { uangFisik, catatan ->
+                if (uiState.isKaryawanMode) {
+                    val active = uiState.shiftSummary.activeShift
+                    tutupShiftReview = TutupShiftReviewSnapshot(
+                        namaKasir = active?.namaKasir ?: activeRoleLabel,
+                        waktuBuka = active?.waktuBuka ?: System.currentTimeMillis(),
+                        modalAwal = uiState.shiftSummary.modalAwal,
+                        penjualanTunai = uiState.shiftSummary.penjualanTunai,
+                        penjualanQris = uiState.shiftSummary.penjualanQris,
+                        kasKecilCash = uiState.shiftSummary.kasKecilCash,
+                        uangDiharapkan = uiState.shiftSummary.uangDiharapkan,
+                        uangFisikAktual = uangFisik,
+                        catatan = catatan.trim(),
+                        useModalAwal = uiState.pengaturanToko.shiftUseModalAwal
+                    )
+                }
                 viewModel.tutupShift(uangFisik, catatan)
                 showTutupShiftDialog = false
             }
         )
     }
 
-    if (showShiftHistorySheet) {
+    tutupShiftReview?.let { review ->
+        TutupShiftResultDialog(
+            snapshot = review,
+            onDismiss = { tutupShiftReview = null }
+        )
+    }
+
+    if (showShiftHistorySheet && !uiState.isKaryawanMode) {
         val allShifts = remember(uiState.shiftSummary) {
             buildList {
                 uiState.shiftSummary.activeShift?.let { add(it) }
@@ -301,6 +408,14 @@ fun BerandaScreen(
         ShiftHistorySheet(
             shifts = allShifts,
             onDismiss = { showShiftHistorySheet = false }
+        )
+    }
+
+    if (showPenjualanMenuSheet && !uiState.isKaryawanMode) {
+        PenjualanMenuFullListSheet(
+            penjualanMenuUrut = uiState.penjualanMenuUrut,
+            periodDisplayLabel = "Hari Ini",
+            onDismiss = { showPenjualanMenuSheet = false }
         )
     }
 }
@@ -313,7 +428,7 @@ private fun BerandaHeroHeader(
     onOpenSettings: () -> Unit,
     onStatusCardClick: () -> Unit
 ) {
-    val storeName = uiState.pengaturanToko.namaToko.ifBlank { "KopiKasir" }
+    val storeName = uiState.pengaturanToko.namaToko.ifBlank { "Qilo" }
     val storeSub = uiState.pengaturanToko.headerTambahan.ifBlank { "Kasir & Operasional Toko" }
     val logoBitmap = remember(uiState.pengaturanToko.logoPath, uiState.pengaturanToko.tampilkanLogo) {
         if (uiState.pengaturanToko.tampilkanLogo && uiState.pengaturanToko.logoPath.isNotBlank()) {
@@ -342,7 +457,8 @@ private fun BerandaHeroHeader(
                     1.0f to pageBackground
                 )
             )
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -437,82 +553,86 @@ private fun BerandaHeroHeader(
                     }
                 }
 
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("beranda_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Pengaturan",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
+                if (!uiState.isKaryawanMode) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("beranda_settings_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Pengaturan",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             }
 
-            Surface(
-                onClick = onStatusCardClick,
-                shape = RoundedCornerShape(14.dp),
-                color = CanvasWhite,
-                shadowElevation = 2.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("beranda_banner_status_card")
-            ) {
-                Row(
+            if (!uiState.isKaryawanMode) {
+                Surface(
+                    onClick = onStatusCardClick,
+                    shape = RoundedCornerShape(14.dp),
+                    color = CanvasWhite,
+                    shadowElevation = 2.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        .testTag("beranda_banner_status_card")
                 ) {
-                    val hasLowStock = uiState.pengaturanToko.notifStokMenipis && uiState.lowStockCount > 0
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (hasLowStock) AmberWarning else EmeraldPrimary),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val hasLowStock = uiState.pengaturanToko.notifStokMenipis && uiState.lowStockCount > 0
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (hasLowStock) AmberWarning else EmeraldPrimary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (hasLowStock) Icons.Default.WarningAmber else Icons.Default.Storefront,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (hasLowStock) {
+                                    "${uiState.lowStockCount} Stok Menipis"
+                                } else {
+                                    "Operasional Toko Siap"
+                                },
+                                color = InkDark,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${uiState.totalMenuCount} menu aktif • ${uiState.totalBahan} bahan baku tersimpan",
+                                color = InkMuted,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Icon(
-                            imageVector = if (hasLowStock) Icons.Default.WarningAmber else Icons.Default.Storefront,
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
+                            tint = InkMuted,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = if (hasLowStock) {
-                                "${uiState.lowStockCount} Bahan Stok Menipis"
-                            } else {
-                                "Operasional Toko Siap"
-                            },
-                            color = InkDark,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${uiState.totalMenuCount} menu aktif • ${uiState.totalBahan} bahan baku tersimpan",
-                            color = InkMuted,
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        tint = InkMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
                 }
             }
         }
@@ -722,231 +842,6 @@ private fun SummaryMetricCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ArusKasSection(
-    uiState: BerandaUiState,
-    isExpanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onInfoClick: () -> Unit
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = CanvasWhite),
-        border = BorderStroke(1.dp, BorderLight),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MintContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SwapVert,
-                        contentDescription = null,
-                        tint = EmeraldDeep,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Text(
-                    text = "Arus Kas Hari Ini",
-                    color = InkDark,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    modifier = Modifier.weight(1f)
-                )
-
-                IconButton(
-                    onClick = onInfoClick,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .testTag("cashflow_info_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = "Informasi arus kas",
-                        tint = InkMuted,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Arus kas bersih",
-                    color = InkMuted,
-                    fontSize = 13.sp
-                )
-                Text(
-                    text = CurrencyFormatter.formatRupiah(uiState.arusKasBersihHariIni),
-                    color = if (uiState.arusKasBersihHariIni >= 0L) EmeraldPrimary else TerracottaRed,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SubtleGrayBg,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.CallReceived,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Uang masuk",
-                                color = InkMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Text(
-                            text = CurrencyFormatter.formatRupiah(uiState.penjualanHariIni),
-                            color = InkDark,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SubtleGrayBg,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.CallMade,
-                                contentDescription = null,
-                                tint = AmberWarning,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                text = "Uang keluar",
-                                color = InkMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Text(
-                            text = CurrencyFormatter.formatRupiah(uiState.pengeluaranHariIni),
-                            color = InkDark,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onToggleExpand)
-                    .padding(vertical = 6.dp)
-                    .testTag("cashflow_details_toggle"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Rincian arus kas",
-                    color = InkDark,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp
-                )
-                Icon(
-                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (isExpanded) "Tutup rincian" else "Lihat rincian",
-                    tint = InkMuted
-                )
-            }
-
-            AnimatedVisibility(visible = isExpanded) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 2.dp)
-                ) {
-                    HorizontalDivider(color = BorderLight)
-                    CashflowDetailRow("Penjualan Tunai", CurrencyFormatter.formatRupiah(uiState.omzetTunaiHariIni), EmeraldPrimary)
-                    CashflowDetailRow("Penjualan QRIS / Transfer", CurrencyFormatter.formatRupiah(uiState.omzetQrisHariIni), EmeraldPrimary)
-                    CashflowDetailRow("Pengeluaran Kas Kecil", "-${CurrencyFormatter.formatRupiah(uiState.pengeluaranHariIni)}", TerracottaRed)
-                    CashflowDetailRow("Estimasi Tunai di Laci", CurrencyFormatter.formatRupiah(uiState.estimasiTunaiDiLaci), InkDark)
-                    if (uiState.nilaiWasteHariIni > 0L) {
-                        CashflowDetailRow("Nilai Waste Bahan", "-${CurrencyFormatter.formatRupiah(uiState.nilaiWasteHariIni)}", AmberWarning)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CashflowDetailRow(
-    label: String,
-    value: String,
-    valueColor: Color
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            color = InkMuted,
-            fontSize = 12.sp
-        )
-        Text(
-            text = value,
-            color = valueColor,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp
-        )
     }
 }
 

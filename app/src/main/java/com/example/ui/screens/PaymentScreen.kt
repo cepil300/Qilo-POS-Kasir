@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,14 +15,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -29,8 +28,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -52,6 +54,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,13 +62,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.CardSurfaceLight
@@ -97,6 +107,7 @@ import com.example.ui.viewmodel.OrderType
 import com.example.ui.viewmodel.PaymentMethod
 import com.example.util.CurrencyFormatter
 import java.io.File
+import kotlinx.coroutines.delay
 
 @Composable
 fun PaymentScreen(
@@ -117,7 +128,12 @@ fun PaymentScreen(
                 uiState.tipePesanan.label
             }
         )
-        add("Kasir: ${uiState.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" }}")
+        val kasirLabel = if (uiState.isKaryawanMode) {
+            uiState.pengaturanToko.activeKaryawanNama.ifBlank { "Karyawan" }
+        } else {
+            uiState.pengaturanToko.resolvedNamaPemilik()
+        }
+        add("Kasir: $kasirLabel")
         if (uiState.namaPelangganAktif.isNotBlank()) add(uiState.namaPelangganAktif)
     }
 
@@ -140,13 +156,16 @@ fun PaymentScreen(
             .background(WarmCreamBg)
     ) {
         val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+        val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+        val isImeVisible = imeBottom > 0
 
         if (isPortrait) {
             // MODE PORTRAIT PAYMENT SCREEN
+            val showStickyBottomBar = !isImeVisible || maxHeight >= 650.dp
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
                 Surface(
                     color = CardSurfaceLight,
@@ -296,20 +315,18 @@ fun PaymentScreen(
                     }
                 }
 
-                Surface(
-                    color = CardSurfaceLight,
-                    tonalElevation = 4.dp,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.navigationBars)
+                if (showStickyBottomBar) {
+                    Surface(
+                        color = CardSurfaceLight,
+                        tonalElevation = 4.dp,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        HorizontalDivider(color = OutlineWarm)
-                        Box(modifier = Modifier.padding(12.dp)) {
-                            ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(color = OutlineWarm)
+                            Box(modifier = Modifier.padding(12.dp)) {
+                                ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
+                            }
                         }
                     }
                 }
@@ -469,15 +486,19 @@ fun PaymentScreen(
                                     items(uiState.cartItems, key = { it.lineId }) { item ->
                                         PaymentOrderSummaryRow(item = item)
                                     }
-                                }
 
-                                HorizontalDivider(color = OutlineWarm)
-
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    PaymentOrderCustomerSection(uiState = uiState, viewModel = viewModel)
+                                    item(key = "customer_section") {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            HorizontalDivider(
+                                                color = OutlineWarm,
+                                                modifier = Modifier.padding(vertical = 4.dp)
+                                            )
+                                            PaymentOrderCustomerSection(uiState = uiState, viewModel = viewModel)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -502,10 +523,12 @@ fun PaymentScreen(
                                     PaymentMethodAndCashControls(uiState = uiState, viewModel = viewModel)
                                 }
 
-                                HorizontalDivider(color = OutlineWarm)
+                                if (!isImeVisible || this@BoxWithConstraints.maxHeight >= 520.dp) {
+                                    HorizontalDivider(color = OutlineWarm)
 
-                                Box(modifier = Modifier.padding(16.dp)) {
-                                    ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
+                                    Box(modifier = Modifier.padding(16.dp)) {
+                                        ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
+                                    }
                                 }
                             }
                         }
@@ -516,11 +539,27 @@ fun PaymentScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PaymentOrderCustomerSection(
     uiState: KasirUiState,
     viewModel: KasirViewModel
 ) {
+    val focusManager = LocalFocusManager.current
+    val namaPelangganFocusRequester = remember { FocusRequester() }
+    val customerInputsBringIntoView = remember { BringIntoViewRequester() }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+    var isMejaFocused by remember { mutableStateOf(false) }
+    var isNamaFocused by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isMejaFocused, isNamaFocused, imeBottom) {
+        if ((isMejaFocused || isNamaFocused) && imeBottom > 0) {
+            customerInputsBringIntoView.bringIntoView()
+            delay(60L)
+            customerInputsBringIntoView.bringIntoView()
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "Tipe Pesanan",
@@ -566,7 +605,10 @@ private fun PaymentOrderCustomerSection(
 
         if (uiState.tipePesanan == OrderType.DINE_IN) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(customerInputsBringIntoView)
+                    .padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(
@@ -575,8 +617,13 @@ private fun PaymentOrderCustomerSection(
                     label = { Text("No. Meja (Opsional)") },
                     placeholder = { Text("05") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    keyboardActions = KeyboardActions(
+                        onNext = { namaPelangganFocusRequester.requestFocus() }
+                    ),
                     modifier = Modifier
                         .weight(0.38f)
+                        .onFocusChanged { isMejaFocused = it.isFocused }
                         .testTag("payment_table_number_input")
                 )
                 OutlinedTextField(
@@ -585,8 +632,14 @@ private fun PaymentOrderCustomerSection(
                     label = { Text("Nama Pelanggan") },
                     placeholder = { Text("Andi") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = { focusManager.clearFocus() }
+                    ),
                     modifier = Modifier
                         .weight(0.62f)
+                        .focusRequester(namaPelangganFocusRequester)
+                        .onFocusChanged { isNamaFocused = it.isFocused }
                         .testTag("payment_customer_name_input")
                 )
             }
@@ -597,8 +650,14 @@ private fun PaymentOrderCustomerSection(
                 label = { Text("Nama Pelanggan / Catatan (Opsional)") },
                 placeholder = { Text("Misal: Andi / Ojol") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = { focusManager.clearFocus() }
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .bringIntoViewRequester(customerInputsBringIntoView)
+                    .onFocusChanged { isNamaFocused = it.isFocused }
                     .testTag("payment_customer_name_input")
             )
         }
@@ -722,6 +781,7 @@ private fun PaymentMethodAndCashControls(
 
     when (uiState.metodePembayaran) {
         PaymentMethod.TUNAI -> {
+            val focusManager = LocalFocusManager.current
             OutlinedTextField(
                 value = uiState.uangDiterimaInput,
                 onValueChange = viewModel::onUangDiterimaChange,
@@ -734,7 +794,13 @@ private fun PaymentMethodAndCashControls(
                     fontSize = 20.sp
                 ),
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { focusManager.clearFocus() }
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("cash_received_input")
@@ -860,6 +926,7 @@ private fun PaymentMethodAndCashControls(
         }
 
         PaymentMethod.SPLIT -> {
+            val focusManager = LocalFocusManager.current
             val isSplitValid = uiState.isPaymentValid
             OutlinedTextField(
                 value = uiState.nominalTunaiSplitInput,
@@ -873,7 +940,13 @@ private fun PaymentMethodAndCashControls(
                     fontSize = 20.sp
                 ),
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Number,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { focusManager.clearFocus() }
+                ),
                 isError = uiState.nominalTunaiSplitInput.isNotBlank() && !isSplitValid,
                 modifier = Modifier
                     .fillMaxWidth()

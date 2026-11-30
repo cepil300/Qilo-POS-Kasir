@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Delete
@@ -90,7 +89,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.Kategori
-import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuWithResep
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -131,8 +129,6 @@ fun MenuScreen(
 
     var pendingDeleteMenu by remember { mutableStateOf<MenuWithResep?>(null) }
     var pendingDeleteAddOn by remember { mutableStateOf<AddOnWithResep?>(null) }
-    var restockProdukTarget by remember { mutableStateOf<Menu?>(null) }
-    var wasteProdukTarget by remember { mutableStateOf<Menu?>(null) }
     var portraitShowForm by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
@@ -208,8 +204,6 @@ fun MenuScreen(
                             portraitShowForm = true
                         },
                         onDeleteMenu = { pendingDeleteMenu = it },
-                        onRestockProdukJadi = { restockProdukTarget = it },
-                        onWasteProdukJadi = { wasteProdukTarget = it },
                         onEditAddOn = {
                             viewModel.startEditAddOn(it)
                             portraitShowForm = true
@@ -243,8 +237,6 @@ fun MenuScreen(
                     onTabChange = viewModel::onActiveListTabChange,
                     onEditMenu = viewModel::startEditMenu,
                     onDeleteMenu = { pendingDeleteMenu = it },
-                    onRestockProdukJadi = { restockProdukTarget = it },
-                    onWasteProdukJadi = { wasteProdukTarget = it },
                     onEditAddOn = viewModel::startEditAddOn,
                     onDeleteAddOn = { pendingDeleteAddOn = it },
                     modifier = Modifier
@@ -259,29 +251,6 @@ fun MenuScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(16.dp)
-        )
-    }
-
-    restockProdukTarget?.let { menu ->
-        RestockProdukJadiDialog(
-            menu = menu,
-            onDismiss = { restockProdukTarget = null },
-            onConfirm = { jumlahTambah, hargaBeliPerPcs, batasMinimum ->
-                viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs, batasMinimum)
-                restockProdukTarget = null
-            }
-        )
-    }
-
-    wasteProdukTarget?.let { menu ->
-        WasteProdukJadiDialog(
-            menu = menu,
-            isKaryawanMode = false,
-            onDismiss = { wasteProdukTarget = null },
-            onConfirm = { jumlahRusak, alasan ->
-                viewModel.catatWasteProdukJadi(menu, jumlahRusak, alasan)
-                wasteProdukTarget = null
-            }
         )
     }
 
@@ -1227,8 +1196,6 @@ private fun MenuAndAddOnListPanel(
     onTabChange: (MenuItemType) -> Unit,
     onEditMenu: (MenuWithResep) -> Unit,
     onDeleteMenu: (MenuWithResep) -> Unit,
-    onRestockProdukJadi: (Menu) -> Unit,
-    onWasteProdukJadi: (Menu) -> Unit,
     onEditAddOn: (AddOnWithResep) -> Unit,
     onDeleteAddOn: (AddOnWithResep) -> Unit,
     modifier: Modifier = Modifier
@@ -1314,14 +1281,7 @@ private fun MenuAndAddOnListPanel(
                                 },
                                 addOnNote = addOnInfo,
                                 onEdit = { onEditMenu(mwr) },
-                                onDelete = { onDeleteMenu(mwr) },
-                                onRestock = if (menu.isProdukJadi) {
-                                    { onRestockProdukJadi(menu) }
-                                } else null,
-                                onWaste = if (menu.isProdukJadi) {
-                                    { onWasteProdukJadi(menu) }
-                                } else null,
-                                menuIdForTestTag = menu.id
+                                onDelete = { onDeleteMenu(mwr) }
                             )
                         }
                     }
@@ -1371,10 +1331,7 @@ private fun RecipeSummaryCard(
     ingredients: List<String>,
     addOnNote: String? = null,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onRestock: (() -> Unit)? = null,
-    onWaste: (() -> Unit)? = null,
-    menuIdForTestTag: Long = 0L
+    onDelete: () -> Unit
 ) {
     Card(
         colors = CardDefaults.cardColors(
@@ -1477,45 +1434,6 @@ private fun RecipeSummaryCard(
                     color = if (isProdukJadi) TextSecondaryMocha else CaramelAccent,
                     fontWeight = FontWeight.Medium
                 )
-            }
-
-            if (isProdukJadi && (onRestock != null || onWaste != null)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (onRestock != null) {
-                        Button(
-                            onClick = onRestock,
-                            colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .testTag("restock_menu_$menuIdForTestTag")
-                        ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("+ Restock", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    if (onWaste != null) {
-                        OutlinedButton(
-                            onClick = onWaste,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AmberWarning),
-                            border = BorderStroke(1.dp, AmberWarning),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .testTag("waste_menu_$menuIdForTestTag")
-                        ) {
-                            Icon(Icons.Filled.RemoveCircleOutline, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("- Waste", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
             }
         }
     }

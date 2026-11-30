@@ -50,6 +50,9 @@ data class BahanUiState(
     val lowProdukJadiCount: Int
         get() = allProdukJadi.count { it.stokLangsung <= it.stokMinimumLangsung + 1e-6 }
 
+    val totalLowStockCount: Int
+        get() = lowBahanCount + lowProdukJadiCount
+
     val jumlahParsed: Double
         get() = jumlahStokInput.toDoubleOrNull() ?: 0.0
 
@@ -156,7 +159,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
     )
 
     fun onSubTabChange(tab: StokSubTab) {
-        draft.update { it.copy(activeSubTab = tab) }
+        draft.update { it.copy(activeSubTab = tab, onlyLowStock = false) }
     }
 
     fun onNamaChange(nama: String) {
@@ -459,7 +462,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         produkEntries: Map<Long, Double>
     ) {
         if (uiState.value.isKaryawanMode) {
-            draft.update { it.copy(feedbackMessage = "Stock Opname hanya tersedia untuk Mode Owner.") }
+            draft.update { it.copy(feedbackMessage = "Stock Opname hanya tersedia untuk Mode Pemilik.") }
             return
         }
         val bahanOps = bahanEntries.map { (id, fisik) -> OpnameBahanEntry(id, fisik.coerceAtLeast(0.0)) }

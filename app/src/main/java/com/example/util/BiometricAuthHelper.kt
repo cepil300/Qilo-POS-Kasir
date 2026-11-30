@@ -56,7 +56,7 @@ object BiometricAuthHelper {
             .setTitle("Login Pemilik")
             .setSubtitle(storeName.ifBlank { "Qilo" })
             .setDescription("Gunakan sidik jari Anda untuk masuk sebagai Pemilik")
-            .setNegativeButtonText("Gunakan PIN Owner")
+            .setNegativeButtonText("Gunakan PIN Pemilik")
             .setAllowedAuthenticators(
                 BiometricManager.Authenticators.BIOMETRIC_STRONG or
                     BiometricManager.Authenticators.BIOMETRIC_WEAK

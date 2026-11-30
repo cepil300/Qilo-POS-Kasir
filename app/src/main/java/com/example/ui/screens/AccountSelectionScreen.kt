@@ -85,6 +85,7 @@ import com.example.R
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -102,6 +103,8 @@ import com.example.util.BiometricAuthHelper
 import com.example.util.BiometricAvailability
 import com.example.util.findFragmentActivity
 import kotlinx.coroutines.launch
+
+private const val SHOW_SKIP_LOGIN_BUTTON = false
 
 private enum class AccountLoginModal {
     CREATE_OWNER_PIN,
@@ -177,7 +180,7 @@ fun AccountSelectionScreen(
                     text = if (hasOwnerPin) {
                         pengaturan.namaToko.ifBlank { "Qilo POS" }
                     } else {
-                        "Buat PIN Owner terlebih dahulu untuk memulai"
+                        "Buat PIN Pemilik terlebih dahulu untuk memulai"
                     },
                     fontSize = 14.sp,
                     color = InkMuted,
@@ -190,12 +193,12 @@ fun AccountSelectionScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 AccountRoleOptionCard(
-                    title = "Pemilik",
+                    title = pengaturan.resolvedNamaPemilik(),
                     subtitle = when {
-                        !hasOwnerPin -> "Buat PIN Owner 6 digit"
+                        !hasOwnerPin -> "Buat PIN Pemilik 6 digit"
                         biometricAvailability == BiometricAvailability.AVAILABLE ->
-                            "Masuk dengan sidik jari atau PIN Owner"
-                        else -> "Masuk dengan PIN Owner $ownerPinLength digit"
+                            "Pemilik • Masuk dengan sidik jari atau PIN"
+                        else -> "Pemilik • Masuk dengan PIN $ownerPinLength digit"
                     },
                     icon = Icons.Outlined.AdminPanelSettings,
                     iconBg = MintContainer,
@@ -253,58 +256,60 @@ fun AccountSelectionScreen(
                     }
                 }
 
-                HorizontalDivider(
-                    color = BorderLight,
-                    modifier = Modifier.padding(vertical = 4.dp)
-                )
+                if (SHOW_SKIP_LOGIN_BUTTON) {
+                    HorizontalDivider(
+                        color = BorderLight,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
 
-                OutlinedButton(
-                    onClick = {
-                        if (!isSkippingLogin) {
-                            isSkippingLogin = true
-                            scope.launch {
-                                try {
-                                    onSkipLogin()
-                                } finally {
-                                    isSkippingLogin = false
+                    OutlinedButton(
+                        onClick = {
+                            if (!isSkippingLogin) {
+                                isSkippingLogin = true
+                                scope.launch {
+                                    try {
+                                        onSkipLogin()
+                                    } finally {
+                                        isSkippingLogin = false
+                                    }
                                 }
                             }
-                        }
-                    },
-                    enabled = !isSkippingLogin,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = MintContainer.copy(alpha = 0.3f),
-                        contentColor = EmeraldDeep
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("skip_login_button")
-                ) {
+                        },
+                        enabled = !isSkippingLogin,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = MintContainer.copy(alpha = 0.3f),
+                            contentColor = EmeraldDeep
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("skip_login_button")
+                    ) {
+                        Text(
+                            text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Lewati Login untuk Sekarang",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
                     Text(
-                        text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Lewati Login untuk Sekarang",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        text = "Masuk langsung dengan akun default Admin (PIN: 00000) & Test Kasir (PIN: 000000)",
+                        fontSize = 11.sp,
+                        color = InkMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
                     )
                 }
-
-                Text(
-                    text = "Masuk langsung dengan akun default Admin (PIN: 00000) & Test Kasir (PIN: 000000)",
-                    fontSize = 11.sp,
-                    color = InkMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
-                )
             }
 
             Spacer(modifier = Modifier.height(8.dp))
@@ -328,7 +333,7 @@ fun AccountSelectionScreen(
                 onTriggerBiometric = { onError ->
                     val activity = context.findFragmentActivity()
                     if (activity == null) {
-                        onError("Autentikasi sidik jari tidak tersedia. Gunakan PIN Owner.")
+                        onError("Autentikasi sidik jari tidak tersedia. Gunakan PIN Pemilik.")
                     } else {
                         BiometricAuthHelper.authenticateOwner(
                             activity = activity,
@@ -456,7 +461,7 @@ private fun CreateOwnerPinOnboardingDialog(
 ) {
     val scope = rememberCoroutineScope()
     var storeNameInput by remember {
-        mutableStateOf(if (initialStoreName == "KOPI KASIR") "" else initialStoreName)
+        mutableStateOf(if (initialStoreName == "Qilo" || initialStoreName == "KOPI KASIR") "" else initialStoreName)
     }
     var pinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
@@ -519,7 +524,7 @@ private fun CreateOwnerPinOnboardingDialog(
                             color = InkDark
                         )
                         Text(
-                            text = "Atur nama toko, PIN Owner, dan pertanyaan Lupa PIN",
+                            text = "Atur nama toko, PIN Pemilik, dan pertanyaan Lupa PIN",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
@@ -565,7 +570,7 @@ private fun CreateOwnerPinOnboardingDialog(
                         pinInput = it.filter { ch -> ch.isDigit() }.take(6)
                         errorMessage = null
                     },
-                    label = { Text("PIN Owner (6 Digit)") },
+                    label = { Text("PIN Pemilik (6 Digit)") },
                     singleLine = true,
                     visualTransformation = transformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -580,7 +585,7 @@ private fun CreateOwnerPinOnboardingDialog(
                         confirmPinInput = it.filter { ch -> ch.isDigit() }.take(6)
                         errorMessage = null
                     },
-                    label = { Text("Konfirmasi PIN Owner") },
+                    label = { Text("Konfirmasi PIN Pemilik") },
                     singleLine = true,
                     visualTransformation = transformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -675,7 +680,7 @@ private fun CreateOwnerPinOnboardingDialog(
                     onClick = {
                         when {
                             storeNameInput.isBlank() -> errorMessage = "Nama toko wajib diisi."
-                            pinInput.length != 6 -> errorMessage = "PIN Owner harus tepat 6 digit angka."
+                            pinInput.length != 6 -> errorMessage = "PIN Pemilik harus tepat 6 digit angka."
                             pinInput != confirmPinInput -> errorMessage = "Konfirmasi PIN tidak cocok."
                             securityQuestionInput.isBlank() -> errorMessage = "Pertanyaan keamanan wajib diisi."
                             securityAnswerInput.isBlank() -> errorMessage = "Jawaban pertanyaan keamanan wajib diisi."
@@ -763,7 +768,7 @@ private fun OwnerLoginDialog(
                 val ok = onVerifyOwnerPin(updated)
                 isVerifying = false
                 if (!ok) {
-                    statusError = "PIN Owner salah. Silakan coba lagi."
+                    statusError = "PIN Pemilik salah. Silakan coba lagi."
                     pinInput = ""
                 }
             }
@@ -843,7 +848,7 @@ private fun OwnerLoginDialog(
                     )
                 } else {
                     Text(
-                        text = "Masukkan $expectedPinLength digit PIN Owner",
+                        text = "Masukkan $expectedPinLength digit PIN Pemilik",
                         style = MaterialTheme.typography.labelSmall,
                         color = InkMuted,
                         textAlign = TextAlign.Center
@@ -1128,7 +1133,7 @@ private fun ForgotOwnerPinDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Jawaban benar! Silakan buat 6 digit PIN Owner yang baru.",
+                            text = "Jawaban benar! Silakan buat 6 digit PIN Pemilik yang baru.",
                             style = MaterialTheme.typography.labelMedium,
                             color = EmeraldDeep,
                             fontWeight = FontWeight.SemiBold,
@@ -1142,7 +1147,7 @@ private fun ForgotOwnerPinDialog(
                             newPinInput = it.filter { ch -> ch.isDigit() }.take(6)
                             errorMessage = null
                         },
-                        label = { Text("PIN Owner Baru (6 Digit)") },
+                        label = { Text("PIN Pemilik Baru (6 Digit)") },
                         singleLine = true,
                         visualTransformation = transformation,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -1178,7 +1183,7 @@ private fun ForgotOwnerPinDialog(
                     Button(
                         onClick = {
                             when {
-                                newPinInput.length != 6 -> errorMessage = "PIN Owner baru harus tepat 6 digit angka."
+                                newPinInput.length != 6 -> errorMessage = "PIN Pemilik baru harus tepat 6 digit angka."
                                 newPinInput != confirmPinInput -> errorMessage = "Konfirmasi PIN baru tidak cocok."
                                 else -> {
                                     isProcessing = true
@@ -1186,7 +1191,7 @@ private fun ForgotOwnerPinDialog(
                                         val ok = onResetOwnerPinWithAnswer(answerInput.trim(), newPinInput)
                                         isProcessing = false
                                         if (!ok) {
-                                            errorMessage = "Gagal memperbarui PIN Owner."
+                                            errorMessage = "Gagal memperbarui PIN Pemilik."
                                         }
                                     }
                                 }

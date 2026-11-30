@@ -13,7 +13,14 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.BuildConfig
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -25,12 +32,225 @@ data class AppUpdateInfo(
     val tagName: String,
     val changelog: String,
     val apkDownloadUrl: String,
-    val fileName: String
+    val fileName: String,
+    val releasePageUrl: String = "",
+    val isMandatory: Boolean = false,
+    val minRequiredVersion: String? = null
 )
+
+data class AppUpdateDialogState(
+    val updateInfo: AppUpdateInfo? = null,
+    val isPromptVisible: Boolean = false,
+    val isCheckingManual: Boolean = false,
+    val isCheckingMandatoryRecheck: Boolean = false,
+    val isDownloadStarted: Boolean = false,
+    val inlineNotice: String? = null
+)
+
+sealed class AppUpdateStartResult {
+    data class DownloadStarted(val message: String, val isMandatory: Boolean) : AppUpdateStartResult()
+    data class PermissionRequired(val message: String) : AppUpdateStartResult()
+    data class FallbackBrowserOpened(val message: String) : AppUpdateStartResult()
+    data class Failed(val message: String) : AppUpdateStartResult()
+}
+
+object AppUpdateCoordinator {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val _state = MutableStateFlow(AppUpdateDialogState())
+    val state: StateFlow<AppUpdateDialogState> = _state.asStateFlow()
+
+    private var isBackgroundCheckRunning = false
+    private var lastBackgroundCheckAtMs = 0L
+    private var dismissedOptionalTag: String? = null
+
+    fun checkOnAppOpen(force: Boolean = false) {
+        val currentState = _state.value
+        if (currentState.updateInfo?.isMandatory == true && currentState.isPromptVisible) {
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (!force && now - lastBackgroundCheckAtMs < 15_000L) {
+            return
+        }
+        if (isBackgroundCheckRunning) return
+        isBackgroundCheckRunning = true
+        lastBackgroundCheckAtMs = now
+
+        scope.launch {
+            try {
+                val result = AppUpdateHelper.checkLatestRelease(BuildConfig.VERSION_NAME)
+                val update = result.getOrNull() ?: return@launch
+                val shouldShow = update.isMandatory || dismissedOptionalTag != update.tagName
+                if (shouldShow) {
+                    _state.update {
+                        it.copy(
+                            updateInfo = update,
+                            isPromptVisible = true,
+                            isDownloadStarted = false,
+                            inlineNotice = null
+                        )
+                    }
+                } else {
+                    _state.update { it.copy(updateInfo = update) }
+                }
+            } finally {
+                isBackgroundCheckRunning = false
+            }
+        }
+    }
+
+    suspend fun checkManually(): Result<AppUpdateInfo?> {
+        _state.update { it.copy(isCheckingManual = true) }
+        val result = AppUpdateHelper.checkLatestRelease(BuildConfig.VERSION_NAME)
+        result.onSuccess { update ->
+            if (update != null) {
+                _state.update {
+                    it.copy(
+                        updateInfo = update,
+                        isPromptVisible = true,
+                        isCheckingManual = false,
+                        isDownloadStarted = false,
+                        inlineNotice = null
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(
+                        updateInfo = null,
+                        isPromptVisible = false,
+                        isCheckingManual = false,
+                        inlineNotice = null
+                    )
+                }
+            }
+        }.onFailure {
+            _state.update { it.copy(isCheckingManual = false) }
+        }
+        return result
+    }
+
+    fun recheckMandatoryUpdate() {
+        if (_state.value.isCheckingMandatoryRecheck) return
+        scope.launch {
+            _state.update { it.copy(isCheckingMandatoryRecheck = true, inlineNotice = null) }
+            val result = AppUpdateHelper.checkLatestRelease(BuildConfig.VERSION_NAME)
+            result.onSuccess { update ->
+                if (update == null) {
+                    _state.update {
+                        it.copy(
+                            updateInfo = null,
+                            isPromptVisible = false,
+                            isCheckingMandatoryRecheck = false,
+                            inlineNotice = null
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            updateInfo = update,
+                            isPromptVisible = true,
+                            isCheckingMandatoryRecheck = false,
+                            inlineNotice = if (update.isMandatory) {
+                                "Pembaruan wajib ${update.tagName} masih diperlukan sebelum aplikasi dapat digunakan."
+                            } else {
+                                null
+                            }
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _state.update {
+                    it.copy(
+                        isCheckingMandatoryRecheck = false,
+                        inlineNotice = err.message ?: "Gagal memeriksa pembaruan. Periksa koneksi internet Anda."
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissOptionalUpdate() {
+        val current = _state.value
+        val update = current.updateInfo
+        if (update?.isMandatory == true) return
+        if (update != null) {
+            dismissedOptionalTag = update.tagName
+        }
+        _state.update {
+            it.copy(
+                isPromptVisible = false,
+                inlineNotice = null
+            )
+        }
+    }
+
+    fun startUpdate(context: Context): AppUpdateStartResult {
+        val update = _state.value.updateInfo
+            ?: return AppUpdateStartResult.Failed("Data pembaruan tidak ditemukan.")
+
+        if (update.apkDownloadUrl.isBlank()) {
+            return if (update.releasePageUrl.isNotBlank() &&
+                AppUpdateHelper.openReleasePage(context, update.releasePageUrl)
+            ) {
+                val msg = "Membuka halaman rilis GitHub untuk mengunduh ${update.tagName}."
+                _state.update {
+                    it.copy(
+                        isPromptVisible = update.isMandatory,
+                        inlineNotice = if (update.isMandatory) msg else null
+                    )
+                }
+                AppUpdateStartResult.FallbackBrowserOpened(msg)
+            } else {
+                val msg = "File APK untuk versi ${update.tagName} belum tersedia."
+                _state.update { it.copy(inlineNotice = msg) }
+                AppUpdateStartResult.Failed(msg)
+            }
+        }
+
+        val started = AppUpdateHelper.downloadAndInstallApk(
+            context = context,
+            apkUrl = update.apkDownloadUrl,
+            fileName = update.fileName
+        )
+
+        return if (started) {
+            val msg = if (update.isMandatory) {
+                "Mengunduh pembaruan wajib ${update.tagName}. Setelah selesai, pasang APK untuk melanjutkan penggunaan aplikasi."
+            } else {
+                "Mengunduh pembaruan ${update.tagName}. Progres tampil di bilah notifikasi."
+            }
+            _state.update {
+                it.copy(
+                    isPromptVisible = update.isMandatory,
+                    isDownloadStarted = true,
+                    inlineNotice = if (update.isMandatory) msg else null
+                )
+            }
+            AppUpdateStartResult.DownloadStarted(msg, update.isMandatory)
+        } else {
+            val msg = "Izinkan instalasi dari sumber ini di Pengaturan, lalu ketuk Update Sekarang lagi."
+            _state.update {
+                it.copy(
+                    isPromptVisible = true,
+                    inlineNotice = msg
+                )
+            }
+            AppUpdateStartResult.PermissionRequired(msg)
+        }
+    }
+}
 
 object AppUpdateHelper {
     private const val GITHUB_LATEST_RELEASE_URL =
         "https://api.github.com/repos/cepil300/Qilo-POS-Kasir/releases/latest"
+
+    private val MANDATORY_FLAG_REGEX = Regex(
+        """(?i)(?:\[(?:WAJIB_UPDATE|FORCE_UPDATE)]|#(WAJIB_UPDATE|FORCE_UPDATE)\b|(?:WAJIB_UPDATE|FORCE_UPDATE)\s*[:=]\s*true\b)"""
+    )
+    private val MIN_VERSION_REGEX = Regex(
+        """(?i)\[?\bMIN_VERSION\s*[:=]\s*v?([0-9]+(?:\.[0-9]+)*)\]?"""
+    )
 
     suspend fun checkLatestRelease(
         currentVersion: String = BuildConfig.VERSION_NAME
@@ -73,9 +293,32 @@ object AppUpdateHelper {
                 return@withContext Result.success(null)
             }
 
-            val changelog = json.optString("body", "").trim().ifBlank {
-                "Pembaruan sistem dan peningkatan performa aplikasi."
-            }
+            val releaseName = json.optString("name", "").trim()
+            val rawBody = json.optString("body", "").trim()
+            val htmlUrl = json.optString("html_url", "").trim()
+            val combinedMetaText = "$releaseName\n$rawBody"
+
+            val hasMandatoryFlag = MANDATORY_FLAG_REGEX.containsMatchIn(combinedMetaText)
+            val minVersionMatch = MIN_VERSION_REGEX.find(combinedMetaText)
+            val minRequiredVersion = minVersionMatch?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
+            val requiresMinVersionUpdate = minRequiredVersion != null && isNewerVersion(minRequiredVersion, currentVersion)
+            val isMandatory = hasMandatoryFlag || requiresMinVersionUpdate
+
+            val cleanedChangelog = rawBody
+                .replace(MANDATORY_FLAG_REGEX, "")
+                .replace(MIN_VERSION_REGEX, "")
+                .lines()
+                .map { it.trimEnd() }
+                .dropWhile { it.isBlank() }
+                .dropLastWhile { it.isBlank() }
+                .joinToString("\n")
+                .ifBlank {
+                    if (isMandatory) {
+                        "Pembaruan penting wajib dipasang untuk keamanan dan kelancaran operasional kasir."
+                    } else {
+                        "Pembaruan sistem dan peningkatan performa aplikasi."
+                    }
+                }
 
             var apkUrl = ""
             var apkFileName = "Qilo-POS-$cleanRemoteVersion.apk"
@@ -97,7 +340,7 @@ object AppUpdateHelper {
                 }
             }
 
-            if (apkUrl.isBlank()) {
+            if (apkUrl.isBlank() && !isMandatory) {
                 return@withContext Result.failure(
                     IllegalStateException("Versi $rawTag tersedia, tetapi file APK belum diunggah pada rilis GitHub.")
                 )
@@ -107,9 +350,12 @@ object AppUpdateHelper {
                 AppUpdateInfo(
                     versionName = cleanRemoteVersion,
                     tagName = rawTag,
-                    changelog = changelog,
+                    changelog = cleanedChangelog,
                     apkDownloadUrl = apkUrl,
-                    fileName = apkFileName
+                    fileName = apkFileName,
+                    releasePageUrl = htmlUrl,
+                    isMandatory = isMandatory,
+                    minRequiredVersion = minRequiredVersion
                 )
             )
         } catch (e: Exception) {
@@ -121,6 +367,19 @@ object AppUpdateHelper {
         } finally {
             connection?.disconnect()
         }
+    }
+
+    fun openReleasePage(context: Context, url: String): Boolean {
+        if (url.isBlank()) return false
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {

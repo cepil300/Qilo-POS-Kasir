@@ -2,6 +2,7 @@ package com.example
 
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -56,8 +58,11 @@ import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +73,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +89,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -92,13 +99,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
 import com.example.ui.screens.AccountSelectionScreen
+import com.example.ui.screens.AppUpdatePromptOverlay
 import com.example.ui.screens.BahanScreen
 import com.example.ui.screens.BerandaScreen
 import com.example.ui.screens.HistoriScreen
@@ -131,6 +141,8 @@ import com.example.ui.viewmodel.PengaturanPage
 import com.example.ui.viewmodel.PengaturanViewModel
 import com.example.ui.viewmodel.PeriodeFilter
 import com.example.ui.viewmodel.PosViewModelFactory
+import com.example.util.AppUpdateCoordinator
+import com.example.util.AppUpdateStartResult
 
 enum class PosNavTab(
     val label: String,
@@ -146,8 +158,28 @@ enum class PosNavTab(
 
 class MainActivity : FragmentActivity() {
 
+    private var wasInBackground = false
+
+    override fun onStart() {
+        super.onStart()
+        if (wasInBackground) {
+            wasInBackground = false
+            AppUpdateCoordinator.checkOnAppOpen(force = false)
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            wasInBackground = true
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            AppUpdateCoordinator.checkOnAppOpen(force = true)
+        }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -167,8 +199,10 @@ class MainActivity : FragmentActivity() {
         val factory = PosViewModelFactory(repository)
 
         setContent {
+            val context = LocalContext.current
             val pengaturan by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = PengaturanToko())
             val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
+            val updateDialogState by AppUpdateCoordinator.state.collectAsStateWithLifecycle()
             val themeMode = AppThemeMode.fromCode(pengaturan.themeMode)
             val accentTheme = AppAccentTheme.fromCode(pengaturan.accentTheme)
             val isDark = when (themeMode) {
@@ -179,6 +213,7 @@ class MainActivity : FragmentActivity() {
 
             var showSplash by rememberSaveable { mutableStateOf(true) }
             var isSessionUnlocked by rememberSaveable { mutableStateOf(false) }
+            var isBerandaStatusBarVisible by remember { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
                 if (showSplash) {
@@ -187,15 +222,15 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            val useDarkBars = isDark && !showSplash && isSessionUnlocked
-            LaunchedEffect(useDarkBars) {
+            val useDarkBars = !showSplash && isSessionUnlocked && (isDark || isBerandaStatusBarVisible)
+            LaunchedEffect(useDarkBars, isDark, showSplash, isSessionUnlocked) {
                 enableEdgeToEdge(
                     statusBarStyle = if (useDarkBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                     },
-                    navigationBarStyle = if (useDarkBars) {
+                    navigationBarStyle = if (isDark && !showSplash && isSessionUnlocked) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -269,7 +304,13 @@ class MainActivity : FragmentActivity() {
                         KopiKasirPosApp(
                             factory = factory,
                             repository = repository,
-                            onLockToAccountPicker = { isSessionUnlocked = false }
+                            onLockToAccountPicker = {
+                                isBerandaStatusBarVisible = false
+                                isSessionUnlocked = false
+                            },
+                            onBerandaStatusBarActive = { active ->
+                                isBerandaStatusBarVisible = active
+                            }
                         )
                     }
                 }
@@ -294,6 +335,40 @@ class MainActivity : FragmentActivity() {
                         )
                     }
                 }
+
+                if (!showSplash) {
+                    KopiKasirTheme(
+                        darkTheme = false,
+                        accentTheme = accentTheme
+                    ) {
+                        AppUpdatePromptOverlay(
+                            state = updateDialogState,
+                            onUpdateNow = {
+                                when (val outcome = AppUpdateCoordinator.startUpdate(context)) {
+                                    is AppUpdateStartResult.DownloadStarted -> {
+                                        if (!outcome.isMandatory) {
+                                            Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                    is AppUpdateStartResult.FallbackBrowserOpened,
+                                    is AppUpdateStartResult.Failed -> {
+                                        val msg = when (outcome) {
+                                            is AppUpdateStartResult.FallbackBrowserOpened -> outcome.message
+                                            is AppUpdateStartResult.Failed -> outcome.message
+                                            else -> ""
+                                        }
+                                        if (msg.isNotBlank()) {
+                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                    is AppUpdateStartResult.PermissionRequired -> Unit
+                                }
+                            },
+                            onDismissLater = AppUpdateCoordinator::dismissOptionalUpdate,
+                            onRecheckMandatory = AppUpdateCoordinator::recheckMandatoryUpdate
+                        )
+                    }
+                }
             }
         }
     }
@@ -303,7 +378,8 @@ class MainActivity : FragmentActivity() {
 fun KopiKasirPosApp(
     factory: PosViewModelFactory,
     repository: PosRepository,
-    onLockToAccountPicker: () -> Unit = {}
+    onLockToAccountPicker: () -> Unit = {},
+    onBerandaStatusBarActive: (Boolean) -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(PosNavTab.BERANDA) }
     var showSettingsScreen by rememberSaveable { mutableStateOf(false) }
@@ -320,41 +396,67 @@ fun KopiKasirPosApp(
 
     val pengaturan by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = PengaturanToko())
     val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
+    val activeShiftState by repository.activeShift
+        .map { it != null && it.status == "BUKA" }
+        .collectAsStateWithLifecycle(initialValue = null as Boolean?)
+    val isShiftOpen = activeShiftState == true
     val scope = rememberCoroutineScope()
 
     val isKaryawanMode = pengaturan.activeRole == "KARYAWAN" && pengaturan.hasOwnerPin()
     val roleLabel = if (isKaryawanMode) {
         pengaturan.activeKaryawanNama.ifBlank { "Karyawan" }
     } else {
-        "Owner"
+        pengaturan.resolvedNamaPemilik()
     }
 
     var showSwitchModeDialog by remember { mutableStateOf(false) }
     var pendingUnlockedTab by remember { mutableStateOf<PosNavTab?>(null) }
     var pendingOpenSettings by remember { mutableStateOf(false) }
+    var shiftRequiredDialogTab by remember { mutableStateOf<PosNavTab?>(null) }
+    var triggerOpenBukaShift by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isKaryawanMode) {
+    fun isPinLocked(tab: PosNavTab): Boolean =
+        isKaryawanMode && tab == PosNavTab.MENU
+
+    fun isShiftLocked(tab: PosNavTab): Boolean =
+        isKaryawanMode && !isShiftOpen && (tab == PosNavTab.HISTORI || tab == PosNavTab.KASIR || tab == PosNavTab.STOK)
+
+    fun isTabLocked(tab: PosNavTab): Boolean =
+        isPinLocked(tab) || isShiftLocked(tab)
+
+    LaunchedEffect(isKaryawanMode, activeShiftState, selectedTab) {
         if (isKaryawanMode) {
             if (showSettingsScreen) {
                 showSettingsScreen = false
             }
-            if (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU) {
-                selectedTab = PosNavTab.KASIR
+            if (selectedTab == PosNavTab.MENU) {
+                selectedTab = if (isShiftOpen) PosNavTab.KASIR else PosNavTab.BERANDA
+            } else if (activeShiftState == false && isShiftLocked(selectedTab)) {
+                selectedTab = PosNavTab.BERANDA
             }
         }
     }
 
-    fun isTabLocked(tab: PosNavTab): Boolean =
-        isKaryawanMode && (tab == PosNavTab.BERANDA || tab == PosNavTab.MENU)
+    LaunchedEffect(isKaryawanMode, isShiftOpen) {
+        if (!isKaryawanMode || isShiftOpen) {
+            shiftRequiredDialogTab = null
+        }
+    }
 
     fun onTabClick(tab: PosNavTab) {
-        if (isTabLocked(tab)) {
-            pendingUnlockedTab = tab
-            pendingOpenSettings = false
-            showSwitchModeDialog = true
-        } else {
-            showSettingsScreen = false
-            selectedTab = tab
+        when {
+            isPinLocked(tab) -> {
+                pendingUnlockedTab = tab
+                pendingOpenSettings = false
+                showSwitchModeDialog = true
+            }
+            isShiftLocked(tab) -> {
+                shiftRequiredDialogTab = tab
+            }
+            else -> {
+                showSettingsScreen = false
+                selectedTab = tab
+            }
         }
     }
 
@@ -378,13 +480,28 @@ fun KopiKasirPosApp(
         showSettingsScreen = false
     }
 
+    val backTargetTab = if (isKaryawanMode && isShiftOpen) PosNavTab.KASIR else PosNavTab.BERANDA
     BackHandler(
         enabled = !showSettingsScreen &&
             !kasirState.isPaymentScreenOpen &&
-            ((!isKaryawanMode && selectedTab != PosNavTab.BERANDA) ||
-                (isKaryawanMode && selectedTab != PosNavTab.KASIR))
+            selectedTab != backTargetTab
     ) {
-        selectedTab = if (isKaryawanMode) PosNavTab.KASIR else PosNavTab.BERANDA
+        selectedTab = backTargetTab
+    }
+
+    val effectiveTab = when {
+        isKaryawanMode && selectedTab == PosNavTab.MENU ->
+            if (isShiftOpen) PosNavTab.KASIR else PosNavTab.BERANDA
+        isKaryawanMode && activeShiftState == false && isShiftLocked(selectedTab) ->
+            PosNavTab.BERANDA
+        else -> selectedTab
+    }
+    val isBerandaScreenActive = !showSettingsScreen &&
+        !kasirState.isPaymentScreenOpen &&
+        effectiveTab == PosNavTab.BERANDA
+
+    LaunchedEffect(isBerandaScreenActive) {
+        onBerandaStatusBarActive(isBerandaScreenActive)
     }
 
     BoxWithConstraints(
@@ -411,10 +528,13 @@ fun KopiKasirPosApp(
             } else {
                 Scaffold(
                     containerColor = CanvasWhite,
-                    contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    contentWindowInsets = if (isBerandaScreenActive) {
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+                    } else {
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    },
                     topBar = {
-                        val isKasirScreenVisible = selectedTab == PosNavTab.KASIR ||
-                            (isKaryawanMode && (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU))
+                        val isKasirScreenVisible = (effectiveTab == PosNavTab.KASIR && (!isKaryawanMode || isShiftOpen))
                         if (isKasirScreenVisible) {
                             PortraitRoleStatusBar(
                                 storeName = "Qilo Pos Kasir",
@@ -428,7 +548,8 @@ fun KopiKasirPosApp(
                         QiloBottomBar(
                             selectedTab = selectedTab,
                             totalCartQty = totalCartQty,
-                            isKaryawanMode = isKaryawanMode,
+                            isTabLocked = ::isTabLocked,
+                            isPinLocked = ::isPinLocked,
                             onSelectTab = ::onTabClick
                         )
                     }
@@ -438,27 +559,24 @@ fun KopiKasirPosApp(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        when {
-                            isKaryawanMode && (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU) -> {
-                                KasirScreen(viewModel = kasirViewModel)
-                            }
-                            else -> when (selectedTab) {
-                                PosNavTab.BERANDA -> BerandaScreen(
-                                    viewModel = berandaViewModel,
-                                    onNavigateTab = ::onTabClick,
-                                    onOpenSettings = ::onSettingsClick,
-                                    activeRoleLabel = roleLabel,
-                                    onOpenModeSwitch = ::onOpenModeBadge,
-                                    onOpenMonthlyOmzetReport = {
-                                        historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
-                                        onTabClick(PosNavTab.HISTORI)
-                                    }
-                                )
-                                PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
-                                PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
-                                PosNavTab.STOK -> BahanScreen(viewModel = bahanViewModel)
-                                PosNavTab.HISTORI -> HistoriScreen(viewModel = historiViewModel)
-                            }
+                        when (effectiveTab) {
+                            PosNavTab.BERANDA -> BerandaScreen(
+                                viewModel = berandaViewModel,
+                                onNavigateTab = ::onTabClick,
+                                onOpenSettings = ::onSettingsClick,
+                                activeRoleLabel = roleLabel,
+                                onOpenModeSwitch = ::onOpenModeBadge,
+                                onOpenMonthlyOmzetReport = {
+                                    historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
+                                    onTabClick(PosNavTab.HISTORI)
+                                },
+                                triggerBukaShift = triggerOpenBukaShift,
+                                onConsumeTriggerBukaShift = { triggerOpenBukaShift = false }
+                            )
+                            PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
+                            PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
+                            PosNavTab.STOK -> BahanScreen(viewModel = bahanViewModel)
+                            PosNavTab.HISTORI -> HistoriScreen(viewModel = historiViewModel)
                         }
                     }
                 }
@@ -468,12 +586,12 @@ fun KopiKasirPosApp(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             ) {
                 NavigationRail(
                     containerColor = CanvasWhite,
                     contentColor = InkDark,
-                    windowInsets = WindowInsets(0, 0, 0, 0),
+                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
                     header = {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -539,6 +657,7 @@ fun KopiKasirPosApp(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         PosNavTab.entries.forEach { tab ->
+                            val isPinTabLocked = isPinLocked(tab)
                             val isLocked = isTabLocked(tab)
                             val isSelected = !showSettingsScreen && selectedTab == tab && !isLocked
                             NavigationRailItem(
@@ -553,7 +672,11 @@ fun KopiKasirPosApp(
                                     val iconContent: @Composable () -> Unit = {
                                         Icon(
                                             imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = if (isLocked) "${tab.label} (Terkunci PIN Owner)" else tab.label,
+                                            contentDescription = when {
+                                                isPinTabLocked -> "${tab.label} (Terkunci PIN Pemilik)"
+                                                isLocked -> "${tab.label} (Terkunci - Buka Shift Dahulu)"
+                                                else -> tab.label
+                                            },
                                             tint = iconTint,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -671,7 +794,10 @@ fun KopiKasirPosApp(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .let { base ->
+                            if (isBerandaScreenActive) base else base.statusBarsPadding()
+                        },
                     color = CanvasWhite
                 ) {
                     if (showSettingsScreen && !isKaryawanMode) {
@@ -685,10 +811,8 @@ fun KopiKasirPosApp(
                             },
                             modifier = Modifier.fillMaxSize()
                         )
-                    } else if (isKaryawanMode && (selectedTab == PosNavTab.BERANDA || selectedTab == PosNavTab.MENU)) {
-                        KasirScreen(viewModel = kasirViewModel)
                     } else {
-                        when (selectedTab) {
+                        when (effectiveTab) {
                             PosNavTab.BERANDA -> BerandaScreen(
                                 viewModel = berandaViewModel,
                                 onNavigateTab = ::onTabClick,
@@ -698,7 +822,9 @@ fun KopiKasirPosApp(
                                 onOpenMonthlyOmzetReport = {
                                     historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
                                     onTabClick(PosNavTab.HISTORI)
-                                }
+                                },
+                                triggerBukaShift = triggerOpenBukaShift,
+                                onConsumeTriggerBukaShift = { triggerOpenBukaShift = false }
                             )
                             PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
                             PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
@@ -788,6 +914,62 @@ fun KopiKasirPosApp(
             }
         )
     }
+
+    shiftRequiredDialogTab?.let { lockedTab ->
+        AlertDialog(
+            onDismissRequest = { shiftRequiredDialogTab = null },
+            containerColor = CanvasWhite,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Lock,
+                        contentDescription = null,
+                        tint = AmberWarning
+                    )
+                    Text(
+                        text = "Shift Kasir Belum Dibuka",
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "Tab ${lockedTab.label} terkunci pada Mode Karyawan sebelum shift kasir dimulai. Silakan buka shift terlebih dahulu di Beranda.",
+                    color = InkMuted,
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        shiftRequiredDialogTab = null
+                        showSettingsScreen = false
+                        selectedTab = PosNavTab.BERANDA
+                        triggerOpenBukaShift = true
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("shift_required_open_buka_shift_button")
+                ) {
+                    Text("Buka Shift", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { shiftRequiredDialogTab = null },
+                    modifier = Modifier.testTag("shift_required_dismiss_button")
+                ) {
+                    Text("Tutup", color = InkMuted, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -851,7 +1033,7 @@ private fun PortraitRoleStatusBar(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Owner",
+                            text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Pemilik",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
@@ -870,7 +1052,8 @@ private fun PortraitRoleStatusBar(
 private fun QiloBottomBar(
     selectedTab: PosNavTab,
     totalCartQty: Int,
-    isKaryawanMode: Boolean,
+    isTabLocked: (PosNavTab) -> Boolean,
+    isPinLocked: (PosNavTab) -> Boolean,
     onSelectTab: (PosNavTab) -> Unit
 ) {
     Column(
@@ -887,11 +1070,17 @@ private fun QiloBottomBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             PosNavTab.entries.forEach { tab ->
-                val isLocked = isKaryawanMode && (tab == PosNavTab.BERANDA || tab == PosNavTab.MENU)
+                val isLocked = isTabLocked(tab)
+                val isPinTabLocked = isPinLocked(tab)
                 QiloSideNavItem(
                     tab = tab,
                     isSelected = selectedTab == tab && !isLocked,
                     isLocked = isLocked,
+                    lockedDescription = when {
+                        isPinTabLocked -> "${tab.label} (Terkunci PIN Pemilik)"
+                        isLocked -> "${tab.label} (Terkunci - Buka Shift Dahulu)"
+                        else -> tab.label
+                    },
                     badgeCount = if (tab == PosNavTab.KASIR) totalCartQty else 0,
                     onClick = { onSelectTab(tab) },
                     modifier = Modifier.weight(1f)
@@ -906,6 +1095,7 @@ private fun QiloSideNavItem(
     tab: PosNavTab,
     isSelected: Boolean,
     isLocked: Boolean = false,
+    lockedDescription: String = tab.label,
     badgeCount: Int = 0,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -931,7 +1121,7 @@ private fun QiloSideNavItem(
         val iconContent: @Composable () -> Unit = {
             Icon(
                 imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                contentDescription = if (isLocked) "${tab.label} (Terkunci PIN Owner)" else tab.label,
+                contentDescription = if (isLocked) lockedDescription else tab.label,
                 tint = contentColor,
                 modifier = Modifier.size(22.dp)
             )

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -27,7 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.SouthWest
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Info
@@ -35,10 +36,8 @@ import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.SwapVert
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,6 +47,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.AppAccentTheme
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.EmeraldDeep
@@ -85,13 +87,14 @@ import com.example.ui.theme.InkMuted
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MintContainer
 import com.example.ui.theme.NeutralChipSurface
-import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
+import com.example.ui.viewmodel.FinancialSummary
 import com.example.ui.viewmodel.HistoriUiState
 import com.example.ui.viewmodel.MenuSalesRankStat
 import com.example.ui.viewmodel.PeriodeFilter
 import com.example.util.CurrencyFormatter
+import kotlin.math.roundToInt
 
 @Composable
 fun LaporanRingkasanContent(
@@ -106,400 +109,56 @@ fun LaporanRingkasanContent(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Hero Card: Laba Bersih (Owner) atau Ringkasan Penjualan (Karyawan)
-        item {
-            val isProfitPositive = s.keuntunganBersih >= 0L
-            val heroTitle = if (uiState.isKaryawanMode) {
-                "Penjualan ${uiState.periodDisplayLabel}"
-            } else {
-                "Laba Bersih ${uiState.periodDisplayLabel}"
-            }
-            val heroValue = if (uiState.isKaryawanMode) {
-                CurrencyFormatter.formatRupiah(s.omzetKotor)
-            } else {
-                CurrencyFormatter.formatRupiah(s.keuntunganBersih)
-            }
-            val heroColor = if (uiState.isKaryawanMode || isProfitPositive) EmeraldPrimary else TerracottaRed
-
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.28f)),
-                color = Color.Transparent,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(MintContainer, CanvasWhite)
-                            )
-                        )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(EmeraldPrimary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AccountBalanceWallet,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = heroTitle,
-                                fontSize = 12.sp,
-                                color = InkMuted,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = heroValue,
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = heroColor
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = BorderLight.copy(alpha = 0.7f))
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(CanvasWhite.copy(alpha = 0.75f))
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = if (uiState.isKaryawanMode) "Tunai / Laci" else "Omzet",
-                                    fontSize = 11.sp,
-                                    color = InkMuted
-                                )
-                                Text(
-                                    text = CurrencyFormatter.formatRupiah(
-                                        if (uiState.isKaryawanMode) s.estimasiTunaiDiLaci else s.omzetKotor
-                                    ),
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = InkDark
-                                )
-                            }
-                        }
-
-                        VerticalDivider(
-                            color = BorderLight,
-                            modifier = Modifier.height(28.dp)
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(onClick = onOpenRiwayat)
-                                .padding(start = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.ReceiptLong,
-                                contentDescription = null,
-                                tint = Color(0xFF2563EB),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "${s.jumlahTransaksi} Transaksi",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = InkDark
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Card: Arus Kas
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = CanvasWhite),
-                border = BorderStroke(1.dp, BorderLight),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MintContainer),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.SwapVert,
-                                    contentDescription = null,
-                                    tint = EmeraldPrimary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Text(
-                                text = "Arus Kas",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = InkDark
-                            )
-                        }
-                        IconButton(
-                            onClick = { showArusKasInfo = true },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = "Info Arus Kas",
-                                tint = InkMuted,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Arus kas bersih", fontSize = 13.sp, color = InkMuted)
-                        Text(
-                            text = CurrencyFormatter.formatRupiah(s.arusKasBersih),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (s.arusKasBersih >= 0L) EmeraldPrimary else TerracottaRed
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = NeutralChipSurface,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.SouthWest,
-                                        contentDescription = null,
-                                        tint = EmeraldPrimary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text("Uang masuk", fontSize = 12.sp, color = InkMuted)
-                                }
-                                Text(
-                                    text = CurrencyFormatter.formatRupiah(s.omzetKotor),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = InkDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = NeutralChipSurface,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.NorthEast,
-                                        contentDescription = null,
-                                        tint = AmberWarning,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text("Uang keluar", fontSize = 12.sp, color = InkMuted)
-                                }
-                                Text(
-                                    text = CurrencyFormatter.formatRupiah(s.totalKasKecil),
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = InkDark,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { expandArusKas = !expandArusKas }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Rincian arus kas",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkDark
-                        )
-                        Icon(
-                            imageVector = if (expandArusKas) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = "Tampilkan rincian",
-                            tint = EmeraldPrimary
-                        )
-                    }
-
-                    AnimatedVisibility(visible = expandArusKas) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LaporanKeyValueRow("Penjualan tunai", CurrencyFormatter.formatRupiah(s.omzetTunai))
-                            LaporanKeyValueRow("Penjualan QRIS", CurrencyFormatter.formatRupiah(s.omzetQris))
-                            LaporanKeyValueRow("Kas Kecil (Cash Out)", CurrencyFormatter.formatRupiah(s.totalKasKecilCash))
-                            LaporanKeyValueRow("Kas Kecil QRIS (QRIS Out)", CurrencyFormatter.formatRupiah(s.totalKasKecilQris))
-                            LaporanKeyValueRow("Estimasi tunai di laci", CurrencyFormatter.formatRupiah(s.estimasiTunaiDiLaci))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Metric Grid (2 columns in Portrait, 3 columns in Landscape; Karyawan hanya melihat Omzet & Kas Kecil)
-        item {
-            val metrics = if (uiState.isKaryawanMode) {
-                listOf(
-                    MiniMetricSpec(
-                        title = "Omzet",
-                        value = CurrencyFormatter.formatRupiah(s.omzetKotor),
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        accentColor = EmeraldPrimary,
-                        iconBg = MintContainer
-                    ),
-                    MiniMetricSpec(
-                        title = "Kas Kecil",
-                        value = CurrencyFormatter.formatRupiah(s.totalKasKecil),
-                        icon = Icons.Outlined.Payments,
-                        accentColor = AmberWarning,
-                        iconBg = AmberWarningContainer
-                    )
-                )
-            } else {
-                listOf(
-                    MiniMetricSpec(
-                        title = "Omzet",
-                        value = CurrencyFormatter.formatRupiah(s.omzetKotor),
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        accentColor = EmeraldPrimary,
-                        iconBg = MintContainer
-                    ),
-                    MiniMetricSpec(
-                        title = "Laba Kotor",
-                        value = CurrencyFormatter.formatRupiah(s.labaKotor),
-                        icon = Icons.AutoMirrored.Filled.TrendingUp,
-                        accentColor = EmeraldPrimary,
-                        iconBg = MintContainer
-                    ),
-                    MiniMetricSpec(
-                        title = "Modal Terjual",
-                        value = CurrencyFormatter.formatRupiah(s.hppTerpakai),
-                        icon = Icons.Outlined.ShoppingCart,
-                        accentColor = Color(0xFF4F46E5),
-                        iconBg = Color(0xFFE0E7FF)
-                    ),
-                    MiniMetricSpec(
-                        title = "Kas Kecil",
-                        value = CurrencyFormatter.formatRupiah(s.totalKasKecil),
-                        icon = Icons.Outlined.Payments,
-                        accentColor = AmberWarning,
-                        iconBg = AmberWarningContainer
-                    ),
-                    MiniMetricSpec(
-                        title = "Waste Bahan",
-                        value = CurrencyFormatter.formatRupiah(s.nilaiWaste),
-                        icon = Icons.Outlined.WarningAmber,
-                        accentColor = TerracottaRed,
-                        iconBg = TerracottaContainer
-                    ),
-                    MiniMetricSpec(
-                        title = "Nilai Stok Saat Ini",
-                        value = CurrencyFormatter.formatRupiah(s.totalNilaiStok),
-                        icon = Icons.Outlined.Storefront,
-                        accentColor = AmberWarning,
-                        iconBg = AmberWarningContainer
-                    )
+        if (isPortrait) {
+            item {
+                ExecutiveFinancialDigestCard(
+                    uiState = uiState,
+                    onOpenRiwayat = onOpenRiwayat
                 )
             }
-
-            val cols = if (isPortrait) 2 else if (uiState.isKaryawanMode) 2 else 3
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                metrics.chunked(cols).forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+            item {
+                CashflowProportionCard(
+                    summary = s,
+                    isExpanded = expandArusKas,
+                    onToggleExpand = { expandArusKas = !expandArusKas },
+                    onInfoClick = { showArusKasInfo = true }
+                )
+            }
+            item {
+                LedgerStatementCard(
+                    uiState = uiState
+                )
+            }
+        } else {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1.05f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        rowItems.forEach { spec ->
-                            MiniMetricTile(
-                                spec = spec,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                        repeat(cols - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
+                        ExecutiveFinancialDigestCard(
+                            uiState = uiState,
+                            onOpenRiwayat = onOpenRiwayat
+                        )
+                        CashflowProportionCard(
+                            summary = s,
+                            isExpanded = expandArusKas,
+                            onToggleExpand = { expandArusKas = !expandArusKas },
+                            onInfoClick = { showArusKasInfo = true }
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(0.95f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        LedgerStatementCard(uiState = uiState)
                     }
                 }
             }
@@ -507,15 +166,22 @@ fun LaporanRingkasanContent(
 
         if (uiState.transaksiList.isEmpty() && uiState.pengeluaranList.isEmpty() && uiState.wasteList.isEmpty()) {
             item {
-                Text(
-                    text = "Belum ada transaksi pada periode ini.\nTekan tombol refresh untuk memperbarui.",
-                    fontSize = 12.sp,
-                    color = InkMuted,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = CanvasWhite,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Belum ada catatan transaksi atau kas pada periode ${uiState.periodDisplayLabel}.",
+                        fontSize = 12.sp,
+                        color = InkMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp, horizontal = 16.dp)
+                    )
+                }
             }
         }
     }
@@ -523,15 +189,694 @@ fun LaporanRingkasanContent(
     if (showArusKasInfo) {
         AlertDialog(
             onDismissRequest = { showArusKasInfo = false },
-            title = { Text("Info Arus Kas") },
+            containerColor = CanvasWhite,
+            title = { Text("Info Siklus Kas", fontWeight = FontWeight.Bold, color = InkDark) },
             text = {
                 Text(
-                    "Arus kas bersih menghitung selisih Uang Masuk (total penjualan Tunai & QRIS) dikurangi Uang Keluar (catatan pengeluaran Kas Kecil) pada periode terpilih."
+                    "Siklus kas bersih menghitung total uang masuk (penjualan Tunai & QRIS non-void) dikurangi total uang keluar (catatan pengeluaran Kas Kecil) pada periode aktif.",
+                    color = InkMuted
                 )
             },
             confirmButton = {
                 TextButton(onClick = { showArusKasInfo = false }) { Text("Mengerti") }
             }
+        )
+    }
+}
+
+@Composable
+private fun ExecutiveFinancialDigestCard(
+    uiState: HistoriUiState,
+    onOpenRiwayat: () -> Unit
+) {
+    val s = uiState.summary
+    val isProfitPositive = s.keuntunganBersih >= 0L
+    val accent = AppAccentTheme.fromCode(uiState.pengaturanToko.accentTheme)
+    val themeGradient = Brush.linearGradient(
+        colors = listOf(
+            accent.lightDeep,
+            lerp(accent.lightDeep, accent.lightPrimary, 0.72f)
+        )
+    )
+    val marginPercent = if (!uiState.isKaryawanMode && s.omzetKotor > 0L) {
+        ((s.keuntunganBersih.toDouble() / s.omzetKotor.toDouble()) * 100.0).roundToInt()
+    } else {
+        0
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color.Transparent,
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(themeGradient)
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (uiState.isKaryawanMode) "RINGKASAN PENJUALAN" else "LABA BERSIH USAHA",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.7.sp,
+                            color = Color.White
+                        )
+                    }
+                }
+
+                Surface(
+                    onClick = onOpenRiwayat,
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Riwayat",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Buka tab Riwayat",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Periode ${uiState.periodDisplayLabel}",
+                    fontSize = 12.sp,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+                Text(
+                    text = CurrencyFormatter.formatRupiah(
+                        if (uiState.isKaryawanMode) s.omzetKotor else s.keuntunganBersih
+                    ),
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (uiState.isKaryawanMode || isProfitPositive) Color.White else Color(0xFFFFE4E6)
+                )
+            }
+
+            // Visual proportion bar (Owner: Laba vs Beban)
+            if (!uiState.isKaryawanMode) {
+                val totalBeban = (s.totalHppGabungan + s.totalKasKecil).coerceAtLeast(0L)
+                val baseSum = (totalBeban + s.keuntunganBersih.coerceAtLeast(0L)).coerceAtLeast(1L)
+                val bebanWeight = (totalBeban.toFloat() / baseSum.toFloat()).coerceIn(0f, 1f)
+                val labaWeight = (s.keuntunganBersih.coerceAtLeast(0L).toFloat() / baseSum.toFloat()).coerceIn(0f, 1f)
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.22f))
+                    ) {
+                        if (labaWeight > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(labaWeight.coerceAtLeast(0.02f))
+                                    .fillMaxHeight()
+                                    .background(Color.White)
+                            )
+                        }
+                        if (bebanWeight > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(bebanWeight.coerceAtLeast(0.02f))
+                                    .fillMaxHeight()
+                                    .background(Color(0xFFFDE68A))
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            )
+                            Text(
+                                text = "Margin bersih $marginPercent%",
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFDE68A))
+                            )
+                            Text(
+                                text = "Beban ${CurrencyFormatter.formatRupiah(totalBeban)}",
+                                fontSize = 11.sp,
+                                color = Color.White.copy(alpha = 0.92f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DigestSubCounter(
+                    label = if (uiState.isKaryawanMode) "Tunai Laci" else "Total Omzet",
+                    value = CurrencyFormatter.formatRupiah(
+                        if (uiState.isKaryawanMode) s.estimasiTunaiDiLaci else s.omzetKotor
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                VerticalDivider(
+                    color = Color.White.copy(alpha = 0.16f),
+                    modifier = Modifier.height(28.dp)
+                )
+                DigestSubCounter(
+                    label = "Transaksi",
+                    value = "${s.jumlahTransaksi} struk",
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .padding(start = 12.dp)
+                )
+                VerticalDivider(
+                    color = Color.White.copy(alpha = 0.16f),
+                    modifier = Modifier.height(28.dp)
+                )
+                DigestSubCounter(
+                    label = "Menu Terjual",
+                    value = "${s.jenisMenuTerjual} item",
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .padding(start = 12.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DigestSubCounter(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = Color.White.copy(alpha = 0.82f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = value,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+internal fun CashflowProportionCard(
+    summary: FinancialSummary,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onInfoClick: () -> Unit,
+    title: String = "Siklus Kas"
+) {
+    val maxVolume = maxOf(summary.omzetKotor, summary.totalKasKecil, 1L)
+    val masukRatio = (summary.omzetKotor.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+    val keluarRatio = (summary.totalKasKecil.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = CanvasWhite),
+        border = BorderStroke(1.dp, BorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(26.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(EmeraldPrimary)
+                    )
+                    Column {
+                        Text(
+                            text = title,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark
+                        )
+                        Text(
+                            text = "Selisih bersih: ${CurrencyFormatter.formatRupiah(summary.arusKasBersih)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (summary.arusKasBersih >= 0L) EmeraldDeep else TerracottaRed
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onInfoClick,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("cashflow_info_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = "Info Siklus Kas",
+                        tint = InkMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            // Bar Kas Masuk
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Kas Masuk", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMuted)
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(summary.omzetKotor),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldDeep
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { masukRatio },
+                    color = EmeraldPrimary,
+                    trackColor = NeutralChipSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+
+            // Bar Kas Keluar
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Kas Keluar", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMuted)
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(summary.totalKasKecil),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = AmberWarning
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { keluarRatio },
+                    color = AmberWarning,
+                    trackColor = NeutralChipSurface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(50))
+                )
+            }
+
+            // Estimasi Laci Kasir Callout
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MintContainer.copy(alpha = 0.5f),
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.22f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Payments,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Estimasi Tunai di Laci",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkDark
+                        )
+                    }
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(summary.estimasiTunaiDiLaci),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldDeep
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onToggleExpand)
+                    .padding(vertical = 6.dp, horizontal = 2.dp)
+                    .testTag("cashflow_details_toggle"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isExpanded) "Sembunyikan pos rekening" else "Lihat rincian pos rekening",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmeraldPrimary
+                )
+                Icon(
+                    imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                    contentDescription = "Tampilkan rincian pos kas",
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = isExpanded) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = NeutralChipSurface.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LaporanKeyValueRow("Penjualan Tunai", CurrencyFormatter.formatRupiah(summary.omzetTunai))
+                        LaporanKeyValueRow("Penjualan QRIS", CurrencyFormatter.formatRupiah(summary.omzetQris))
+                        HorizontalDivider(color = BorderLight.copy(alpha = 0.7f))
+                        LaporanKeyValueRow("Kas Kecil (Cash Out)", CurrencyFormatter.formatRupiah(summary.totalKasKecilCash))
+                        LaporanKeyValueRow("Kas Kecil QRIS (QRIS Out)", CurrencyFormatter.formatRupiah(summary.totalKasKecilQris))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LedgerStatementCard(
+    uiState: HistoriUiState
+) {
+    val s = uiState.summary
+
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = CanvasWhite),
+        border = BorderStroke(1.dp, BorderLight),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(EmeraldPrimary)
+                )
+                Column {
+                    Text(
+                        text = if (uiState.isKaryawanMode) "Rekap Operasional Shift" else "Laba Rugi & Stock",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark
+                    )
+                    Text(
+                        text = "Catatan pembukuan periode ${uiState.periodDisplayLabel}",
+                        fontSize = 11.sp,
+                        color = InkMuted
+                    )
+                }
+            }
+
+            if (uiState.isKaryawanMode) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LedgerLineItem(
+                        accentColor = EmeraldPrimary,
+                        label = "Total Penjualan Kotor",
+                        subLabel = "${s.jumlahTransaksi} transaksi aktif",
+                        value = CurrencyFormatter.formatRupiah(s.omzetKotor)
+                    )
+                    HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
+                    LedgerLineItem(
+                        accentColor = AmberWarning,
+                        label = "Total Kas Kecil",
+                        subLabel = "Cash Out + QRIS Out",
+                        value = CurrencyFormatter.formatRupiah(s.totalKasKecil)
+                    )
+                    HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
+                    LedgerLineItem(
+                        accentColor = EmeraldDeep,
+                        label = "Estimasi Tunai Laci",
+                        subLabel = "Penjualan tunai - kas keluar tunai",
+                        value = CurrencyFormatter.formatRupiah(s.estimasiTunaiDiLaci),
+                        highlight = true
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LedgerLineItem(
+                        accentColor = EmeraldPrimary,
+                        label = "Omzet Penjualan",
+                        subLabel = "Pendapatan kotor non-void",
+                        value = CurrencyFormatter.formatRupiah(s.omzetKotor)
+                    )
+                    HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
+                    LedgerLineItem(
+                        accentColor = Color(0xFF4F46E5),
+                        label = "Modal Bahan Terjual (HPP)",
+                        subLabel = "Pemakaian resep & produk jadi",
+                        value = "-${CurrencyFormatter.formatRupiah(s.hppTerpakai)}",
+                        valueColor = Color(0xFF4F46E5)
+                    )
+                    HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
+                    LedgerLineItem(
+                        accentColor = EmeraldDeep,
+                        label = "Laba Kotor",
+                        subLabel = "Omzet dikurangi HPP terjual",
+                        value = CurrencyFormatter.formatRupiah(s.labaKotor),
+                        valueColor = if (s.labaKotor >= 0L) EmeraldDeep else TerracottaRed,
+                        highlight = true
+                    )
+                    HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
+                    LedgerLineItem(
+                        accentColor = AmberWarning,
+                        label = "Pengeluaran Kas Kecil",
+                        subLabel = "Biaya operasional harian",
+                        value = "-${CurrencyFormatter.formatRupiah(s.totalKasKecil)}",
+                        valueColor = AmberWarning
+                    )
+                    HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
+                    LedgerLineItem(
+                        accentColor = TerracottaRed,
+                        label = "Kerugian Waste Bahan",
+                        subLabel = "Bahan rusak / kedaluwarsa",
+                        value = "-${CurrencyFormatter.formatRupiah(s.nilaiWaste)}",
+                        valueColor = TerracottaRed
+                    )
+                }
+
+                // Aset Stok Terkini Banner
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = NeutralChipSurface,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(AmberWarningContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Storefront,
+                                    contentDescription = null,
+                                    tint = AmberWarning,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "Nilai Aset Stok Saat Ini",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark
+                                )
+                                Text(
+                                    text = "Total modal bahan baku & produk jadi",
+                                    fontSize = 11.sp,
+                                    color = InkMuted
+                                )
+                            }
+                        }
+                        Text(
+                            text = CurrencyFormatter.formatRupiah(s.totalNilaiStok),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LedgerLineItem(
+    accentColor: Color,
+    label: String,
+    subLabel: String,
+    value: String,
+    valueColor: Color = InkDark,
+    highlight: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+            )
+            Column {
+                Text(
+                    text = label,
+                    fontSize = 13.sp,
+                    fontWeight = if (highlight) FontWeight.Bold else FontWeight.SemiBold,
+                    color = InkDark
+                )
+                Text(
+                    text = subLabel,
+                    fontSize = 11.sp,
+                    color = InkMuted
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = valueColor
         )
     }
 }
@@ -548,42 +893,107 @@ fun LaporanPenjualanContent(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Summary Stat Grid (Laba Kotor disembunyikan saat Mode Karyawan)
+        // Unified Sales Highlight Ribbon
         item {
             val stats = if (uiState.isKaryawanMode) {
                 listOf(
-                    "Total Transaksi" to "${s.jumlahTransaksi}",
-                    "Jenis Menu Terjual" to "${s.jenisMenuTerjual}",
-                    "Total Penjualan" to CurrencyFormatter.formatRupiah(s.omzetKotor)
+                    Triple("Transaksi", "${s.jumlahTransaksi}", InkDark),
+                    Triple("Jenis Menu", "${s.jenisMenuTerjual}", InkDark),
+                    Triple("Total Penjualan", CurrencyFormatter.formatRupiah(s.omzetKotor), EmeraldDeep)
                 )
             } else {
                 listOf(
-                    "Total Transaksi" to "${s.jumlahTransaksi}",
-                    "Jenis Menu Terjual" to "${s.jenisMenuTerjual}",
-                    "Total Penjualan" to CurrencyFormatter.formatRupiah(s.omzetKotor),
-                    "Laba Kotor" to CurrencyFormatter.formatRupiah(s.labaKotor)
+                    Triple("Transaksi", "${s.jumlahTransaksi}", InkDark),
+                    Triple("Jenis Menu", "${s.jenisMenuTerjual}", InkDark),
+                    Triple("Total Penjualan", CurrencyFormatter.formatRupiah(s.omzetKotor), EmeraldDeep),
+                    Triple("Laba Kotor", CurrencyFormatter.formatRupiah(s.labaKotor), EmeraldPrimary)
                 )
             }
-            val cols = if (isPortrait) 2 else stats.size
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                stats.chunked(cols).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.forEach { (title, valText) ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = CanvasWhite,
-                                border = BorderStroke(1.dp, BorderLight),
-                                modifier = Modifier.weight(1f)
-                            ) {
+
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = CanvasWhite,
+                border = BorderStroke(1.dp, BorderLight),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .background(
+                                Brush.horizontalGradient(listOf(EmeraldPrimary, EmeraldDeep))
+                            )
+                    )
+                    if (isPortrait) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            stats.chunked(2).forEachIndexed { rowIdx, pair ->
+                                if (rowIdx > 0) {
+                                    HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    pair.forEachIndexed { idx, (title, value, color) ->
+                                        if (idx > 0) {
+                                            VerticalDivider(
+                                                color = BorderLight.copy(alpha = 0.7f),
+                                                modifier = Modifier.height(34.dp)
+                                            )
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(horizontal = if (idx > 0) 12.dp else 0.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = title,
+                                                fontSize = 11.sp,
+                                                color = InkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = value,
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = color,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            stats.forEachIndexed { idx, (title, value, color) ->
+                                if (idx > 0) {
+                                    VerticalDivider(
+                                        color = BorderLight.copy(alpha = 0.7f),
+                                        modifier = Modifier.height(36.dp)
+                                    )
+                                }
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = if (idx > 0) 12.dp else 0.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = title,
@@ -593,18 +1003,16 @@ fun LaporanPenjualanContent(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = valText,
+                                        text = value,
+                                        fontFamily = JetBrainsMonoFamily,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = InkDark,
+                                        color = color,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
-                        }
-                        repeat(cols - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -623,256 +1031,69 @@ fun LaporanPenjualanContent(
             )
         }
 
-        // Performa Kasir (Khusus Owner)
-        if (!uiState.isKaryawanMode) {
+        if (!isPortrait) {
             item {
-                PerformaKasirCard(stats = uiState.cashierPerformance)
-            }
-        }
-
-        // Laba / Penjualan per Produk
-        item {
-            LaporanSectionCard(
-                icon = Icons.AutoMirrored.Filled.TrendingUp,
-                title = if (uiState.isKaryawanMode) "Penjualan per Produk" else "Laba per Produk",
-                countBadge = "${uiState.labaPerProduk.size}"
-            ) {
-                if (uiState.labaPerProduk.isEmpty()) {
-                    Text("Belum ada data.", fontSize = 13.sp, color = InkMuted)
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        uiState.labaPerProduk.forEachIndexed { idx, prod ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = prod.namaMenu,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = InkDark
-                                    )
-                                    Text(
-                                        text = if (uiState.isKaryawanMode) {
-                                            "${prod.qtyTerjual} terjual"
-                                        } else {
-                                            "${prod.qtyTerjual} terjual • Omzet ${CurrencyFormatter.formatRupiah(prod.totalPenjualan)}"
-                                        },
-                                        fontSize = 12.sp,
-                                        color = InkMuted
-                                    )
-                                }
-                                Text(
-                                    text = CurrencyFormatter.formatRupiah(
-                                        if (uiState.isKaryawanMode) prod.totalPenjualan else prod.laba
-                                    ),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = if (uiState.isKaryawanMode || prod.laba >= 0L) EmeraldPrimary else TerracottaRed
-                                )
-                            }
-                            if (idx < uiState.labaPerProduk.lastIndex) {
-                                HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Penjualan Menu (3 Paling Sering Dipesan & 3 Paling Jarang Dipesan)
-        item {
-            LaporanSectionCard(
-                icon = Icons.Outlined.Inventory2,
-                title = "Penjualan Menu",
-                subtitle = "Ketuk judul untuk lihat urutan lengkap",
-                countBadge = "${uiState.penjualanMenuUrut.size} menu",
-                onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
-                    { showPenjualanMenuSheet = true }
-                } else {
-                    null
-                },
-                headerTestTag = "penjualan_menu_header"
-            ) {
-                if (uiState.penjualanMenuUrut.isEmpty()) {
-                    Text(
-                        text = "Belum ada daftar menu yang terdaftar.",
-                        fontSize = 13.sp,
-                        color = InkMuted
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Bagian Atas: 3 Menu Paling Sering Dipesan
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = MintContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.TrendingUp,
-                                        contentDescription = null,
-                                        tint = EmeraldDeep,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "3 Paling Sering Dipesan",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = EmeraldDeep
-                                    )
-                                }
-                            }
-
-                            uiState.menuPalingSeringDipesan.forEachIndexed { idx, menu ->
-                                MenuRankSummaryRow(
-                                    rank = idx + 1,
-                                    menu = menu,
-                                    badgeBg = MintContainer,
-                                    badgeTextColor = EmeraldDeep,
-                                    qtyColor = if (menu.qtyTerjual > 0) EmeraldPrimary else InkMuted
-                                )
-                                if (idx < uiState.menuPalingSeringDipesan.lastIndex) {
-                                    HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(color = BorderLight)
-
-                        // Bagian Bawah: 3 Menu Paling Jarang Dipesan
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = AmberWarningContainer
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.SouthWest,
-                                        contentDescription = null,
-                                        tint = AmberWarning,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "3 Paling Jarang Dipesan",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AmberWarning
-                                    )
-                                }
-                            }
-
-                            uiState.menuPalingJarangDipesan.forEachIndexed { idx, menu ->
-                                val isZero = menu.qtyTerjual == 0
-                                MenuRankSummaryRow(
-                                    rank = idx + 1,
-                                    menu = menu,
-                                    badgeBg = if (isZero) TerracottaContainer else AmberWarningContainer,
-                                    badgeTextColor = if (isZero) TerracottaRed else AmberWarning,
-                                    qtyColor = if (isZero) TerracottaRed else AmberWarning
-                                )
-                                if (idx < uiState.menuPalingJarangDipesan.lastIndex) {
-                                    HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Waktu Paling Ramai
-        item {
-            LaporanSectionCard(
-                icon = Icons.Outlined.Schedule,
-                title = "Waktu Paling Ramai",
-                countBadge = null
-            ) {
-                if (uiState.waktuPalingRamai.isEmpty()) {
-                    Text(
-                        text = "Belum ada transaksi dengan waktu yang diketahui.",
-                        fontSize = 13.sp,
-                        color = InkMuted
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        uiState.waktuPalingRamai.forEachIndexed { idx, slot ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "Pukul ${slot.timeWindow}",
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        color = InkDark
-                                    )
-                                    Text(
-                                        text = "${slot.transaksiCount} transaksi",
-                                        fontSize = 12.sp,
-                                        color = InkMuted
-                                    )
-                                }
-                                Text(
-                                    text = CurrencyFormatter.formatRupiah(slot.totalOmzet),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = EmeraldPrimary
-                                )
-                            }
-                            if (idx < uiState.waktuPalingRamai.lastIndex) {
-                                HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Rincian Uang Masuk (Tunai & QRIS saja, tanpa Transfer/Piutang yang tidak ada)
-        item {
-            LaporanSectionCard(
-                icon = Icons.Outlined.Payments,
-                title = "Rincian Uang Masuk",
-                countBadge = null
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LaporanKeyValueRow("Tunai", CurrencyFormatter.formatRupiah(s.omzetTunai))
-                    LaporanKeyValueRow("QRIS", CurrencyFormatter.formatRupiah(s.omzetQris))
-                    HorizontalDivider(color = BorderLight)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(
-                            text = "Total uang masuk",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkDark
+                        if (!uiState.isKaryawanMode) {
+                            PerformaKasirCard(stats = uiState.cashierPerformance)
+                        }
+                        ProductProfitBreakdownCard(uiState = uiState)
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        PenjualanMenuCard(
+                            penjualanMenuUrut = uiState.penjualanMenuUrut,
+                            menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
+                            menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
+                            onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                                { showPenjualanMenuSheet = true }
+                            } else {
+                                null
+                            },
+                            headerTestTag = "penjualan_menu_header"
                         )
-                        Text(
-                            text = CurrencyFormatter.formatRupiah(s.omzetKotor),
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = EmeraldPrimary
-                        )
+                        PeakHoursCard(uiState = uiState)
+                        PaymentCompositionCard(summary = s)
                     }
                 }
+            }
+        } else {
+            if (!uiState.isKaryawanMode) {
+                item {
+                    PerformaKasirCard(stats = uiState.cashierPerformance)
+                }
+            }
+            item {
+                ProductProfitBreakdownCard(uiState = uiState)
+            }
+            item {
+                PenjualanMenuCard(
+                    penjualanMenuUrut = uiState.penjualanMenuUrut,
+                    menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
+                    menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
+                    onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                        { showPenjualanMenuSheet = true }
+                    } else {
+                        null
+                    },
+                    headerTestTag = "penjualan_menu_header"
+                )
+            }
+            item {
+                PeakHoursCard(uiState = uiState)
+            }
+            item {
+                PaymentCompositionCard(summary = s)
             }
         }
 
@@ -892,96 +1113,447 @@ fun LaporanPenjualanContent(
     }
 
     if (showPenjualanMenuSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showPenjualanMenuSheet = false },
-            sheetState = sheetState,
-            containerColor = CanvasWhite,
-            modifier = Modifier.testTag("penjualan_menu_full_list_sheet")
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 580.dp)
-                    .navigationBarsPadding()
-            ) {
+        PenjualanMenuFullListSheet(
+            penjualanMenuUrut = uiState.penjualanMenuUrut,
+            periodDisplayLabel = uiState.periodDisplayLabel,
+            onDismiss = { showPenjualanMenuSheet = false }
+        )
+    }
+}
+
+@Composable
+private fun ProductProfitBreakdownCard(uiState: HistoriUiState) {
+    val maxMeasure = uiState.labaPerProduk.maxOfOrNull {
+        if (uiState.isKaryawanMode) it.totalPenjualan else it.laba.coerceAtLeast(0L)
+    }?.coerceAtLeast(1L) ?: 1L
+
+    LaporanSectionCard(
+        icon = Icons.AutoMirrored.Filled.TrendingUp,
+        title = if (uiState.isKaryawanMode) "Penjualan per Produk" else "Kontribusi Laba Produk",
+        countBadge = "${uiState.labaPerProduk.size} menu"
+    ) {
+        if (uiState.labaPerProduk.isEmpty()) {
+            Text("Belum ada data penjualan produk.", fontSize = 13.sp, color = InkMuted)
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                uiState.labaPerProduk.forEachIndexed { idx, prod ->
+                    val metricVal = if (uiState.isKaryawanMode) prod.totalPenjualan else prod.laba
+                    val ratio = (metricVal.coerceAtLeast(0L).toFloat() / maxMeasure.toFloat()).coerceIn(0f, 1f)
+                    val barColor = if (uiState.isKaryawanMode || prod.laba >= 0L) EmeraldPrimary else TerracottaRed
+
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = NeutralChipSurface
+                                ) {
+                                    Text(
+                                        text = "${prod.qtyTerjual}x",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkDark,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = prod.namaMenu,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = InkDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = CurrencyFormatter.formatRupiah(metricVal),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = if (uiState.isKaryawanMode || prod.laba >= 0L) EmeraldDeep else TerracottaRed
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            color = barColor,
+                            trackColor = NeutralChipSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                        )
+                        if (!uiState.isKaryawanMode) {
+                            Text(
+                                text = "Omzet ${CurrencyFormatter.formatRupiah(prod.totalPenjualan)} • Modal ${CurrencyFormatter.formatRupiah(prod.totalHpp)}",
+                                fontSize = 11.sp,
+                                color = InkMuted
+                            )
+                        }
+                    }
+                    if (idx < uiState.labaPerProduk.lastIndex) {
+                        HorizontalDivider(color = BorderLight.copy(alpha = 0.55f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeakHoursCard(uiState: HistoriUiState) {
+    val maxTrx = uiState.waktuPalingRamai.maxOfOrNull { it.transaksiCount }?.coerceAtLeast(1) ?: 1
+
+    LaporanSectionCard(
+        icon = Icons.Outlined.Schedule,
+        title = "Jam Sibuk Toko",
+        countBadge = if (uiState.waktuPalingRamai.isNotEmpty()) "${uiState.waktuPalingRamai.size} slot" else null
+    ) {
+        if (uiState.waktuPalingRamai.isEmpty()) {
+            Text(
+                text = "Belum ada transaksi dengan waktu yang diketahui.",
+                fontSize = 13.sp,
+                color = InkMuted
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                uiState.waktuPalingRamai.forEachIndexed { idx, slot ->
+                    val ratio = (slot.transaksiCount.toFloat() / maxTrx.toFloat()).coerceIn(0.08f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Pukul ${slot.timeWindow}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp,
+                                    color = InkDark
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = if (idx == 0) MintContainer else NeutralChipSurface
+                                ) {
+                                    Text(
+                                        text = "${slot.transaksiCount} trx",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (idx == 0) EmeraldDeep else InkMuted,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = CurrencyFormatter.formatRupiah(slot.totalOmzet),
+                                fontFamily = JetBrainsMonoFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = EmeraldDeep
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { ratio },
+                            color = if (idx == 0) EmeraldPrimary else EmeraldPrimary.copy(alpha = 0.55f),
+                            trackColor = NeutralChipSurface,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(50))
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentCompositionCard(summary: FinancialSummary) {
+    val total = summary.omzetKotor.coerceAtLeast(1L)
+    val tunaiPct = if (summary.omzetKotor > 0L) ((summary.omzetTunai.toDouble() / total) * 100.0).roundToInt() else 0
+    val qrisPct = if (summary.omzetKotor > 0L) (100 - tunaiPct).coerceAtLeast(0) else 0
+    val tunaiWeight = if (summary.omzetKotor > 0L) (summary.omzetTunai.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0.5f
+    val qrisWeight = if (summary.omzetKotor > 0L) (summary.omzetQris.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0.5f
+
+    LaporanSectionCard(
+        icon = Icons.Outlined.Payments,
+        title = "Komposisi Pembayaran",
+        countBadge = null
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (summary.omzetKotor > 0L) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(NeutralChipSurface)
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "Urutan Penjualan Menu",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = InkDark
-                        )
-                        Text(
-                            text = "Paling sering dipesan hingga paling jarang (${uiState.periodDisplayLabel})",
-                            fontSize = 12.sp,
-                            color = InkMuted
+                    if (tunaiWeight > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(tunaiWeight.coerceAtLeast(0.02f))
+                                .fillMaxHeight()
+                                .background(EmeraldPrimary)
                         )
                     }
-                    IconButton(
-                        onClick = { showPenjualanMenuSheet = false },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("close_penjualan_menu_sheet_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Tutup Urutan Penjualan Menu",
-                            tint = InkDark
+                    if (qrisWeight > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .weight(qrisWeight.coerceAtLeast(0.02f))
+                                .fillMaxHeight()
+                                .background(Color(0xFF0EA5E9))
                         )
+                    }
+                }
+            }
+
+            LaporanKeyValueRow("Tunai ($tunaiPct%)", CurrencyFormatter.formatRupiah(summary.omzetTunai))
+            LaporanKeyValueRow("QRIS ($qrisPct%)", CurrencyFormatter.formatRupiah(summary.omzetQris))
+            HorizontalDivider(color = BorderLight)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Total Uang Masuk",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+                Text(
+                    text = CurrencyFormatter.formatRupiah(summary.omzetKotor),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EmeraldDeep
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PenjualanMenuCard(
+    penjualanMenuUrut: List<MenuSalesRankStat>,
+    menuPalingSeringDipesan: List<MenuSalesRankStat>,
+    menuPalingJarangDipesan: List<MenuSalesRankStat>,
+    onHeaderClick: (() -> Unit)?,
+    headerTestTag: String = "penjualan_menu_header",
+    subtitle: String? = null
+) {
+    LaporanSectionCard(
+        icon = Icons.Outlined.Inventory2,
+        title = "Penjualan Menu",
+        subtitle = subtitle,
+        countBadge = "${penjualanMenuUrut.size} menu",
+        onHeaderClick = onHeaderClick,
+        headerTestTag = headerTestTag
+    ) {
+        if (penjualanMenuUrut.isEmpty()) {
+            Text(
+                text = "Belum ada daftar menu yang terdaftar.",
+                fontSize = 13.sp,
+                color = InkMuted
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MintContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.TrendingUp,
+                                contentDescription = null,
+                                tint = EmeraldDeep,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "3 Paling Sering Dipesan",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldDeep
+                            )
+                        }
+                    }
+
+                    menuPalingSeringDipesan.forEachIndexed { idx, menu ->
+                        MenuRankSummaryRow(
+                            rank = idx + 1,
+                            menu = menu,
+                            badgeBg = MintContainer,
+                            badgeTextColor = EmeraldDeep,
+                            qtyColor = if (menu.qtyTerjual > 0) EmeraldPrimary else InkMuted
+                        )
+                        if (idx < menuPalingSeringDipesan.lastIndex) {
+                            HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
+                        }
                     }
                 }
 
                 HorizontalDivider(color = BorderLight)
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    itemsIndexed(
-                        items = uiState.penjualanMenuUrut,
-                        key = { _, item -> item.menuId }
-                    ) { idx, menu ->
-                        val isTopThree = idx < 3 && menu.qtyTerjual > 0
-                        val isZero = menu.qtyTerjual == 0
-                        val badgeBg = when {
-                            isTopThree -> MintContainer
-                            isZero -> TerracottaContainer
-                            else -> NeutralChipSurface
-                        }
-                        val badgeTextColor = when {
-                            isTopThree -> EmeraldDeep
-                            isZero -> TerracottaRed
-                            else -> InkMuted
-                        }
-                        val qtyColor = when {
-                            menu.qtyTerjual > 0 -> EmeraldPrimary
-                            else -> TerracottaRed
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            MenuRankSummaryRow(
-                                rank = idx + 1,
-                                menu = menu,
-                                badgeBg = badgeBg,
-                                badgeTextColor = badgeTextColor,
-                                qtyColor = qtyColor,
-                                showOmzetIfSold = true
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = AmberWarningContainer
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.SouthWest,
+                                contentDescription = null,
+                                tint = AmberWarning,
+                                modifier = Modifier.size(14.dp)
                             )
-                            if (idx < uiState.penjualanMenuUrut.lastIndex) {
-                                HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
-                            }
+                            Text(
+                                text = "3 Paling Jarang Dipesan",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AmberWarning
+                            )
+                        }
+                    }
+
+                    menuPalingJarangDipesan.forEachIndexed { idx, menu ->
+                        val isZero = menu.qtyTerjual == 0
+                        MenuRankSummaryRow(
+                            rank = idx + 1,
+                            menu = menu,
+                            badgeBg = if (isZero) TerracottaContainer else AmberWarningContainer,
+                            badgeTextColor = if (isZero) TerracottaRed else AmberWarning,
+                            qtyColor = if (isZero) TerracottaRed else AmberWarning
+                        )
+                        if (idx < menuPalingJarangDipesan.lastIndex) {
+                            HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun PenjualanMenuFullListSheet(
+    penjualanMenuUrut: List<MenuSalesRankStat>,
+    periodDisplayLabel: String,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = CanvasWhite,
+        modifier = Modifier.testTag("penjualan_menu_full_list_sheet")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 580.dp)
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Urutan Penjualan Menu",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark
+                    )
+                    Text(
+                        text = "Paling sering dipesan hingga paling jarang ($periodDisplayLabel)",
+                        fontSize = 12.sp,
+                        color = InkMuted
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("close_penjualan_menu_sheet_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Tutup Urutan Penjualan Menu",
+                        tint = InkDark
+                    )
+                }
+            }
+
+            HorizontalDivider(color = BorderLight)
+
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(
+                    items = penjualanMenuUrut,
+                    key = { _, item -> item.menuId }
+                ) { idx, menu ->
+                    val isTopThree = idx < 3 && menu.qtyTerjual > 0
+                    val isZero = menu.qtyTerjual == 0
+                    val badgeBg = when {
+                        isTopThree -> MintContainer
+                        isZero -> TerracottaContainer
+                        else -> NeutralChipSurface
+                    }
+                    val badgeTextColor = when {
+                        isTopThree -> EmeraldDeep
+                        isZero -> TerracottaRed
+                        else -> InkMuted
+                    }
+                    val qtyColor = when {
+                        menu.qtyTerjual > 0 -> EmeraldPrimary
+                        else -> TerracottaRed
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MenuRankSummaryRow(
+                            rank = idx + 1,
+                            menu = menu,
+                            badgeBg = badgeBg,
+                            badgeTextColor = badgeTextColor,
+                            qtyColor = qtyColor,
+                            showOmzetIfSold = true
+                        )
+                        if (idx < penjualanMenuUrut.lastIndex) {
+                            HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
                         }
                     }
                 }
@@ -1102,65 +1674,6 @@ fun LaporanDateRangeDialog(
     }
 }
 
-private data class MiniMetricSpec(
-    val title: String,
-    val value: String,
-    val icon: ImageVector,
-    val accentColor: Color,
-    val iconBg: Color
-)
-
-@Composable
-private fun MiniMetricTile(
-    spec: MiniMetricSpec,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = CanvasWhite,
-        border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.22f)),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(spec.iconBg),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = spec.icon,
-                    contentDescription = null,
-                    tint = spec.accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = spec.title,
-                    fontSize = 11.sp,
-                    color = InkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = spec.value,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = spec.accentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun LaporanSectionCard(
     icon: ImageVector,
@@ -1172,7 +1685,7 @@ private fun LaporanSectionCard(
     content: @Composable () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -1211,18 +1724,17 @@ private fun LaporanSectionCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MintContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                            .width(4.dp)
+                            .height(24.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(EmeraldPrimary)
+                    )
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(19.dp)
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = title,
@@ -1230,7 +1742,7 @@ private fun LaporanSectionCard(
                             fontWeight = FontWeight.Bold,
                             color = InkDark
                         )
-                        if (subtitle != null) {
+                        if (!subtitle.isNullOrBlank()) {
                             Text(
                                 text = subtitle,
                                 fontSize = 11.sp,
@@ -1245,12 +1757,18 @@ private fun LaporanSectionCard(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (countBadge != null) {
-                        Text(
-                            text = countBadge,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = InkMuted
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = NeutralChipSurface
+                        ) {
+                            Text(
+                                text = countBadge,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkMuted,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                     if (onHeaderClick != null) {
                         Icon(

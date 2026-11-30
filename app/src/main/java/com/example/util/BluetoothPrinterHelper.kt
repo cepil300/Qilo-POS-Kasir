@@ -139,7 +139,7 @@ object BluetoothPrinterHelper {
 
     fun buildTestPagePayload(pengaturan: PengaturanToko): ByteArray {
         val out = ByteArrayOutputStream()
-        val storeName = pengaturan.namaToko.ifBlank { "KOPI KASIR" }
+        val storeName = pengaturan.namaToko.ifBlank { "Qilo" }
         out.write(byteArrayOf(0x1B, 0x40))
         out.write(byteArrayOf(0x1B, 0x61, 0x01))
         out.write(byteArrayOf(0x1B, 0x45, 0x01))
@@ -170,7 +170,7 @@ object BluetoothPrinterHelper {
     ): ByteArray {
         val out = ByteArrayOutputStream()
         val t = twd.transaksi
-        val storeName = pengaturan.namaToko.ifBlank { "KOPI KASIR" }
+        val storeName = pengaturan.namaToko.ifBlank { "Qilo" }
 
         // ESC @ (Initialize printer)
         out.write(byteArrayOf(0x1B, 0x40))
@@ -201,7 +201,7 @@ object BluetoothPrinterHelper {
         }
         out.write("Struk  : ${t.nomorStruk}\n".toByteArray(Charsets.UTF_8))
         out.write("Waktu  : ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}\n".toByteArray(Charsets.UTF_8))
-        out.write("Kasir  : ${t.namaKasir.ifBlank { "Owner" }}\n".toByteArray(Charsets.UTF_8))
+        out.write("Kasir  : ${t.namaKasir.ifBlank { "Pemilik" }}\n".toByteArray(Charsets.UTF_8))
         val tipeStr = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
             "${t.tipePesanan} (Meja ${t.nomorMeja})"
         } else {

@@ -60,7 +60,6 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
@@ -86,7 +85,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.ReceiptLong
@@ -129,6 +128,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -149,6 +149,7 @@ import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.ui.theme.AmberWarning
@@ -178,6 +179,7 @@ import com.example.ui.viewmodel.KaryawanPinSubPage
 import com.example.ui.viewmodel.PengaturanPage
 import com.example.ui.viewmodel.PengaturanUiState
 import com.example.ui.viewmodel.PengaturanViewModel
+import com.example.util.AppUpdateCoordinator
 import com.example.util.BackupFileInfo
 import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
@@ -322,96 +324,6 @@ fun PengaturanScreen(
             }
         }
     }
-
-    uiState.availableUpdate?.let { update ->
-        AlertDialog(
-            onDismissRequest = viewModel::dismissUpdateDialog,
-            containerColor = CanvasWhite,
-            icon = {
-                Icon(
-                    imageVector = Icons.Outlined.SystemUpdate,
-                    contentDescription = null,
-                    tint = EmeraldPrimary,
-                    modifier = Modifier.size(28.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Pembaruan Tersedia (v${update.versionName})",
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark
-                )
-            },
-            text = {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Surface(
-                        color = MintContainer,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Versi terinstal: v${BuildConfig.VERSION_NAME} → Versi baru: ${update.tagName}",
-                            color = EmeraldDeep,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                    }
-
-                    Text(
-                        text = "Catatan Pembaruan:",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = InkDark
-                    )
-
-                    Surface(
-                        color = SubtleGrayBg,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, BorderLight),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp)
-                    ) {
-                        Text(
-                            text = update.changelog,
-                            color = InkDark,
-                            fontSize = 13.sp,
-                            modifier = Modifier
-                                .verticalScroll(rememberScrollState())
-                                .padding(10.dp)
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { viewModel.startDownloadAndInstall(context, update) },
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("confirm_download_update_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Download & Update Sekarang", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = viewModel::dismissUpdateDialog) {
-                    Text("Nanti", color = InkMuted)
-                }
-            },
-            modifier = Modifier.testTag("app_update_dialog")
-        )
-    }
 }
 
 @Composable
@@ -488,7 +400,7 @@ private fun SettingsOverviewList(
                 SettingsRowItem(
                     icon = Icons.Outlined.Storefront,
                     title = "Profil Toko",
-                    subtitle = p.namaToko.ifBlank { "KOPI KASIR" },
+                    subtitle = p.namaToko.ifBlank { "Qilo" },
                     isSelected = selectedPage == PengaturanPage.PROFIL_TOKO,
                     onClick = { onSelectPage(PengaturanPage.PROFIL_TOKO) },
                     testTag = "settings_row_profil_toko"
@@ -521,13 +433,26 @@ private fun SettingsOverviewList(
                     icon = Icons.Outlined.Badge,
                     title = "Manajemen Karyawan & PIN",
                     subtitle = if (p.hasOwnerPin()) {
-                        "PIN Owner aktif • ${uiState.karyawanList.count { it.isActive }} kasir aktif"
+                        "Pemilik: ${p.resolvedNamaPemilik()} • ${uiState.karyawanList.count { it.isActive }} kasir aktif"
                     } else {
-                        "PIN Owner belum dibuat • ${uiState.karyawanList.count { it.isActive }} kasir aktif"
+                        "Pemilik: ${p.resolvedNamaPemilik()} • PIN Pemilik belum dibuat"
                     },
                     isSelected = selectedPage == PengaturanPage.KARYAWAN_PIN,
                     onClick = { onSelectPage(PengaturanPage.KARYAWAN_PIN) },
                     testTag = "settings_row_karyawan_pin"
+                )
+                SettingsRowDivider()
+                SettingsRowItem(
+                    icon = Icons.Outlined.PointOfSale,
+                    title = "Mode Shift",
+                    subtitle = if (p.shiftUseModalAwal) {
+                        "Menggunakan uang modal awal"
+                    } else {
+                        "Tanpa uang modal awal"
+                    },
+                    isSelected = selectedPage == PengaturanPage.MODE_SHIFT,
+                    onClick = { onSelectPage(PengaturanPage.MODE_SHIFT) },
+                    testTag = "settings_row_mode_shift"
                 )
             }
         }
@@ -766,9 +691,9 @@ private fun SettingsOverviewList(
             AlertDialog(
                 onDismissRequest = { showResetPinDialog = false },
                 containerColor = CanvasWhite,
-                title = { Text("PIN Owner Diperlukan", fontWeight = FontWeight.Bold) },
+                title = { Text("PIN Pemilik Diperlukan", fontWeight = FontWeight.Bold) },
                 text = {
-                    Text("Buat PIN Owner 6 digit terlebih dahulu di menu Manajemen Karyawan & PIN sebelum mengakses Reset Data & Database.")
+                    Text("Buat PIN Pemilik 6 digit terlebih dahulu di menu Manajemen Karyawan & PIN sebelum mengakses Reset Data & Database.")
                 },
                 confirmButton = {
                     Button(
@@ -778,7 +703,7 @@ private fun SettingsOverviewList(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                     ) {
-                        Text("Buat PIN Owner", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text("Buat PIN Pemilik", color = Color.White, fontWeight = FontWeight.Bold)
                     }
                 },
                 dismissButton = {
@@ -802,13 +727,13 @@ private fun SettingsOverviewList(
                             contentDescription = null,
                             tint = TerracottaRed
                         )
-                        Text("Verifikasi PIN Owner", fontWeight = FontWeight.Bold)
+                        Text("Verifikasi PIN Pemilik", fontWeight = FontWeight.Bold)
                     }
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Masukkan $expectedPinLength digit PIN Owner untuk membuka menu Reset Data & Database.",
+                            text = "Masukkan $expectedPinLength digit PIN Pemilik untuk membuka menu Reset Data & Database.",
                             style = MaterialTheme.typography.bodySmall,
                             color = InkMuted
                         )
@@ -818,7 +743,7 @@ private fun SettingsOverviewList(
                                 resetPinInput = it.filter { ch -> ch.isDigit() }.take(expectedPinLength)
                                 resetPinError = null
                             },
-                            label = { Text("PIN Owner ($expectedPinLength Digit)") },
+                            label = { Text("PIN Pemilik ($expectedPinLength Digit)") },
                             singleLine = true,
                             visualTransformation = if (showResetPinText) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -854,7 +779,7 @@ private fun SettingsOverviewList(
                                 resetPinError = null
                                 onSelectPage(PengaturanPage.RESET_DATA)
                             } else {
-                                resetPinError = "PIN Owner salah. Silakan coba lagi."
+                                resetPinError = "PIN Pemilik salah. Silakan coba lagi."
                             }
                         },
                         enabled = resetPinInput.length == expectedPinLength,
@@ -1019,6 +944,7 @@ private fun PengaturanDetailHost(
     when (page) {
         PengaturanPage.PROFIL_TOKO -> ProfilTokoPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.KARYAWAN_PIN -> KaryawanPinPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
+        PengaturanPage.MODE_SHIFT -> ModeShiftPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.TAMPILAN -> TampilanPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.KATEGORI -> KategoriManagementPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.STRUK -> StrukSettingsPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
@@ -1039,12 +965,10 @@ private fun TentangAplikasiPanel(
 ) {
     val context = LocalContext.current
     val saweriaUrl = "https://saweria.co/adiev"
-    val githubUrl = "https://github.com/cepil300/Qilo-POS-Kasir"
-    // Placeholder URL sosial media (bisa diisi langsung saat siap)
     val whatsappUrl = ""
-    val instagramUrl = ""
-    val threadsUrl = ""
-    val emailUrl = ""
+    val instagramUrl = "https://www.instagram.com/adievmo/"
+    val threadsUrl = "https://www.threads.com/@adievmo"
+    val emailAddress = "supri.adiev@gmail.com"
 
     fun openExternalUrl(url: String, label: String) {
         if (url.isBlank()) {
@@ -1058,6 +982,33 @@ private fun TentangAplikasiPanel(
             context.startActivity(intent)
         }.onFailure {
             viewModel.showFeedback("Tidak dapat membuka $label di perangkat ini.")
+        }
+    }
+
+    fun openGmailEmail(email: String) {
+        val mailtoUri = Uri.parse("mailto:$email")
+        val gmailIntent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
+            setPackage("com.google.android.gm")
+            putExtra(Intent.EXTRA_EMAIL, arrayOf(email))
+            putExtra(Intent.EXTRA_SUBJECT, "Qilo POS & Kasir")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val openedGmail = runCatching {
+            context.startActivity(gmailIntent)
+            true
+        }.getOrDefault(false)
+
+        if (!openedGmail) {
+            val fallbackIntent = Intent(Intent.ACTION_SENDTO, mailtoUri).apply {
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(email))
+                putExtra(Intent.EXTRA_SUBJECT, "Qilo POS & Kasir")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching {
+                context.startActivity(fallbackIntent)
+            }.onFailure {
+                viewModel.showFeedback("Aplikasi Gmail atau email tidak ditemukan di perangkat ini.")
+            }
         }
     }
 
@@ -1127,13 +1078,13 @@ private fun TentangAplikasiPanel(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = "Adiev Notes",
+                        text = "Adiev's Note",
                         color = InkDark,
                         fontWeight = FontWeight.Bold,
                         fontSize = 18.sp
                     )
                     Text(
-                        text = "Qilo hadir dari pemahaman kami bahwa mengurus penjualan dan menjaga ketersediaan stok sering kali menyita tenaga di balik layar. Kami ingin menjadi teman seperjalanan yang membuat pencatatan harian dan pemantauan stok terasa lebih ringan, tenang, dan tertata, sehingga Anda bisa melangkah dengan penuh kepastian dan mencurahkan energi terbaik untuk melayani pelanggan serta membesarkan usaha Anda.",
+                        text = "Qilo hadir dari pemahaman kami bahwa mengurus penjualan dan menjaga ketersediaan stok sering kali menyita tenaga di balik layar. Kami ingin menjadi teman seperjalanan yang membuat pencatatan harian dan pemantauan stok terasa lebih ringan, tenang, dan tertata, sehingga Anda bisa melangkah dengan penuh kepastian dan mencurahkan energi terbaik untuk melayani pelanggan serta membesarkan usaha Anda.\n\nDukunganmu bantu kami menjaga Qilo tetap gratis dan terus update. Terimakasih 💚",
                         color = InkDark.copy(alpha = 0.88f),
                         fontWeight = FontWeight.Normal,
                         fontSize = 14.sp,
@@ -1153,7 +1104,7 @@ private fun TentangAplikasiPanel(
                             testTag = "about_social_whatsapp"
                         )
                         AboutSocialCircleButton(
-                            icon = Icons.Outlined.PhotoCamera,
+                            painter = painterResource(id = R.drawable.ic_instagram),
                             label = "Instagram",
                             onClick = { openExternalUrl(instagramUrl, "Instagram") },
                             testTag = "about_social_instagram"
@@ -1167,7 +1118,7 @@ private fun TentangAplikasiPanel(
                         AboutSocialCircleButton(
                             icon = Icons.Filled.Email,
                             label = "Email",
-                            onClick = { openExternalUrl(emailUrl, "Email") },
+                            onClick = { openGmailEmail(emailAddress) },
                             testTag = "about_social_email"
                         )
                     }
@@ -1202,6 +1153,8 @@ private fun TentangAplikasiPanel(
         }
 
         // Updates Section
+        val updateCoordinatorState by AppUpdateCoordinator.state.collectAsStateWithLifecycle()
+        val pendingUpdate = updateCoordinatorState.updateInfo
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = "Updates",
@@ -1238,63 +1191,28 @@ private fun TentangAplikasiPanel(
                         Icon(
                             imageVector = Icons.Filled.Download,
                             contentDescription = null,
-                            tint = InkDark,
+                            tint = if (pendingUpdate != null) EmeraldPrimary else InkDark,
                             modifier = Modifier.size(20.dp)
                         )
                     }
-                    Text(
-                        text = if (uiState.isCheckingUpdate) "Memeriksa pembaruan..." else "Check for updates",
-                        color = InkDark,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        // GitHub Section
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "GitHub",
-                color = EmeraldPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(start = 4.dp)
-            )
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = CanvasWhite,
-                border = BorderStroke(1.dp, BorderLight),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { openExternalUrl(githubUrl, "GitHub") }
-                    .testTag("about_github_row")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Link,
-                        contentDescription = null,
-                        tint = EmeraldPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
                         Text(
-                            text = "Qilo POS Kasir",
+                            text = if (uiState.isCheckingUpdate) "Memeriksa pembaruan..." else "Check for updates",
                             color = InkDark,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium
                         )
-                        Text(
-                            text = githubUrl,
-                            color = EmeraldPrimary,
-                            fontSize = 12.sp
-                        )
+                        if (pendingUpdate != null && !uiState.isCheckingUpdate) {
+                            Text(
+                                text = "Tersedia pembaruan ${pendingUpdate.tagName} • Ketuk untuk update",
+                                color = EmeraldPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }
@@ -1304,10 +1222,11 @@ private fun TentangAplikasiPanel(
 
 @Composable
 private fun AboutSocialCircleButton(
-    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    icon: ImageVector? = null,
+    painter: Painter? = null
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1325,12 +1244,24 @@ private fun AboutSocialCircleButton(
                 .background(MintContainer),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = EmeraldPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+            when {
+                painter != null -> {
+                    Icon(
+                        painter = painter,
+                        contentDescription = label,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                icon != null -> {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
         Text(
             text = label,
@@ -1557,6 +1488,17 @@ private fun ProfilTokoPanel(
                 }
             }
         }
+
+        OutlinedTextField(
+            value = p.namaPemilik,
+            onValueChange = viewModel::onNamaPemilikChange,
+            label = { Text("Nama Pemilik") },
+            placeholder = { Text("Misal: Pemilik / Budi") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("profil_owner_name_input")
+        )
 
         OutlinedTextField(
             value = p.namaToko,
@@ -1914,6 +1856,68 @@ private fun NotifikasiPanel(
 }
 
 @Composable
+private fun ModeShiftPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel
+) {
+    val p = uiState.pengaturan
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text(
+            text = "Pengaturan Mode Shift Kasir",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = InkDark
+        )
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = SubtleGrayBg,
+            border = BorderStroke(1.dp, BorderLight),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Gunakan Uang Modal Awal",
+                        fontWeight = FontWeight.SemiBold,
+                        color = InkDark,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = if (p.shiftUseModalAwal) {
+                            "Aktif: Kasir diminta mengisi uang modal awal di laci saat membuka shift. Uang diharapkan = modal awal + penjualan tunai - kas kecil."
+                        } else {
+                            "Nonaktif: Buka shift tanpa mengisi uang modal awal (Rp 0). Uang diharapkan = penjualan tunai - kas kecil."
+                        },
+                        color = InkMuted,
+                        fontSize = 12.sp
+                    )
+                }
+                Switch(
+                    checked = p.shiftUseModalAwal,
+                    onCheckedChange = viewModel::onShiftUseModalAwalChange,
+                    colors = SwitchDefaults.colors(checkedTrackColor = EmeraldPrimary),
+                    modifier = Modifier.testTag("toggle_shift_use_modal_switch")
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun RiwayatBackupPanel(
     uiState: PengaturanUiState,
     viewModel: PengaturanViewModel
@@ -2246,7 +2250,7 @@ private fun RestoreDataPanel(
             color = InkDark
         )
         Text(
-            text = "Pilih file backup KopiKasir (.db) dari penyimpanan perangkat atau dari daftar Backup di aplikasi.",
+            text = "Pilih file backup Qilo (.db) dari penyimpanan perangkat atau dari daftar Backup di aplikasi.",
             color = InkMuted,
             fontSize = 13.sp
         )
@@ -3519,11 +3523,11 @@ private fun KaryawanPinSubMenu(
         SettingsSectionGroup(title = "PILIHAN PENGATURAN PIN") {
             SettingsRowItem(
                 icon = Icons.Outlined.AdminPanelSettings,
-                title = "Ubah PIN Owner",
+                title = "Nama & PIN Pemilik",
                 subtitle = if (hasOwnerPin) {
-                    "PIN Owner aktif • Ubah PIN 6 digit & pertanyaan Lupa PIN"
+                    "Nama: ${uiState.pengaturan.resolvedNamaPemilik()} • PIN aktif • Ubah nama, PIN & Lupa PIN"
                 } else {
-                    "PIN Owner belum dibuat • Buat PIN Owner 6 digit"
+                    "Nama: ${uiState.pengaturan.resolvedNamaPemilik()} • Buat PIN Pemilik 6 digit"
                 },
                 isSelected = false,
                 onClick = { onSelectSubPage(KaryawanPinSubPage.OWNER_PIN) },
@@ -3554,11 +3558,14 @@ private fun OwnerPinSubPanel(
     var confirmPinInput by remember { mutableStateOf("") }
     var namaTokoInput by remember(uiState.pengaturan.namaToko) {
         mutableStateOf(
-            if (uiState.pengaturan.namaToko == "KOPI KASIR") "" else uiState.pengaturan.namaToko
+            if (uiState.pengaturan.namaToko == "Qilo" || uiState.pengaturan.namaToko == "KOPI KASIR") "" else uiState.pengaturan.namaToko
         )
     }
     var securityQuestionInput by remember(uiState.pengaturan.securityQuestion) {
         mutableStateOf(uiState.pengaturan.securityQuestion)
+    }
+    var namaPemilikInput by remember(uiState.pengaturan.namaPemilik) {
+        mutableStateOf(uiState.pengaturan.resolvedNamaPemilik())
     }
     var securityAnswerInput by remember { mutableStateOf("") }
     var securityPinConfirmInput by remember { mutableStateOf("") }
@@ -3597,6 +3604,79 @@ private fun OwnerPinSubPanel(
         val hasOwnerPin = uiState.pengaturan.hasOwnerPin()
         val currentOwnerPinLength = uiState.pengaturan.ownerPin.length.coerceIn(5, 6)
 
+        // Kartu 0: Ubah Nama Pemilik
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
+            border = BorderStroke(1.dp, OutlineWarm),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MintContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Ubah Nama Pemilik",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = EspressoDark
+                        )
+                        Text(
+                            text = "Ditampilkan pada status mode aktif, pilihan akun, kasir, dan laporan shift.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondaryMocha
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = namaPemilikInput,
+                    onValueChange = { namaPemilikInput = it },
+                    label = { Text("Nama Pemilik") },
+                    placeholder = { Text("Misal: Pemilik / Budi") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("owner_name_input")
+                )
+
+                Button(
+                    onClick = { viewModel.updateNamaPemilik(namaPemilikInput) },
+                    enabled = namaPemilikInput.trim().isNotBlank() &&
+                        namaPemilikInput.trim() != uiState.pengaturan.resolvedNamaPemilik(),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("save_owner_name_button")
+                ) {
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Simpan Nama Pemilik", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
         // Kartu 1: Buat atau Ubah PIN Owner
         Card(
             colors = CardDefaults.cardColors(containerColor = CardSurfaceLight),
@@ -3629,13 +3709,13 @@ private fun OwnerPinSubPanel(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (hasOwnerPin) "Ubah PIN Owner (6 Digit)" else "Buat PIN Owner (6 Digit)",
+                            text = if (hasOwnerPin) "Ubah PIN Pemilik (6 Digit)" else "Buat PIN Pemilik (6 Digit)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = EspressoDark
                         )
                         Text(
-                            text = "Digunakan untuk keluar dari Mode Karyawan dan membuka Beranda, Menu, serta Pengaturan.",
+                            text = "Digunakan untuk keluar dari Mode Karyawan dan membuka Menu serta Pengaturan.",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondaryMocha
                         )
@@ -3659,7 +3739,7 @@ private fun OwnerPinSubPanel(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "PIN Owner belum dibuat. Lengkapi Nama Toko, PIN Owner 6 digit, serta pertanyaan Lupa PIN.",
+                            text = "PIN Pemilik belum dibuat. Lengkapi Nama Toko, PIN Pemilik 6 digit, serta pertanyaan Lupa PIN.",
                             style = MaterialTheme.typography.labelMedium,
                             color = InkDark,
                             fontWeight = FontWeight.Medium,
@@ -3673,7 +3753,7 @@ private fun OwnerPinSubPanel(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "PIN Owner aktif ($currentOwnerPinLength digit). Masukkan PIN Owner saat ini jika ingin menggantinya.",
+                            text = "PIN Pemilik aktif ($currentOwnerPinLength digit). Masukkan PIN Pemilik saat ini jika ingin menggantinya.",
                             style = MaterialTheme.typography.labelMedium,
                             color = EmeraldDeep,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -3704,7 +3784,7 @@ private fun OwnerPinSubPanel(
                     OutlinedTextField(
                         value = oldPinInput,
                         onValueChange = { oldPinInput = it.filter { ch -> ch.isDigit() }.take(currentOwnerPinLength) },
-                        label = { Text("PIN Owner Lama ($currentOwnerPinLength Digit)") },
+                        label = { Text("PIN Pemilik Lama ($currentOwnerPinLength Digit)") },
                         singleLine = true,
                         visualTransformation = pinTransformation,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -3717,7 +3797,7 @@ private fun OwnerPinSubPanel(
                 OutlinedTextField(
                     value = newPinInput,
                     onValueChange = { newPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                    label = { Text(if (hasOwnerPin) "PIN Owner Baru (6 Digit)" else "Buat PIN Owner (6 Digit)") },
+                    label = { Text(if (hasOwnerPin) "PIN Pemilik Baru (6 Digit)" else "Buat PIN Pemilik (6 Digit)") },
                     singleLine = true,
                     visualTransformation = pinTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -3729,7 +3809,7 @@ private fun OwnerPinSubPanel(
                 OutlinedTextField(
                     value = confirmPinInput,
                     onValueChange = { confirmPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                    label = { Text(if (hasOwnerPin) "Konfirmasi PIN Baru" else "Konfirmasi PIN Owner") },
+                    label = { Text(if (hasOwnerPin) "Konfirmasi PIN Baru" else "Konfirmasi PIN Pemilik") },
                     singleLine = true,
                     visualTransformation = pinTransformation,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -3802,7 +3882,7 @@ private fun OwnerPinSubPanel(
                     Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (hasOwnerPin) "Simpan PIN Owner" else "Buat PIN Owner",
+                        text = if (hasOwnerPin) "Simpan PIN Pemilik" else "Buat PIN Pemilik",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -3839,7 +3919,7 @@ private fun OwnerPinSubPanel(
                     OutlinedTextField(
                         value = securityPinConfirmInput,
                         onValueChange = { securityPinConfirmInput = it.filter { ch -> ch.isDigit() }.take(currentOwnerPinLength) },
-                        label = { Text("PIN Owner Saat Ini ($currentOwnerPinLength Digit)") },
+                        label = { Text("PIN Pemilik Saat Ini ($currentOwnerPinLength Digit)") },
                         singleLine = true,
                         visualTransformation = if (showOwnerPinText) VisualTransformation.None else PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),

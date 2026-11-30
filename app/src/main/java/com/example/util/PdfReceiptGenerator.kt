@@ -104,7 +104,7 @@ object PdfReceiptGenerator {
             val (_, scaledH) = scaledLogoSize(logoBitmap)
             y += scaledH + 8f
         }
-        y += layoutHeight(pengaturan.namaToko.ifBlank { "KOPI KASIR" }, titlePaint(), CONTENT_WIDTH) + 3f
+        y += layoutHeight(pengaturan.namaToko.ifBlank { "Qilo" }, titlePaint(), CONTENT_WIDTH) + 3f
         if (pengaturan.alamatDanTelepon.isNotBlank()) {
             y += layoutHeight(pengaturan.alamatDanTelepon, subCenterPaint(), CONTENT_WIDTH) + 2f
         }
@@ -180,7 +180,7 @@ object PdfReceiptGenerator {
 
         y += drawWrappedText(
             canvas,
-            pengaturan.namaToko.ifBlank { "KOPI KASIR" },
+            pengaturan.namaToko.ifBlank { "Qilo" },
             titlePaint(),
             MARGIN_X,
             y,
@@ -235,7 +235,7 @@ object PdfReceiptGenerator {
             if (t.alasanVoid.isNotBlank()) {
                 y += drawWrappedText(
                     canvas,
-                    "Alasan: ${t.alasanVoid} (${t.voidOleh.ifBlank { "Owner" }})",
+                    "Alasan: ${t.alasanVoid} (${t.voidOleh.ifBlank { "Pemilik" }})",
                     smallGrayPaint(),
                     MARGIN_X,
                     y,
@@ -246,7 +246,7 @@ object PdfReceiptGenerator {
         }
         y += drawKeyValueRow(canvas, "No. Struk", t.nomorStruk, y, bold = true)
         y += drawKeyValueRow(canvas, "Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi), y)
-        y += drawKeyValueRow(canvas, "Kasir", t.namaKasir.ifBlank { "Owner" }, y)
+        y += drawKeyValueRow(canvas, "Kasir", t.namaKasir.ifBlank { "Pemilik" }, y)
         val tipeDisplay = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
             "${t.tipePesanan} (Meja ${t.nomorMeja})"
         } else {

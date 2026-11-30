@@ -15,6 +15,7 @@ import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.ShiftLiveSummary
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
 import com.example.util.CurrencyFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -524,6 +525,88 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun canUpdateCartItemAddOns(
+        lineId: String,
+        newAddOns: List<AddOnWithResep>
+    ): Pair<Boolean, String?> {
+        val currentState = uiState.value
+        val targetItem = currentState.cartItems.find { it.lineId == lineId }
+            ?: return false to "Item keranjang tidak ditemukan."
+
+        val otherItems = currentState.cartItems.filterNot { it.lineId == lineId }
+        val allocatedByOthers = computeAllocatedBahan(otherItems)
+        val neededPerUnit = mutableMapOf<Long, Double>()
+
+        if (!targetItem.menuWithResep.menu.isProdukJadi) {
+            targetItem.menuWithResep.resepList.forEach { r ->
+                neededPerUnit[r.bahan.id] = (neededPerUnit[r.bahan.id] ?: 0.0) + r.resep.jumlahPakai
+            }
+        }
+        newAddOns.forEach { ao ->
+            ao.resepList.forEach { r ->
+                neededPerUnit[r.bahan.id] = (neededPerUnit[r.bahan.id] ?: 0.0) + r.resep.jumlahPakai
+            }
+        }
+
+        for ((bahanId, perUnit) in neededPerUnit) {
+            val bahan = currentState.bahanMap[bahanId]
+                ?: return false to "Bahan baku resep tidak ditemukan."
+            val alreadyUsed = allocatedByOthers[bahanId] ?: 0.0
+            val additional = perUnit * targetItem.qty
+            if (alreadyUsed + additional > bahan.stok + 1e-6) {
+                val sisaBebas = (bahan.stok - alreadyUsed).coerceAtLeast(0.0)
+                return false to "Stok ${bahan.nama} kurang untuk ${targetItem.qty} porsi! Tersedia: ${CurrencyFormatter.formatStok(sisaBebas, bahan.satuan)}."
+            }
+        }
+        return true to null
+    }
+
+    fun updateCartItem(
+        lineId: String,
+        selectedAddOns: List<AddOnWithResep>,
+        catatan: String
+    ) {
+        val (ok, errorMsg) = canUpdateCartItemAddOns(lineId, selectedAddOns)
+        if (!ok) {
+            draftState.update { it.copy(feedbackMessage = errorMsg) }
+            return
+        }
+
+        val cleanNote = catatan.trim()
+        val sortedAddOnIds = selectedAddOns.map { it.addOn.id }.sorted()
+
+        draftState.update { current ->
+            val targetItem = current.cartItems.find { it.lineId == lineId } ?: return@update current
+            val duplicateIdx = current.cartItems.indexOfFirst { item ->
+                item.lineId != lineId &&
+                    item.menuWithResep.menu.id == targetItem.menuWithResep.menu.id &&
+                    item.selectedAddOns.map { it.addOn.id }.sorted() == sortedAddOnIds &&
+                    item.catatan == cleanNote
+            }
+            val updatedCart = if (duplicateIdx >= 0) {
+                current.cartItems.mapIndexedNotNull { idx, item ->
+                    when {
+                        item.lineId == lineId -> null
+                        idx == duplicateIdx -> item.copy(qty = item.qty + targetItem.qty)
+                        else -> item
+                    }
+                }
+            } else {
+                current.cartItems.map { item ->
+                    if (item.lineId == lineId) {
+                        item.copy(
+                            selectedAddOns = selectedAddOns,
+                            catatan = cleanNote
+                        )
+                    } else {
+                        item
+                    }
+                }
+            }
+            current.copy(cartItems = updatedCart)
+        }
+    }
+
     fun clearCart() {
         draftState.update {
             it.copy(
@@ -663,7 +746,11 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             )
         }
 
-        val kasirAktif = state.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" }
+        val kasirAktif = if (state.isKaryawanMode) {
+            state.pengaturanToko.activeKaryawanNama.ifBlank { "Karyawan" }
+        } else {
+            state.pengaturanToko.resolvedNamaPemilik()
+        }
 
         viewModelScope.launch {
             draftState.update { it.copy(isProcessingCheckout = true) }

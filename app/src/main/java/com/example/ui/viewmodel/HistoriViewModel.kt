@@ -13,6 +13,7 @@ import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.effectiveQris
 import com.example.data.local.entity.effectiveTunai
 import com.example.data.local.entity.hasOwnerPin
+import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
 import com.example.util.CsvExporter
 import com.example.util.CurrencyFormatter
@@ -315,7 +316,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         )
 
         val cashierPerformance = transaksiList
-            .groupBy { it.transaksi.namaKasir.trim().ifBlank { "Owner" } }
+            .groupBy { it.transaksi.namaKasir.trim().ifBlank { "Pemilik" } }
             .map { (kasir, list) ->
                 val validSales = list.filter { !it.transaksi.isVoid }
                 val totalOmzet = validSales.sumOf { it.transaksi.totalBayar }
@@ -475,7 +476,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     ) {
         val state = uiState.value
         if (state.isKaryawanMode) {
-            feedbackMessage.value = "Void transaksi hanya tersedia untuk Mode Owner."
+            feedbackMessage.value = "Void transaksi hanya tersedia untuk Mode Pemilik."
             return
         }
         viewModelScope.launch {
@@ -483,7 +484,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
                 val voided = repository.voidTransaksi(
                     transaksiId = transaksiId,
                     alasan = alasan,
-                    voidOleh = state.pengaturanToko.activeKaryawanNama.ifBlank { "Owner" },
+                    voidOleh = state.pengaturanToko.resolvedNamaPemilik(),
                     kembalikanStok = kembalikanStok
                 )
                 val stokNote = if (kembalikanStok) " & stok dikembalikan" else ""
@@ -577,7 +578,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     fun exportCsv(context: Context) {
         val state = uiState.value
         if (state.isKaryawanMode) {
-            feedbackMessage.value = "Ekspor laporan hanya tersedia untuk Mode Owner."
+            feedbackMessage.value = "Ekspor laporan hanya tersedia untuk Mode Pemilik."
             return
         }
         viewModelScope.launch {
@@ -622,7 +623,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     fun exportPdf(context: Context) {
         val state = uiState.value
         if (state.isKaryawanMode) {
-            feedbackMessage.value = "Ekspor laporan PDF hanya tersedia untuk Mode Owner."
+            feedbackMessage.value = "Ekspor laporan PDF hanya tersedia untuk Mode Pemilik."
             return
         }
         viewModelScope.launch {

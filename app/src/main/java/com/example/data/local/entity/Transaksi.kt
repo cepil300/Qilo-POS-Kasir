@@ -24,7 +24,7 @@ data class Transaksi(
     val uangDiterima: Long,
     val kembalian: Long,
     val namaPelanggan: String = "",
-    val namaKasir: String = "Owner",
+    val namaKasir: String = "Pemilik",
     val tipePesanan: String = "Dine-In",
     val nomorMeja: String = "",
     val pajakPersen: Double = 0.0,
