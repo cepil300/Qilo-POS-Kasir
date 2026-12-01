@@ -1,3 +1,9 @@
+## v1.0.9 (2026-12-01)
+
+- Memperbarui README.md
+- Memperbarui README.md
+- Memperbarui README.md
+
 ## v1.0.8 (2026-12-01)
 
 - Memperbarui README.md
