@@ -1,3 +1,7 @@
+## v1.0.11 (2026-12-01)
+
+- Perbaikan: Meningkatkan stability dan proguad rules
+
 ## v1.0.10 (2026-12-01)
 
 - Fitur baru: Memperbarui inventory dan database logic
