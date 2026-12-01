@@ -1,3 +1,7 @@
+## v1.0.17 (2026-12-01)
+
+- Penyempurnaan: Memperbarui UI tata letak dan pengaturan
+
 ## v1.0.16 (2026-12-01)
 
 - Fitur baru: Menambahkan navigation dan icons ke BerandaScreen
