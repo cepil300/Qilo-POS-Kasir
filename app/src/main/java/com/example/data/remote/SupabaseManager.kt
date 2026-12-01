@@ -604,7 +604,7 @@ object SupabaseManager {
         if (!isConfigured()) {
             null
         } else {
-            runCatching {
+            try {
                 createSupabaseClient(
                     supabaseUrl = normalizedSupabaseUrl(),
                     supabaseKey = BuildConfig.SUPABASE_ANON_KEY.trim()
@@ -614,19 +614,60 @@ object SupabaseManager {
                     install(Postgrest)
                     install(Realtime)
                 }
-            }.getOrNull()
+            } catch (_: Exception) {
+                null
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
     fun isConfigured(): Boolean {
-        val url = normalizedSupabaseUrl()
-        val key = BuildConfig.SUPABASE_ANON_KEY.trim()
-        val hasValidScheme = url.startsWith("https://", ignoreCase = true) ||
-            url.startsWith("http://", ignoreCase = true)
-        return hasValidScheme &&
-            !url.contains(PLACEHOLDER_URL, ignoreCase = true) &&
-            key.isNotBlank() &&
-            !key.contains(PLACEHOLDER_KEY, ignoreCase = true)
+        return try {
+            val url = normalizedSupabaseUrl()
+            val key = BuildConfig.SUPABASE_ANON_KEY.trim()
+            val hasValidScheme = url.startsWith("https://", ignoreCase = true) ||
+                url.startsWith("http://", ignoreCase = true)
+            hasValidScheme &&
+                !url.contains(PLACEHOLDER_URL, ignoreCase = true) &&
+                key.isNotBlank() &&
+                !key.contains(PLACEHOLDER_KEY, ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun initializeAndRestoreSessionSafely(context: Context? = null) = withContext(Dispatchers.IO) {
+        try {
+            if (!isConfigured()) return@withContext
+            val supabase = clientLazy ?: return@withContext
+            try {
+                supabase.auth.awaitInitialization()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                com.example.util.StartupCrashLogger.logException(context, "SupabaseAwaitInit", e)
+            }
+            try {
+                // Sentuh sessionStatus & currentSessionOrNull secara aman agar pemulihan sesi awal tidak crash
+                supabase.auth.sessionStatus.value
+                supabase.auth.currentSessionOrNull()
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                com.example.util.StartupCrashLogger.logException(context, "SupabaseRestoreSession", e)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            com.example.util.StartupCrashLogger.logException(context, "SupabaseStartupInit", e)
+        }
+    }
+
+    fun safeCurrentSessionOrNull() = try {
+        clientLazy?.auth?.currentSessionOrNull()
+    } catch (_: Exception) {
+        null
     }
 
     private fun requireClient(): SupabaseClient {
@@ -1681,19 +1722,20 @@ object SupabaseManager {
     }
 
     fun startRealtimeSync(repository: PosRepository, userId: String) {
-        val cleanUserId = userId.trim()
-        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
-            stopRealtimeSync()
-            return
-        }
-        synchronized(realtimeStateLock) {
-            if (realtimeSyncJob?.isActive == true && activeRealtimeUserId == cleanUserId) {
+        try {
+            val cleanUserId = userId.trim()
+            if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
+                stopRealtimeSync()
                 return
             }
-            realtimeSyncJob?.cancel()
-            activeRealtimeUserId = cleanUserId
+            synchronized(realtimeStateLock) {
+                if (realtimeSyncJob?.isActive == true && activeRealtimeUserId == cleanUserId) {
+                    return
+                }
+                realtimeSyncJob?.cancel()
+                activeRealtimeUserId = cleanUserId
 
-            realtimeSyncJob = realtimeScope.launch {
+                realtimeSyncJob = realtimeScope.launch {
                 val pollingJob = launch {
                     while (isActive) {
                         delay(FOREGROUND_POLL_INTERVAL_MS)
@@ -1794,25 +1836,32 @@ object SupabaseManager {
                     pollingJob.cancel()
                 }
             }
+            }
+        } catch (e: Exception) {
+            com.example.util.StartupCrashLogger.logException(null, "StartRealtimeSync", e)
         }
     }
 
     fun stopRealtimeSync() {
-        val prevJob: Job?
-        val prevChannel: RealtimeChannel?
-        synchronized(realtimeStateLock) {
-            prevJob = realtimeSyncJob
-            realtimeSyncJob = null
-            activeRealtimeUserId = null
-            prevChannel = activeRealtimeChannel
-            activeRealtimeChannel = null
-        }
-        prevJob?.cancel()
-        if (prevChannel != null) {
-            realtimeScope.launch {
-                runCatching { prevChannel.unsubscribe() }
-                runCatching { clientLazy?.realtime?.removeChannel(prevChannel) }
+        try {
+            val prevJob: Job?
+            val prevChannel: RealtimeChannel?
+            synchronized(realtimeStateLock) {
+                prevJob = realtimeSyncJob
+                realtimeSyncJob = null
+                activeRealtimeUserId = null
+                prevChannel = activeRealtimeChannel
+                activeRealtimeChannel = null
             }
+            prevJob?.cancel()
+            if (prevChannel != null) {
+                realtimeScope.launch {
+                    runCatching { prevChannel.unsubscribe() }
+                    runCatching { clientLazy?.realtime?.removeChannel(prevChannel) }
+                }
+            }
+        } catch (e: Exception) {
+            com.example.util.StartupCrashLogger.logException(null, "StopRealtimeSync", e)
         }
     }
 

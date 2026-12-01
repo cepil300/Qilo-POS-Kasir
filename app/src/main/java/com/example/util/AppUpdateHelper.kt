@@ -75,47 +75,54 @@ object AppUpdateCoordinator {
     private var activeDownloadJob: Job? = null
 
     fun checkOnAppOpen(force: Boolean = false) {
-        val currentState = _state.value
-        if (currentState.isDownloading ||
-            currentState.isWaitingInstallPermission ||
-            currentState.downloadError != null ||
-            (currentState.updateInfo?.isMandatory == true && currentState.isPromptVisible)
-        ) {
-            return
-        }
-        val now = System.currentTimeMillis()
-        if (!force && now - lastBackgroundCheckAtMs < 15_000L) {
-            return
-        }
-        if (isBackgroundCheckRunning) return
-        isBackgroundCheckRunning = true
-        lastBackgroundCheckAtMs = now
-
-        scope.launch {
-            try {
-                val result = AppUpdateHelper.checkLatestRelease(BuildConfig.VERSION_NAME)
-                val update = result.getOrNull() ?: return@launch
-                val latestState = _state.value
-                if (latestState.isDownloading || latestState.isWaitingInstallPermission) {
-                    return@launch
-                }
-                val shouldShow = update.isMandatory || dismissedOptionalTag != update.tagName
-                if (shouldShow) {
-                    _state.update {
-                        it.copy(
-                            updateInfo = update,
-                            isPromptVisible = true,
-                            isDownloadStarted = false,
-                            downloadError = null,
-                            inlineNotice = null
-                        )
-                    }
-                } else {
-                    _state.update { it.copy(updateInfo = update) }
-                }
-            } finally {
-                isBackgroundCheckRunning = false
+        try {
+            val currentState = _state.value
+            if (currentState.isDownloading ||
+                currentState.isWaitingInstallPermission ||
+                currentState.downloadError != null ||
+                (currentState.updateInfo?.isMandatory == true && currentState.isPromptVisible)
+            ) {
+                return
             }
+            val now = System.currentTimeMillis()
+            if (!force && now - lastBackgroundCheckAtMs < 15_000L) {
+                return
+            }
+            if (isBackgroundCheckRunning) return
+            isBackgroundCheckRunning = true
+            lastBackgroundCheckAtMs = now
+
+            scope.launch {
+                try {
+                    val result = AppUpdateHelper.checkLatestRelease(BuildConfig.VERSION_NAME)
+                    val update = result.getOrNull() ?: return@launch
+                    val latestState = _state.value
+                    if (latestState.isDownloading || latestState.isWaitingInstallPermission) {
+                        return@launch
+                    }
+                    val shouldShow = update.isMandatory || dismissedOptionalTag != update.tagName
+                    if (shouldShow) {
+                        _state.update {
+                            it.copy(
+                                updateInfo = update,
+                                isPromptVisible = true,
+                                isDownloadStarted = false,
+                                downloadError = null,
+                                inlineNotice = null
+                            )
+                        }
+                    } else {
+                        _state.update { it.copy(updateInfo = update) }
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                } finally {
+                    isBackgroundCheckRunning = false
+                }
+            }
+        } catch (_: Exception) {
+            isBackgroundCheckRunning = false
         }
     }
 
@@ -351,24 +358,28 @@ object AppUpdateCoordinator {
     }
 
     fun resumePendingInstallIfReady(context: Context) {
-        val current = _state.value
-        if (!current.isWaitingInstallPermission) return
+        try {
+            val current = _state.value
+            if (!current.isWaitingInstallPermission) return
 
-        if (!AppUpdateHelper.canInstallPackages(context)) {
-            return
-        }
+            if (!AppUpdateHelper.canInstallPackages(context)) {
+                return
+            }
 
-        val pendingPath = current.pendingApkPath
-        val apkFile = pendingPath
-            ?.let { File(it) }
-            ?.takeIf { it.exists() && it.length() > 0L }
+            val pendingPath = current.pendingApkPath
+            val apkFile = pendingPath
+                ?.let { File(it) }
+                ?.takeIf { it.exists() && it.length() > 0L }
 
-        if (apkFile != null) {
-            val isMandatory = current.updateInfo?.isMandatory == true
-            launchInstallerForFile(context, apkFile, isMandatory)
-        } else {
-            _state.update { it.copy(isWaitingInstallPermission = false) }
-            startUpdate(context)
+            if (apkFile != null) {
+                val isMandatory = current.updateInfo?.isMandatory == true
+                launchInstallerForFile(context, apkFile, isMandatory)
+            } else {
+                _state.update { it.copy(isWaitingInstallPermission = false) }
+                startUpdate(context)
+            }
+        } catch (e: Exception) {
+            StartupCrashLogger.logException(context, "ResumePendingInstall", e)
         }
     }
 

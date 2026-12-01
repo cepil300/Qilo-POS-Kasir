@@ -103,6 +103,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -151,6 +153,8 @@ import com.example.ui.viewmodel.PeriodeFilter
 import com.example.ui.viewmodel.PosViewModelFactory
 import com.example.util.AppUpdateCoordinator
 import com.example.util.DeviceIdentityManager
+import com.example.util.StartupCrashLogger
+import java.util.UUID
 
 enum class PosNavTab(
     val label: String,
@@ -172,13 +176,21 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         if (wasInBackground) {
             wasInBackground = false
-            AppUpdateCoordinator.checkOnAppOpen(force = false)
+            try {
+                AppUpdateCoordinator.checkOnAppOpen(force = false)
+            } catch (e: Exception) {
+                StartupCrashLogger.logException(applicationContext, "OnStartUpdateCheck", e)
+            }
         }
     }
 
     override fun onResume() {
         super.onResume()
-        AppUpdateCoordinator.resumePendingInstallIfReady(this)
+        try {
+            AppUpdateCoordinator.resumePendingInstallIfReady(this)
+        } catch (e: Exception) {
+            StartupCrashLogger.logException(applicationContext, "OnResumeInstallCheck", e)
+        }
     }
 
     override fun onStop() {
@@ -189,18 +201,36 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            AppUpdateCoordinator.checkOnAppOpen(force = true)
+        try {
+            StartupCrashLogger.install(applicationContext)
+        } catch (_: Exception) {
         }
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-        )
+        super.onCreate(savedInstanceState)
 
-        DeviceIdentityManager.initialize(applicationContext)
-        val deviceId = DeviceIdentityManager.getOrCreateDeviceId(applicationContext)
-        val database = AppDatabase.getInstance(applicationContext)
+        try {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+            )
+        } catch (e: Exception) {
+            StartupCrashLogger.logException(applicationContext, "EnableEdgeToEdge", e)
+        }
+
+        val deviceId = try {
+            DeviceIdentityManager.initialize(applicationContext)
+            DeviceIdentityManager.getOrCreateDeviceId(applicationContext)
+        } catch (e: Exception) {
+            StartupCrashLogger.logException(applicationContext, "DeviceIdentityStartup", e)
+            UUID.randomUUID().toString()
+        }
+
+        val database = try {
+            AppDatabase.getDatabase(applicationContext)
+        } catch (e: Exception) {
+            StartupCrashLogger.logException(applicationContext, "DatabaseStartup", e)
+            AppDatabase.getInstance(applicationContext)
+        }
+
         val repository = PosRepository(
             bahanBakuDao = database.bahanBakuDao(),
             menuDao = database.menuDao(),
@@ -235,10 +265,36 @@ class MainActivity : FragmentActivity() {
             val isAuthenticatedCloud = pengaturan.userId.isNotBlank()
             var didStartupCloudSync by rememberSaveable(pengaturan.userId) { mutableStateOf(false) }
 
+            // Jalankan inisialisasi Supabase & cek update setelah UI Compose siap (bukan blocking di Main Thread)
+            LaunchedEffect(Unit) {
+                launch(Dispatchers.IO) {
+                    try {
+                        SupabaseManager.initializeAndRestoreSessionSafely(context)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        StartupCrashLogger.logException(context, "StartupSupabaseInit", e)
+                    }
+                }
+                if (savedInstanceState == null) {
+                    try {
+                        AppUpdateCoordinator.checkOnAppOpen(force = true)
+                    } catch (e: Exception) {
+                        StartupCrashLogger.logException(context, "StartupUpdateCheck", e)
+                    }
+                }
+            }
+
             LaunchedEffect(pengaturanOrNull != null, pengaturan.userId, pengaturan.autoSyncEnabled) {
                 if (pengaturanOrNull != null && !didStartupCloudSync && isAuthenticatedCloud) {
                     didStartupCloudSync = true
-                    repository.syncOnAppOpenIfAuthenticated()
+                    try {
+                        repository.syncOnAppOpenIfAuthenticated()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        StartupCrashLogger.logException(context, "StartupCloudSync", e)
+                    }
                 }
             }
 
@@ -253,31 +309,42 @@ class MainActivity : FragmentActivity() {
                     !pengaturan.userId.startsWith("local-skip") &&
                     pengaturan.autoSyncEnabled
 
-                if (shouldRunRealtime &&
-                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                ) {
-                    SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
-                } else {
-                    SupabaseManager.stopRealtimeSync()
+                try {
+                    if (shouldRunRealtime &&
+                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    ) {
+                        SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
+                    } else {
+                        SupabaseManager.stopRealtimeSync()
+                    }
+                } catch (e: Exception) {
+                    StartupCrashLogger.logException(context, "RealtimeSyncCompose", e)
                 }
 
                 val observer = LifecycleEventObserver { _, event ->
-                    when (event) {
-                        Lifecycle.Event.ON_START -> {
-                            if (shouldRunRealtime) {
-                                SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
+                    try {
+                        when (event) {
+                            Lifecycle.Event.ON_START -> {
+                                if (shouldRunRealtime) {
+                                    SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
+                                }
                             }
+                            Lifecycle.Event.ON_STOP -> {
+                                SupabaseManager.stopRealtimeSync()
+                            }
+                            else -> Unit
                         }
-                        Lifecycle.Event.ON_STOP -> {
-                            SupabaseManager.stopRealtimeSync()
-                        }
-                        else -> Unit
+                    } catch (e: Exception) {
+                        StartupCrashLogger.logException(context, "RealtimeSyncLifecycle", e)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose {
                     lifecycleOwner.lifecycle.removeObserver(observer)
-                    SupabaseManager.stopRealtimeSync()
+                    try {
+                        SupabaseManager.stopRealtimeSync()
+                    } catch (_: Exception) {
+                    }
                 }
             }
 

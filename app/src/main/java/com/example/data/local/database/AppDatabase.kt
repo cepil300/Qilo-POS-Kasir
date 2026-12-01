@@ -563,12 +563,16 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_22_23
                     )
                     .fallbackToDestructiveMigration(true)
+                    .fallbackToDestructiveMigrationOnDowngrade(true)
                     .addCallback(SeedDatabaseCallback())
                     .build()
                 INSTANCE = instance
                 instance
             }
         }
+
+        @JvmStatic
+        fun getDatabase(context: Context): AppDatabase = getInstance(context)
 
         fun checkpointAndCloseIfOpen() {
             synchronized(this) {
@@ -586,7 +590,11 @@ WiFi: Qilo_Guest / qilo1234',
             super.onCreate(db)
             INSTANCE?.let { database ->
                 CoroutineScope(Dispatchers.IO).launch {
-                    seedInitialData(database)
+                    try {
+                        seedInitialData(database)
+                    } catch (e: Exception) {
+                        com.example.util.StartupCrashLogger.logException(null, "SeedDatabaseCallback", e)
+                    }
                 }
             }
         }
