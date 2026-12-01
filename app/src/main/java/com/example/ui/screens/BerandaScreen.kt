@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -28,11 +30,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PointOfSale
 import androidx.compose.material.icons.outlined.Receipt
@@ -58,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -69,6 +74,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -108,7 +114,10 @@ import com.example.ui.viewmodel.BerandaUiState
 import com.example.ui.viewmodel.BerandaViewModel
 import com.example.ui.viewmodel.FinancialSummary
 import com.example.util.CurrencyFormatter
+import kotlinx.coroutines.launch
 import java.io.File
+
+private const val WEB_DASHBOARD_URL = "https://qilopos.web.id/"
 
 @Composable
 fun BerandaScreen(
@@ -124,6 +133,19 @@ fun BerandaScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val openWebDashboard: () -> Unit = {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(WEB_DASHBOARD_URL))
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Tidak dapat membuka browser untuk $WEB_DASHBOARD_URL")
+            }
+        }
+    }
 
     var isCashflowExpanded by rememberSaveable { mutableStateOf(false) }
     var showCashflowInfoDialog by rememberSaveable { mutableStateOf(false) }
@@ -236,6 +258,10 @@ fun BerandaScreen(
                             verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             RingkasanHariIniSection(uiState = uiState, columns = 2)
+                            OmzetBulanIniCard(
+                                uiState = uiState,
+                                onClick = onOpenMonthlyOmzetReport
+                            )
                             ShiftDashboardCard(
                                 shiftSummary = uiState.shiftSummary,
                                 isKaryawanMode = false,
@@ -244,9 +270,9 @@ fun BerandaScreen(
                                 onTutupShiftClick = { showTutupShiftDialog = true },
                                 onHistoryClick = { showShiftHistorySheet = true }
                             )
-                            OmzetBulanIniCard(
-                                uiState = uiState,
-                                onClick = onOpenMonthlyOmzetReport
+                            WebDashboardButton(
+                                accentThemeCode = uiState.pengaturanToko.accentTheme,
+                                onClick = openWebDashboard
                             )
                             CashflowProportionCard(
                                 summary = FinancialSummary(
@@ -296,6 +322,10 @@ fun BerandaScreen(
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
                                 RingkasanHariIniSection(uiState = uiState, columns = 2)
+                                OmzetBulanIniCard(
+                                    uiState = uiState,
+                                    onClick = onOpenMonthlyOmzetReport
+                                )
                                 ShiftDashboardCard(
                                     shiftSummary = uiState.shiftSummary,
                                     isKaryawanMode = false,
@@ -304,15 +334,15 @@ fun BerandaScreen(
                                     onTutupShiftClick = { showTutupShiftDialog = true },
                                     onHistoryClick = { showShiftHistorySheet = true }
                                 )
+                                WebDashboardButton(
+                                    accentThemeCode = uiState.pengaturanToko.accentTheme,
+                                    onClick = openWebDashboard
+                                )
                             }
                             Column(
                                 modifier = Modifier.weight(0.95f),
                                 verticalArrangement = Arrangement.spacedBy(18.dp)
                             ) {
-                                OmzetBulanIniCard(
-                                    uiState = uiState,
-                                    onClick = onOpenMonthlyOmzetReport
-                                )
                                 CashflowProportionCard(
                                     summary = FinancialSummary(
                                         omzetKotor = uiState.penjualanHariIni,
@@ -976,6 +1006,84 @@ private fun OmzetBulanIniCard(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = "Lihat laporan bulan ini",
                 tint = InkMuted
+            )
+        }
+    }
+}
+
+@Composable
+private fun WebDashboardButton(
+    accentThemeCode: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = AppAccentTheme.fromCode(accentThemeCode)
+    val buttonGradient = Brush.horizontalGradient(
+        colors = listOf(
+            accent.lightDeep,
+            accent.lightPrimary
+        )
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .testTag("beranda_web_dashboard_button")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(buttonGradient)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Language,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Buka Dashboard Web",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "qilopos.web.id",
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = "Buka Dashboard Web qilopos.web.id",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
