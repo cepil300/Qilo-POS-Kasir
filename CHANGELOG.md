@@ -1,3 +1,7 @@
+## v1.0.12 (2026-12-01)
+
+- Penyempurnaan: Memindahkan complex logic ke MenuDaoTxHelper
+
 ## v1.0.11 (2026-12-01)
 
 - Perbaikan: Meningkatkan stability dan proguad rules
