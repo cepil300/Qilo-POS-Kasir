@@ -39,6 +39,10 @@ interface MenuDao {
     @Query("SELECT * FROM menu ORDER BY id ASC")
     suspend fun getAllMenusOnce(): List<Menu>
 
+    @Transaction
+    @Query("SELECT * FROM menu ORDER BY id ASC")
+    suspend fun getAllMenusWithResepOnce(): List<MenuWithResep>
+
     @Query("SELECT * FROM menu WHERE LOWER(TRIM(nama)) = LOWER(TRIM(:nama)) LIMIT 1")
     suspend fun getMenuByNamaIgnoreCase(nama: String): Menu?
 

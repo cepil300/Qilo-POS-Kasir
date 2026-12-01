@@ -34,6 +34,7 @@ data class PengaturanToko(
     val namaPemilik: String = "Pemilik",
     val userId: String = "",
     val userEmail: String = "",
+    val username: String = "",
     val autoSyncEnabled: Boolean = true,
     val lastSyncTime: Long = 0L
 )

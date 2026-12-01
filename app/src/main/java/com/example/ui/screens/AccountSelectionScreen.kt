@@ -288,7 +288,7 @@ fun AccountSelectionScreen(
                             .testTag("skip_login_button")
                     ) {
                         Text(
-                            text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Lewati Login untuk Sekarang",
+                            text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Skip Login (Sementara)",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
@@ -301,7 +301,7 @@ fun AccountSelectionScreen(
                     }
 
                     Text(
-                        text = "Masuk langsung dengan akun default Admin (PIN: 00000) & Test Kasir (PIN: 000000)",
+                        text = "Masuk langsung dengan akun default admin (PIN: 000000) & kasir Test (PIN: 000000)",
                         fontSize = 11.sp,
                         color = InkMuted,
                         textAlign = TextAlign.Center,

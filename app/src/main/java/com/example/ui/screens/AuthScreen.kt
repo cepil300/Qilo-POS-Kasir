@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,11 +26,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Visibility
@@ -46,6 +45,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -60,10 +60,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -87,6 +88,7 @@ import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMuted
 import com.example.ui.theme.MintContainer
+import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import kotlinx.coroutines.launch
@@ -96,43 +98,73 @@ private enum class AuthTab {
     REGISTER
 }
 
+private const val SHOW_SKIP_LOGIN_BUTTON = false
+
 @Composable
 fun AuthScreen(
-    onLoginSuccess: suspend (userId: String, email: String) -> Unit,
-    onRegisterSuccess: suspend (userId: String, email: String, namaToko: String) -> Unit,
+    onLoginSuccess: suspend (userId: String, email: String, username: String) -> Unit,
+    onRegisterSuccess: suspend (userId: String, email: String, namaToko: String, username: String) -> Unit,
+    onSkipLogin: suspend () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AuthTab.LOGIN) }
+    var loginIdentifier by rememberSaveable { mutableStateOf("") }
     var storeName by rememberSaveable { mutableStateOf("") }
+    var registerUsername by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var showPassword by rememberSaveable { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
+    var isSkipping by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val isSupabaseConfigured = remember { SupabaseManager.isConfigured() }
 
     fun submitAuth() {
         if (isLoading) return
         focusManager.clearFocus()
+        val cleanIdentifier = loginIdentifier.trim()
         val cleanEmail = email.trim()
         val cleanStore = storeName.trim()
+        val cleanUsername = registerUsername.trim().lowercase()
 
-        if (selectedTab == AuthTab.REGISTER && cleanStore.isBlank()) {
-            errorMessage = "Nama Toko / Kedai wajib diisi."
-            return
-        }
-        if (cleanEmail.isBlank() || !cleanEmail.contains("@") || !cleanEmail.contains(".")) {
-            errorMessage = "Masukkan alamat email yang valid."
-            return
+        if (selectedTab == AuthTab.LOGIN) {
+            if (cleanIdentifier.isBlank()) {
+                errorMessage = "Username atau email wajib diisi."
+                return
+            }
+            if (cleanIdentifier.contains("@") && !cleanIdentifier.contains(".")) {
+                errorMessage = "Masukkan alamat email yang valid."
+                return
+            }
+        } else {
+            if (cleanStore.isBlank()) {
+                errorMessage = "Nama Toko / Kedai wajib diisi."
+                return
+            }
+            if (!cleanUsername.matches(Regex("^[a-z0-9._-]{3,30}$"))) {
+                errorMessage = "Username minimal 3 karakter (huruf, angka, titik, _ atau -, tanpa spasi)."
+                return
+            }
+            if (cleanEmail.isNotBlank() && (!cleanEmail.contains("@") || !cleanEmail.contains("."))) {
+                errorMessage = "Masukkan alamat email yang valid atau kosongkan."
+                return
+            }
         }
         if (password.length < 6) {
             errorMessage = "Password minimal 6 karakter."
             return
+        }
+
+        val resolvedRegisterEmail = if (selectedTab == AuthTab.REGISTER && cleanEmail.isBlank()) {
+            "${cleanUsername}@qilopos.app"
+        } else {
+            cleanEmail
         }
 
         errorMessage = null
@@ -145,16 +177,26 @@ fun AuthScreen(
 
         scope.launch {
             if (selectedTab == AuthTab.LOGIN) {
-                val res = SupabaseManager.login(cleanEmail, password)
-                res.onSuccess { uid ->
-                    onLoginSuccess(uid, cleanEmail)
+                val res = SupabaseManager.login(
+                    identifier = cleanIdentifier,
+                    password = password,
+                    context = context
+                )
+                res.onSuccess { authData ->
+                    onLoginSuccess(authData.userId, authData.email, authData.username)
                 }.onFailure { err ->
-                    errorMessage = err.message ?: "Gagal masuk. Periksa email dan password Anda."
+                    errorMessage = err.message ?: "Gagal masuk. Periksa username/email dan password Anda."
                 }
             } else {
-                val res = SupabaseManager.register(cleanEmail, password, cleanStore)
-                res.onSuccess { uid ->
-                    onRegisterSuccess(uid, cleanEmail, cleanStore)
+                val res = SupabaseManager.register(
+                    email = resolvedRegisterEmail,
+                    password = password,
+                    namaToko = cleanStore,
+                    username = cleanUsername,
+                    context = context
+                )
+                res.onSuccess { authData ->
+                    onRegisterSuccess(authData.userId, authData.email, cleanStore, authData.username)
                 }.onFailure { err ->
                     errorMessage = err.message ?: "Gagal mendaftar toko baru."
                 }
@@ -167,18 +209,23 @@ fun AuthScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(CanvasWhite)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .background(Color.White)
             .testTag("auth_screen")
     ) {
         val isCompactHeight = maxHeight < 620.dp
+        val fixedTopSpacer = if (isCompactHeight) {
+            4.dp
+        } else {
+            ((maxHeight - 560.dp) / 2f).coerceIn(28.dp, 88.dp)
+        }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 16.dp else 28.dp),
-            contentAlignment = Alignment.Center
+                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 16.dp else 24.dp),
+            contentAlignment = Alignment.TopCenter
         ) {
             Column(
                 modifier = Modifier
@@ -187,7 +234,9 @@ fun AuthScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 14.dp else 20.dp)
             ) {
-                // Bagian Atas: Logo Qilo Kasir & POS selaras dengan Splash & Beranda
+                Spacer(modifier = Modifier.height(fixedTopSpacer))
+
+                // Bagian Atas: Logo Qilo Kasir & POS dengan posisi tetap
                 Image(
                     painter = painterResource(id = R.drawable.img_qilo_splash),
                     contentDescription = "Logo Qilo Kasir & POS",
@@ -195,15 +244,25 @@ fun AuthScreen(
                     modifier = Modifier
                         .fillMaxWidth(0.68f)
                         .widthIn(max = 240.dp)
-                        .heightIn(max = if (isCompactHeight) 82.dp else 110.dp)
+                        .height(if (isCompactHeight) 78.dp else 104.dp)
                 )
 
-                // Kartu Utama Berwarna Gradien Tema Beranda (Biru Qilo)
+                // Kartu Utama Minimalis (Login & Register)
                 AuthHeroFormCard(
                     selectedTab = selectedTab,
+                    loginIdentifier = loginIdentifier,
+                    onLoginIdentifierChange = {
+                        loginIdentifier = it
+                        errorMessage = null
+                    },
                     storeName = storeName,
                     onStoreNameChange = {
                         storeName = it
+                        errorMessage = null
+                    },
+                    username = registerUsername,
+                    onUsernameChange = { input ->
+                        registerUsername = input.filter { !it.isWhitespace() }.lowercase()
                         errorMessage = null
                     },
                     email = email,
@@ -233,7 +292,7 @@ fun AuthScreen(
                 ) {
                     TextButton(
                         onClick = { showForgotPasswordDialog = true },
-                        enabled = !isLoading,
+                        enabled = !isLoading && !isSkipping,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("auth_forgot_password_button")
@@ -255,7 +314,7 @@ fun AuthScreen(
                             }
                             errorMessage = null
                         },
-                        enabled = !isLoading,
+                        enabled = !isLoading && !isSkipping,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("auth_toggle_mode_button")
@@ -271,6 +330,60 @@ fun AuthScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+
+                    if (SHOW_SKIP_LOGIN_BUTTON) {
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        OutlinedButton(
+                            onClick = {
+                                if (!isLoading && !isSkipping) {
+                                    isSkipping = true
+                                    scope.launch {
+                                        try {
+                                            onSkipLogin()
+                                        } finally {
+                                            isSkipping = false
+                                        }
+                                    }
+                                }
+                            },
+                            enabled = !isLoading && !isSkipping,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, BorderLight),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color.White,
+                                contentColor = InkDark
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("auth_skip_login_button")
+                        ) {
+                            Text(
+                                text = if (isSkipping) "Memasuki Aplikasi..." else "Skip Login (Sementara)",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkDark
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Text(
+                            text = "Masuk sementara dengan admin (PIN: 000000) & kasir Test (PIN: 000000)",
+                            fontSize = 11.sp,
+                            color = InkMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp, start = 8.dp, end = 8.dp)
+                        )
+                    }
                 }
             }
         }
@@ -278,7 +391,7 @@ fun AuthScreen(
 
     if (showForgotPasswordDialog) {
         ForgotPasswordDialog(
-            initialEmail = email,
+            initialIdentifier = if (selectedTab == AuthTab.LOGIN) loginIdentifier else email,
             onDismiss = { showForgotPasswordDialog = false }
         )
     }
@@ -287,8 +400,12 @@ fun AuthScreen(
 @Composable
 private fun AuthHeroFormCard(
     selectedTab: AuthTab,
+    loginIdentifier: String,
+    onLoginIdentifierChange: (String) -> Unit,
     storeName: String,
     onStoreNameChange: (String) -> Unit,
+    username: String,
+    onUsernameChange: (String) -> Unit,
     email: String,
     onEmailChange: (String) -> Unit,
     password: String,
@@ -303,66 +420,43 @@ private fun AuthHeroFormCard(
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
-    val heroBrush = Brush.verticalGradient(
-        colors = listOf(EmeraldDeep, EmeraldPrimary)
-    )
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = Color.White,
-        unfocusedContainerColor = Color.White,
-        disabledContainerColor = Color.White.copy(alpha = 0.85f),
+        unfocusedContainerColor = SubtleGrayBg,
+        disabledContainerColor = SubtleGrayBg,
         focusedTextColor = InkDark,
         unfocusedTextColor = InkDark,
         disabledTextColor = InkMuted,
-        focusedBorderColor = Color.White,
-        unfocusedBorderColor = Color.White.copy(alpha = 0.75f),
-        cursorColor = EmeraldDeep,
+        focusedBorderColor = EmeraldPrimary,
+        unfocusedBorderColor = BorderLight,
+        cursorColor = EmeraldPrimary,
         focusedPlaceholderColor = InkMuted,
         unfocusedPlaceholderColor = InkMuted
     )
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
-        shadowElevation = 6.dp,
-        color = EmeraldPrimary,
+        shape = RoundedCornerShape(18.dp),
+        shadowElevation = 1.dp,
+        color = Color.White,
+        border = BorderStroke(1.dp, BorderLight),
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(heroBrush)
-                .padding(horizontal = 22.dp, vertical = 24.dp),
+                .padding(horizontal = 20.dp, vertical = 22.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            AnimatedContent(
-                targetState = selectedTab,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                label = "auth_card_header"
-            ) { tab ->
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = if (tab == AuthTab.LOGIN) "LOGIN AREA" else "DAFTAR TOKO BARU",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = if (tab == AuthTab.LOGIN) {
-                            "Masuk untuk membuka kasir & sinkronisasi toko"
-                        } else {
-                            "Buat akun pemilik agar data toko aman di cloud"
-                        },
-                        color = Color.White.copy(alpha = 0.88f),
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
+            if (selectedTab == AuthTab.REGISTER) {
+                Text(
+                    text = "Register",
+                    color = InkDark,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             if (!isSupabaseConfigured) {
@@ -397,9 +491,9 @@ private fun AuthHeroFormCard(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         text = "Nama Toko / Kedai",
-                        color = Color.White,
+                        color = InkMuted,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.Medium
                     )
                     OutlinedTextField(
                         value = storeName,
@@ -411,7 +505,7 @@ private fun AuthHeroFormCard(
                             Icon(
                                 imageVector = Icons.Filled.Storefront,
                                 contentDescription = null,
-                                tint = EmeraldDeep
+                                tint = EmeraldPrimary
                             )
                         },
                         keyboardOptions = KeyboardOptions(
@@ -428,49 +522,122 @@ private fun AuthHeroFormCard(
                             .testTag("auth_store_name_input")
                     )
                 }
-            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Email",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                OutlinedTextField(
-                    value = email,
-                    onValueChange = onEmailChange,
-                    enabled = !isLoading,
-                    singleLine = true,
-                    placeholder = { Text("owner@kedaianda.com") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Email,
-                            contentDescription = null,
-                            tint = EmeraldDeep
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Email,
-                        imeAction = ImeAction.Next
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("auth_email_input")
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Username",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = onUsernameChange,
+                        enabled = !isLoading,
+                        singleLine = true,
+                        placeholder = { Text("Contoh: kopiqilo") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.AlternateEmail,
+                                contentDescription = null,
+                                tint = EmeraldPrimary
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_username_input")
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Email (Opsional)",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = onEmailChange,
+                        enabled = !isLoading,
+                        singleLine = true,
+                        placeholder = {
+                            val fallbackPreview = if (username.isNotBlank()) "${username}@qilopos.app" else "owner@kedaianda.com"
+                            Text(fallbackPreview)
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Email,
+                                contentDescription = null,
+                                tint = EmeraldPrimary
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Email,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_email_input")
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Username / Email",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OutlinedTextField(
+                        value = loginIdentifier,
+                        onValueChange = onLoginIdentifierChange,
+                        enabled = !isLoading,
+                        singleLine = true,
+                        placeholder = { Text("Username") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Person,
+                                contentDescription = null,
+                                tint = EmeraldPrimary
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Text,
+                            imeAction = ImeAction.Next
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_email_input")
+                    )
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "Password",
-                    color = Color.White,
+                    color = InkMuted,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.Medium
                 )
                 OutlinedTextField(
                     value = password,
@@ -482,7 +649,7 @@ private fun AuthHeroFormCard(
                         Icon(
                             imageVector = Icons.Filled.Lock,
                             contentDescription = null,
-                            tint = EmeraldDeep
+                            tint = EmeraldPrimary
                         )
                     },
                     trailingIcon = {
@@ -547,55 +714,45 @@ private fun AuthHeroFormCard(
                     color = MintContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = EmeraldDeep
-                        )
-                        Text(
-                            text = statusMessage,
-                            color = EmeraldDeep,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    Text(
+                        text = statusMessage,
+                        color = EmeraldDeep,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
                 }
             }
-
-            Spacer(modifier = Modifier.height(2.dp))
 
             Button(
                 onClick = onSubmit,
                 enabled = !isLoading,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = EmeraldDeep,
-                    disabledContainerColor = Color.White.copy(alpha = 0.7f),
-                    disabledContentColor = EmeraldDeep.copy(alpha = 0.6f)
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White,
+                    disabledContainerColor = EmeraldPrimary.copy(alpha = 0.55f),
+                    disabledContentColor = Color.White.copy(alpha = 0.85f)
                 ),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
+                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(48.dp)
                     .testTag("auth_submit_button")
             ) {
                 if (isLoading) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(20.dp),
                         strokeWidth = 2.dp,
-                        color = EmeraldDeep
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = if (selectedTab == AuthTab.LOGIN) "Memproses Login..." else "Mendaftarkan Toko...",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
                     )
                 } else {
                     Icon(
@@ -609,9 +766,9 @@ private fun AuthHeroFormCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (selectedTab == AuthTab.LOGIN) "Masuk ke Kasir" else "Buat Akun & Mulai",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        text = if (selectedTab == AuthTab.LOGIN) "Masuk" else "Buat Akun",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
                     )
                 }
             }
@@ -621,11 +778,12 @@ private fun AuthHeroFormCard(
 
 @Composable
 private fun ForgotPasswordDialog(
-    initialEmail: String,
+    initialIdentifier: String,
     onDismiss: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var resetEmail by remember { mutableStateOf(initialEmail.trim()) }
+    val context = LocalContext.current
+    var resetIdentifier by remember { mutableStateOf(initialIdentifier.trim()) }
     var isSending by remember { mutableStateOf(false) }
     var feedbackError by remember { mutableStateOf<String?>(null) }
     var feedbackSuccess by remember { mutableStateOf<String?>(null) }
@@ -643,22 +801,22 @@ private fun ForgotPasswordDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Masukkan email akun yang terdaftar untuk menerima tautan reset password.",
+                    text = "Masukkan username atau email akun yang terdaftar untuk menerima tautan reset password.",
                     fontSize = 13.sp,
                     color = InkMuted
                 )
                 OutlinedTextField(
-                    value = resetEmail,
+                    value = resetIdentifier,
                     onValueChange = {
-                        resetEmail = it
+                        resetIdentifier = it
                         feedbackError = null
                         feedbackSuccess = null
                     },
                     enabled = !isSending,
                     singleLine = true,
-                    label = { Text("Email Terdaftar") },
-                    placeholder = { Text("owner@kedaianda.com") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    label = { Text("Username / Email Terdaftar") },
+                    placeholder = { Text("Username") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = EmeraldPrimary,
@@ -707,18 +865,18 @@ private fun ForgotPasswordDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val clean = resetEmail.trim()
-                    if (clean.isBlank() || !clean.contains("@") || !clean.contains(".")) {
-                        feedbackError = "Masukkan alamat email yang valid."
+                    val clean = resetIdentifier.trim()
+                    if (clean.isBlank() || (clean.contains("@") && !clean.contains("."))) {
+                        feedbackError = "Masukkan username atau alamat email yang valid."
                         return@Button
                     }
                     isSending = true
                     feedbackError = null
                     feedbackSuccess = null
                     scope.launch {
-                        val res = SupabaseManager.sendPasswordResetEmail(clean)
-                        res.onSuccess {
-                            feedbackSuccess = "Tautan reset password telah dikirim ke $clean. Periksa kotak masuk atau folder spam."
+                        val res = SupabaseManager.sendPasswordResetEmail(clean, context)
+                        res.onSuccess { sentToEmail ->
+                            feedbackSuccess = "Tautan reset password telah dikirim ke $sentToEmail. Periksa kotak masuk atau folder spam."
                         }.onFailure { err ->
                             feedbackError = err.message ?: "Gagal mengirim email reset password."
                         }

@@ -270,8 +270,6 @@ fun PengaturanScreen(
                             onOpenOwnerPinSettings = { viewModel.openOwnerPinSettings() },
                             onVerifyResetPin = viewModel::verifyOwnerPin,
                             onShowFeedback = viewModel::showFeedback,
-                            onSyncCloudNow = viewModel::syncCloudNow,
-                            onLogoutCloudAccount = { viewModel.logoutCloudAccount(onCloudLoggedOut) },
                             onLogout = onLogout,
                             modifier = Modifier
                                 .weight(1f)
@@ -310,8 +308,6 @@ fun PengaturanScreen(
                             onOpenOwnerPinSettings = { viewModel.openOwnerPinSettings() },
                             onVerifyResetPin = viewModel::verifyOwnerPin,
                             onShowFeedback = viewModel::showFeedback,
-                            onSyncCloudNow = viewModel::syncCloudNow,
-                            onLogoutCloudAccount = { viewModel.logoutCloudAccount(onCloudLoggedOut) },
                             onLogout = onLogout,
                             modifier = Modifier
                                 .weight(0.38f)
@@ -387,14 +383,11 @@ private fun SettingsOverviewList(
     onOpenOwnerPinSettings: () -> Unit,
     onVerifyResetPin: (String) -> Boolean,
     onShowFeedback: (String) -> Unit,
-    onSyncCloudNow: () -> Unit,
-    onLogoutCloudAccount: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showExitConfirmDialog by remember { mutableStateOf(false) }
-    var showCloudLogoutDialog by remember { mutableStateOf(false) }
     var showResetPinDialog by remember { mutableStateOf(false) }
     var resetPinInput by remember { mutableStateOf("") }
     var resetPinError by remember { mutableStateOf<String?>(null) }
@@ -419,113 +412,20 @@ private fun SettingsOverviewList(
         // Section: AKUN & SINKRONISASI CLOUD (BACKOFFICE)
         item {
             SettingsSectionGroup(title = "AKUN & SINKRONISASI CLOUD (BACKOFFICE)") {
+                val accountLabel = when {
+                    p.username.isNotBlank() && p.userEmail.isNotBlank() -> "@${p.username} • ${p.userEmail}"
+                    p.userEmail.isNotBlank() -> p.userEmail
+                    p.username.isNotBlank() -> "@${p.username}"
+                    else -> "Belum masuk akun"
+                }
                 SettingsRowItem(
                     icon = Icons.Outlined.CloudSync,
                     title = "Akun & Sinkronisasi Cloud",
-                    subtitle = "${p.userEmail.ifBlank { "Belum masuk akun" }} • $lastCloudSyncSubtitle",
+                    subtitle = "$accountLabel • $lastCloudSyncSubtitle",
                     isSelected = selectedPage == PengaturanPage.CLOUD_SYNC,
                     onClick = { onSelectPage(PengaturanPage.CLOUD_SYNC) },
                     testTag = "settings_row_cloud_sync"
                 )
-                SettingsRowDivider()
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = p.userEmail.ifBlank { "Belum login akun toko" },
-                                color = InkDark,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = lastCloudSyncSubtitle,
-                                color = InkMuted,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = if (p.autoSyncEnabled) MintContainer else SubtleGrayBg
-                        ) {
-                            Text(
-                                text = if (p.autoSyncEnabled) "Auto-Sync Aktif" else "Manual",
-                                color = if (p.autoSyncEnabled) EmeraldDeep else InkMuted,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onSyncCloudNow,
-                            enabled = !uiState.isSyncingCloud && p.userId.isNotBlank(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = EmeraldPrimary,
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_cloud_sync_now_button")
-                        ) {
-                            if (uiState.isSyncingCloud) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = Color.White
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Menyinkronkan...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.Sync,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Sinkronkan Sekarang", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-
-                        Button(
-                            onClick = { showCloudLogoutDialog = true },
-                            enabled = !uiState.isLoggingOutCloud && p.userId.isNotBlank(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = TerracottaRed,
-                                contentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("settings_cloud_logout_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Logout,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Logout Akun", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
             }
         }
 
@@ -697,7 +597,7 @@ private fun SettingsOverviewList(
                 SettingsRowItem(
                     icon = Icons.Outlined.Info,
                     title = "Tentang Aplikasi",
-                    subtitle = "Versi Terinstal: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                    subtitle = "Versi Terinstal: v${BuildConfig.VERSION_NAME}",
                     isSelected = selectedPage == PengaturanPage.TENTANG_APLIKASI,
                     onClick = { onSelectPage(PengaturanPage.TENTANG_APLIKASI) },
                     testTag = "settings_row_tentang_aplikasi"
@@ -962,34 +862,6 @@ private fun SettingsOverviewList(
             }
         )
     }
-
-    if (showCloudLogoutDialog) {
-        AlertDialog(
-            onDismissRequest = { showCloudLogoutDialog = false },
-            containerColor = CanvasWhite,
-            title = { Text("Logout Akun Toko?", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Anda akan keluar dari akun ${p.userEmail}. Data lokal tetap tersimpan, dan Anda perlu masuk ulang untuk melanjutkan sinkronisasi cloud.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showCloudLogoutDialog = false
-                        onLogoutCloudAccount()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
-                    modifier = Modifier.testTag("confirm_cloud_logout_button")
-                ) {
-                    Text("Logout Akun", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCloudLogoutDialog = false }) {
-                    Text("Batal", color = InkMuted)
-                }
-            }
-        )
-    }
 }
 
 @Composable
@@ -1198,7 +1070,7 @@ private fun CloudSyncPanel(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Email Akun Terdaftar",
+                            text = if (p.username.isNotBlank()) "Akun Terdaftar (@${p.username})" else "Email Akun Terdaftar",
                             color = InkMuted,
                             fontSize = 12.sp
                         )

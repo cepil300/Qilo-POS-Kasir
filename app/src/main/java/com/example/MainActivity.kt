@@ -217,6 +217,14 @@ class MainActivity : FragmentActivity() {
             var isSessionUnlocked by rememberSaveable { mutableStateOf(false) }
             var isBerandaStatusBarVisible by remember { mutableStateOf(false) }
             val isAuthenticatedCloud = pengaturan.userId.isNotBlank()
+            var didStartupCloudSync by rememberSaveable(pengaturan.userId) { mutableStateOf(false) }
+
+            LaunchedEffect(pengaturanOrNull != null, pengaturan.userId, pengaturan.autoSyncEnabled) {
+                if (pengaturanOrNull != null && !didStartupCloudSync && isAuthenticatedCloud) {
+                    didStartupCloudSync = true
+                    repository.syncOnAppOpenIfAuthenticated()
+                }
+            }
 
             LaunchedEffect(Unit) {
                 if (showSplash) {
@@ -255,10 +263,11 @@ class MainActivity : FragmentActivity() {
                         accentTheme = accentTheme
                     ) {
                         AuthScreen(
-                            onLoginSuccess = { uid, email ->
+                            onLoginSuccess = { uid, email, username ->
                                 val syncRes = repository.completeCloudLogin(
                                     userId = uid,
-                                    email = email
+                                    email = email,
+                                    username = username
                                 )
                                 syncRes.onSuccess {
                                     Toast.makeText(
@@ -275,15 +284,25 @@ class MainActivity : FragmentActivity() {
                                 }
                                 isSessionUnlocked = true
                             },
-                            onRegisterSuccess = { uid, email, namaToko ->
+                            onRegisterSuccess = { uid, email, namaToko, username ->
                                 repository.completeCloudRegister(
                                     userId = uid,
                                     email = email,
-                                    namaToko = namaToko
+                                    namaToko = namaToko,
+                                    username = username
                                 )
                                 Toast.makeText(
                                     context,
                                     "Akun toko '$namaToko' berhasil dibuat!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                isSessionUnlocked = true
+                            },
+                            onSkipLogin = {
+                                repository.skipLoginWithDefaultAccounts()
+                                Toast.makeText(
+                                    context,
+                                    "Masuk sebagai admin (PIN: 000000) • Kasir Test (PIN: 000000)",
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 isSessionUnlocked = true
