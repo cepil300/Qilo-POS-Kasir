@@ -1,3 +1,7 @@
+## v1.0.14 (2026-12-01)
+
+- Fitur baru: Mengimplementasikan email synchronization dan auth states
+
 ## v1.0.13 (2026-12-01)
 
 - Fitur baru: Mengimplementasikan password recovery via deep link
