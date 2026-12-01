@@ -1,3 +1,7 @@
+## v1.0.16 (2026-12-01)
+
+- Fitur baru: Menambahkan navigation dan icons ke BerandaScreen
+
 ## v1.0.15 (2026-12-01)
 
 - Fitur baru: Menambahkan email verification dan sync logic
