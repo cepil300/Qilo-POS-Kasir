@@ -7,7 +7,19 @@
     <img src="https://img.shields.io/badge/Platform-Android%20%26%20Web-00A2E8?style=flat-square" alt="Platform" />
     <img src="https://img.shields.io/badge/Architecture-100%25%20Offline--First-00E5A3?style=flat-square" alt="Offline-First" />
     <img src="https://img.shields.io/badge/UI-Landscape%20Optimized-0E1E38?style=flat-square" alt="Landscape UI" />
+    <img src="https://img.shields.io/github/v/release/cepil300/Qilo-POS-Kasir?label=Versi%20Terbaru&color=00E5A3&style=flat-square" alt="Latest Release" />
   </p>
+
+  <br />
+
+  <!-- Tombol Download Versi Terbaru -->
+  <a href="https://github.com/cepil300/Qilo-POS-Kasir/releases/latest">
+    <img src="https://img.shields.io/badge/Download_APK-Versi_Terbaru-00E5A3?style=for-the-badge&logo=android&logoColor=0E1E38" alt="Download Versi Terbaru Qilo" height="45" />
+  </a>
+  &nbsp;
+  <a href="https://github.com/Ucepil300/Qilo-POS-Kasir/releases">
+    <img src="https://img.shields.io/badge/Riwayat_Rilis-All_Releases-0E1E38?style=for-the-badge&logo=github&logoColor=FFFFFF" alt="Semua Rilis Qilo" height="45" />
+  </a>
 </div>
 
 ---
@@ -87,3 +99,6 @@ Berbeda dari aplikasi kasir konvensional yang sekadar mencatat transaksi atau me
 
 ---
 
+## Lisensi
+
+Hak Cipta © 2026 **Qilo POS**. Seluruh hak cipta dilindungi undang-undang.
