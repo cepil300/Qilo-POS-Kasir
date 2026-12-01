@@ -1,14 +1,19 @@
 package com.example
 
+import com.example.data.remote.AddOnSyncDto
 import com.example.data.remote.BahanBakuSyncDto
+import com.example.data.remote.HoldOrderSyncDto
 import com.example.data.remote.KaryawanSyncDto
 import com.example.data.remote.KategoriSyncDto
-import com.example.data.remote.ProfileDto
-
+import com.example.data.remote.LogStokSyncDto
+import com.example.data.remote.MenuAddOnCrossRefSyncDto
 import com.example.data.remote.MenuSyncDto
 import com.example.data.remote.PengeluaranKasSyncDto
+import com.example.data.remote.ProfileDto
 import com.example.data.remote.ProfileReadDto
+import com.example.data.remote.ResepAddOnSyncDto
 import com.example.data.remote.ResepMenuSyncDto
+import com.example.data.remote.ShiftKasirSyncDto
 import com.example.data.remote.SupabaseManager
 import com.example.data.remote.SupabaseTimestampHelper
 import com.example.data.remote.TransaksiSyncDto
@@ -574,5 +579,150 @@ class SupabaseSyncResilienceTest {
         assertEquals(25000L, kasDto.nominal)
         assertEquals("Cash", kasDto.metodePembayaran)
         assertTrue(kasDto.waktu > 1_700_000_000_000L)
+    }
+
+    @Test
+    fun addOnsShiftsLogStokHoldOrdersAndDeviceProfileFields_decodeTransformAndAdaptCleanly() {
+        // 1. AddOn, ResepAddOn, & MenuAddOnCrossRef
+        val addOn = json.decodeFromString<AddOnSyncDto>(
+            """{"id":"ao-1","user_id":"u-1","local_id":3,"nama":"Oat Milk","harga_tambahan":7000.0,"is_active":true,"updated_at":"2026-12-01T10:00:00Z"}"""
+        )
+        assertEquals("Oat Milk", addOn.nama)
+        assertEquals(7000L, addOn.hargaTambahan)
+        assertTrue(addOn.updatedAt > 1_700_000_000_000L)
+
+        val resepAddOn = json.decodeFromString<ResepAddOnSyncDto>(
+            """{"id":"rao-1","user_id":"u-1","add_on_id":"ao-1","bahan_baku_id":"bh-1","jumlah_pakai":120.0}"""
+        )
+        assertEquals(120.0, resepAddOn.jumlahPakai, 1e-6)
+
+        val crossRef = json.decodeFromString<MenuAddOnCrossRefSyncDto>(
+            """{"id":"ref-1","user_id":"u-1","menu_id":"m-1","add_on_id":"ao-1"}"""
+        )
+        assertEquals("m-1", crossRef.menuId)
+        assertEquals("ao-1", crossRef.addOnId)
+        assertEquals(
+            SupabaseManager.deterministicResepAddOnId("u-1", "ao-1", "bh-1"),
+            SupabaseManager.deterministicResepAddOnId("u-1", "ao-1", "bh-1")
+        )
+        assertEquals(
+            SupabaseManager.deterministicMenuAddOnId("u-1", "m-1", "ao-1"),
+            SupabaseManager.deterministicMenuAddOnId("u-1", "m-1", "ao-1")
+        )
+
+        // 2. ShiftKasir: waktu_tutup = 0L omitted in ISO mode while waktu_buka converts to ISO
+        val shiftDto = ShiftKasirSyncDto(
+            id = SupabaseManager.deterministicRemoteId("shift_kasir", "u-1", 4L),
+            userId = "u-1",
+            localId = 4L,
+            namaKasir = "Siti",
+            waktuBuka = 1796081000000L,
+            waktuTutup = 0L,
+            modalAwal = 200000L,
+            status = "BUKA",
+            updatedAt = 1796081000000L
+        )
+        val rawShift = json.encodeToJsonElement(shiftDto).jsonObject
+        val sExcluded = mutableSetOf<String>()
+        val sIso = mutableSetOf<String>()
+        val sInt = mutableSetOf<String>()
+        var sRow = SupabaseManager.transformRowForTable("shift_kasir", rawShift, sExcluded, sIso, sInt)
+        assertTrue(
+            SupabaseManager.adaptSchemaStateFromError(
+                "shift_kasir",
+                sRow,
+                """date/time field value out of range: "0"""",
+                sExcluded,
+                sIso,
+                sInt
+            )
+        )
+        assertTrue(
+            SupabaseManager.adaptSchemaStateFromError(
+                "shift_kasir",
+                sRow,
+                """date/time field value out of range: "1796081000000"""",
+                sExcluded,
+                sIso,
+                sInt
+            )
+        )
+        sRow = SupabaseManager.transformRowForTable("shift_kasir", rawShift, sExcluded, sIso, sInt)
+        assertFalse(sRow.containsKey("waktu_tutup"))
+        assertEquals(
+            SupabaseTimestampHelper.formatIsoUtc(1796081000000L),
+            sRow["waktu_buka"]?.jsonPrimitive?.content
+        )
+
+        // 3. LogStok: numeric item_id decodes cleanly to String via FlexibleStringSerializer & drops on UUID mismatch
+        val logStok = json.decodeFromString<LogStokSyncDto>(
+            """
+            {
+              "id": "ls-1",
+              "user_id": "u-1",
+              "local_id": 8,
+              "item_id": 15,
+              "nama_item": "Biji Kopi",
+              "satuan": "gram",
+              "tipe_aksi": "RESTOCK",
+              "kategori_item": "Bahan Baku",
+              "jumlah_tambah": 1000.0,
+              "stok_sebelum": 200.0,
+              "stok_sesudah": 1200.0,
+              "total_harga_beli": 185000,
+              "waktu": "2026-12-01T11:00:00Z"
+            }
+            """.trimIndent()
+        )
+        assertEquals("15", logStok.itemId)
+        assertEquals(185000L, logStok.totalHargaBeli)
+        assertTrue(logStok.waktu > 1_700_000_000_000L)
+
+        // 4. HoldOrder decodes cleanly
+        val holdOrder = json.decodeFromString<HoldOrderSyncDto>(
+            """
+            {
+              "id": "hold-1",
+              "user_id": "u-1",
+              "local_id": 2,
+              "nama_pelanggan_atau_meja": "Meja 4",
+              "waktu_hold": "2026-12-01T11:30:00Z",
+              "items_json": "[{\"menuId\":1,\"namaMenu\":\"Latte\",\"hargaMenu\":25000,\"addOnIds\":[],\"addOnsSummary\":\"\",\"hargaTambahanAddOn\":0,\"catatan\":\"Less sugar\",\"qty\":1}]",
+              "total_estimasi": 25000,
+              "catatan": "Latte: Less sugar"
+            }
+            """.trimIndent()
+        )
+        assertEquals("Meja 4", holdOrder.namaPelangganAtauMeja)
+        assertEquals(25000L, holdOrder.totalEstimasi)
+        assertTrue(holdOrder.waktuHold > 1_700_000_000_000L)
+
+        // 5. ProfileDto includes backup & role device settings and never emits local image paths
+        val profileObj = json.encodeToJsonElement(
+            ProfileDto(
+                id = "u-1",
+                namaToko = "Kedai Qilo",
+                backupFolderUri = "content://com.android.externalstorage/tree/primary%3AQiloBackup",
+                backupFolderLabel = "QiloBackup",
+                lastBackupAt = 0L,
+                activeRole = "KARYAWAN",
+                activeKaryawanNama = "Siti",
+                updatedAt = 1796081000000L
+            )
+        ).jsonObject
+        assertFalse(profileObj.containsKey("logo_path"))
+        assertFalse(profileObj.containsKey("qris_image_path"))
+        val pIso = mutableSetOf("last_backup_at", "updated_at")
+        val transformedProfile = SupabaseManager.transformRowForTable(
+            table = "profiles",
+            rawRow = profileObj,
+            excludedCols = emptySet(),
+            isoCols = pIso,
+            intCols = emptySet()
+        )
+        assertFalse(transformedProfile.containsKey("last_backup_at"))
+        assertEquals("KARYAWAN", transformedProfile["active_role"]?.jsonPrimitive?.content)
+        assertEquals("Siti", transformedProfile["active_karyawan_nama"]?.jsonPrimitive?.content)
+        assertEquals("QiloBackup", transformedProfile["backup_folder_label"]?.jsonPrimitive?.content)
     }
 }

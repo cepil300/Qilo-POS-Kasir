@@ -61,6 +61,12 @@ interface BahanBakuDao {
     @Query("SELECT * FROM log_stok ORDER BY waktu DESC")
     fun getAllLogStok(): Flow<List<LogStok>>
 
+    @Query("SELECT * FROM log_stok ORDER BY id ASC")
+    suspend fun getAllLogStokOnce(): List<LogStok>
+
+    @Query("SELECT * FROM log_stok WHERE waktu >= :sinceMillis ORDER BY id ASC")
+    suspend fun getLogStokSinceOnce(sinceMillis: Long): List<LogStok>
+
     @Query("SELECT * FROM log_stok WHERE waktu >= :startTime AND waktu <= :endTime ORDER BY waktu DESC")
     fun getLogStokByPeriod(startTime: Long, endTime: Long): Flow<List<LogStok>>
 

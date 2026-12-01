@@ -689,12 +689,24 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
     fun resumeHoldOrder(holdOrder: HoldOrder) {
         val currentState = uiState.value
         val menuMap = currentState.menuCards.associate { it.menuWithResep.menu.id to it.menuWithResep }
+        val menuByName = currentState.menuCards.associate {
+            it.menuWithResep.menu.nama.trim().lowercase() to it.menuWithResep
+        }
         val addOnMap = currentState.allAddOns.associateBy { it.addOn.id }
+        val addOnByName = currentState.allAddOns.associateBy { it.addOn.nama.trim().lowercase() }
         val drafts = HoldOrderItemDraft.fromJson(holdOrder.itemsJson)
 
         val restoredCart = drafts.mapNotNull { draft ->
-            val menu = menuMap[draft.menuId] ?: return@mapNotNull null
-            val addOns = draft.addOnIds.mapNotNull { addOnMap[it] }
+            val menu = menuMap[draft.menuId]
+                ?: menuByName[draft.namaMenu.trim().lowercase()]
+                ?: return@mapNotNull null
+            val addOnsById = draft.addOnIds.mapNotNull { addOnMap[it] }
+            val addOns = if (addOnsById.isNotEmpty() || draft.addOnsSummary.isBlank()) {
+                addOnsById
+            } else {
+                draft.addOnsSummary.split(",")
+                    .mapNotNull { addOnByName[it.trim().lowercase()] }
+            }
             CartItem(
                 menuWithResep = menu,
                 selectedAddOns = addOns,
@@ -712,10 +724,14 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             .getOrDefault(DiscountType.NOMINAL)
         val restoredOrderType = OrderType.fromLabel(holdOrder.tipePesanan)
 
+        viewModelScope.launch {
+            repository.deleteHoldOrder(holdOrder)
+        }
+
         draftState.update {
             it.copy(
                 cartItems = restoredCart,
-                activeHoldOrderId = holdOrder.id,
+                activeHoldOrderId = null,
                 namaPelangganAktif = holdOrder.namaPelangganAtauMeja,
                 tipePesanan = restoredOrderType,
                 nomorMejaInput = if (restoredOrderType == OrderType.DINE_IN) holdOrder.nomorMeja else "",

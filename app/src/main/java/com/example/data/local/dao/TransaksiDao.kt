@@ -73,6 +73,12 @@ interface TransaksiDao {
     @Query("SELECT * FROM hold_order ORDER BY waktuHold DESC")
     fun getAllHoldOrders(): Flow<List<HoldOrder>>
 
+    @Query("SELECT * FROM hold_order ORDER BY id ASC")
+    suspend fun getAllHoldOrdersOnce(): List<HoldOrder>
+
+    @Query("SELECT * FROM hold_order WHERE id = :id LIMIT 1")
+    suspend fun getHoldOrderById(id: Long): HoldOrder?
+
     @Insert
     suspend fun insertHoldOrder(holdOrder: HoldOrder): Long
 

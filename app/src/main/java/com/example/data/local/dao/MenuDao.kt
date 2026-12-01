@@ -57,6 +57,22 @@ interface MenuDao {
     @Query("SELECT * FROM add_on WHERE id IN (:ids)")
     suspend fun getAddOnsWithResepByIds(ids: List<Long>): List<AddOnWithResep>
 
+    @Query("SELECT * FROM add_on ORDER BY id ASC")
+    suspend fun getAllAddOnsOnce(): List<AddOn>
+
+    @Transaction
+    @Query("SELECT * FROM add_on ORDER BY id ASC")
+    suspend fun getAllAddOnsWithResepOnce(): List<AddOnWithResep>
+
+    @Query("SELECT * FROM add_on WHERE id = :addOnId")
+    suspend fun getAddOnById(addOnId: Long): AddOn?
+
+    @Query("SELECT * FROM resep_add_on ORDER BY id ASC")
+    suspend fun getAllResepAddOnOnce(): List<ResepAddOn>
+
+    @Query("SELECT * FROM menu_add_on_cross_ref")
+    suspend fun getAllMenuAddOnCrossRefOnce(): List<MenuAddOnCrossRef>
+
     @Insert
     suspend fun insertMenu(menu: Menu): Long
 

@@ -19,6 +19,9 @@ interface ShiftDao {
     @Query("SELECT * FROM shift_kasir ORDER BY waktuBuka DESC")
     fun getAllShifts(): Flow<List<ShiftKasir>>
 
+    @Query("SELECT * FROM shift_kasir ORDER BY id ASC")
+    suspend fun getAllShiftsOnce(): List<ShiftKasir>
+
     @Query("SELECT * FROM shift_kasir WHERE status = 'TUTUP' ORDER BY waktuTutup DESC LIMIT :limit")
     fun getRecentClosedShifts(limit: Int = 20): Flow<List<ShiftKasir>>
 

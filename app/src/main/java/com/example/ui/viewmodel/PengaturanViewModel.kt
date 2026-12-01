@@ -847,7 +847,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 val info = saveResult.backupInfo
                 val updated = currentPengaturan.copy(lastBackupAt = info.createdAt)
                 autoSaveJob?.cancel()
-                repository.savePengaturan(updated)
+                repository.saveUserPengaturan(updated)
                 val list = withContext(Dispatchers.IO) { DatabaseBackupHelper.listBackups(context) }
                 val message = if (saveResult.fallbackReason != null) {
                     "${saveResult.fallbackReason} File: ${info.fileName} (${saveResult.savedLocationLabel})"
