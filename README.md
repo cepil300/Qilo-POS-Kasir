@@ -87,6 +87,3 @@ Berbeda dari aplikasi kasir konvensional yang sekadar mencatat transaksi atau me
 
 ---
 
-## Lisensi
-
-Hak Cipta © 2026 **Qilo POS**. Seluruh hak cipta dilindungi undang-undang.
