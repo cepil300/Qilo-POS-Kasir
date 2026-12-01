@@ -2,6 +2,7 @@ package com.example.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 @Entity(tableName = "log_stok")
 data class LogStok(
@@ -15,5 +16,6 @@ data class LogStok(
     val stokSebelum: Double,
     val stokSesudah: Double,
     val totalHargaBeli: Long,
-    val waktu: Long = System.currentTimeMillis()
+    val waktu: Long = System.currentTimeMillis(),
+    val cloudId: String = UUID.randomUUID().toString()
 )

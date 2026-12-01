@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface ShiftDao {
 
+    @Query("SELECT * FROM shift_kasir WHERE status = 'BUKA' AND (deviceId = :deviceId OR deviceId = '') ORDER BY waktuBuka DESC LIMIT 1")
+    fun observeActiveShift(deviceId: String): Flow<ShiftKasir?>
+
+    @Query("SELECT * FROM shift_kasir WHERE status = 'BUKA' AND (deviceId = :deviceId OR deviceId = '') ORDER BY waktuBuka DESC LIMIT 1")
+    suspend fun getActiveShiftOnce(deviceId: String): ShiftKasir?
+
     @Query("SELECT * FROM shift_kasir WHERE status = 'BUKA' ORDER BY waktuBuka DESC LIMIT 1")
     fun observeActiveShift(): Flow<ShiftKasir?>
 

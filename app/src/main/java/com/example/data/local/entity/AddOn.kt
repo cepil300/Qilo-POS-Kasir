@@ -12,7 +12,8 @@ data class AddOn(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val nama: String,
     val hargaTambahan: Long,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(

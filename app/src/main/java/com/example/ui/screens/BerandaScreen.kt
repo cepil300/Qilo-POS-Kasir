@@ -99,6 +99,7 @@ import com.example.ui.theme.MintContainer
 import com.example.ui.theme.MintIndicator
 import com.example.ui.theme.NeutralChipSurface
 import com.example.ui.theme.SubtleGrayBg
+import com.example.ui.components.NegativeStockWarningCard
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.viewmodel.BerandaActivityItem
@@ -175,10 +176,36 @@ fun BerandaScreen(
                         onOpenSettings = onOpenSettings,
                         onStatusCardClick = {
                             onNavigateTab(
-                                if (uiState.lowStockCount > 0) PosNavTab.STOK else PosNavTab.KASIR
+                                if (uiState.lowStockCount > 0 || uiState.negativeStockWarnings.isNotEmpty()) {
+                                    PosNavTab.STOK
+                                } else {
+                                    PosNavTab.KASIR
+                                }
                             )
                         }
                     )
+                }
+
+                if (uiState.negativeStockWarnings.isNotEmpty()) {
+                    item(key = "beranda_negative_stock_warning") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (isPortrait) 16.dp else 20.dp),
+                            contentAlignment = if (uiState.isKaryawanMode) Alignment.TopCenter else Alignment.CenterStart
+                        ) {
+                            NegativeStockWarningCard(
+                                items = uiState.negativeStockWarnings,
+                                actionLabel = "Cek Stok",
+                                onActionClick = { onNavigateTab(PosNavTab.STOK) },
+                                modifier = if (uiState.isKaryawanMode) {
+                                    Modifier.widthIn(max = 600.dp)
+                                } else {
+                                    Modifier.fillMaxWidth()
+                                }
+                            )
+                        }
+                    }
                 }
 
                 if (uiState.isKaryawanMode) {

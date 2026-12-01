@@ -2,6 +2,7 @@ package com.example.data.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 @Entity(tableName = "shift_kasir")
 data class ShiftKasir(
@@ -19,7 +20,10 @@ data class ShiftKasir(
     val jumlahTransaksi: Int = 0,
     val status: String = "BUKA", // "BUKA" atau "TUTUP"
     val catatanBuka: String = "",
-    val catatanTutup: String = ""
+    val catatanTutup: String = "",
+    val cloudId: String = UUID.randomUUID().toString(),
+    val deviceId: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 data class ShiftLiveSummary(

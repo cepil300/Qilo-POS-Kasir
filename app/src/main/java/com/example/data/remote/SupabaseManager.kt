@@ -3,6 +3,7 @@ package com.example.data.remote
 import android.content.Context
 import com.example.BuildConfig
 import com.example.data.local.entity.AddOn
+import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.HoldOrderItemDraft
@@ -11,8 +12,10 @@ import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.Menu
+import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
@@ -26,10 +29,25 @@ import io.github.jan.supabase.gotrue.auth
 import io.github.jan.supabase.gotrue.providers.builtin.Email
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.postgrest.rpc
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.serializer.KotlinXSerializer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -42,6 +60,7 @@ import kotlinx.serialization.descriptors.SerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -224,8 +243,6 @@ data class ProfileDto(
     @SerialName("backup_folder_label") val backupFolderLabel: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("last_backup_at") val lastBackupAt: Long = 0L,
-    @SerialName("active_role") val activeRole: String = "OWNER",
-    @SerialName("active_karyawan_nama") val activeKaryawanNama: String = "Pemilik",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
 )
@@ -262,8 +279,6 @@ data class ProfileReadDto(
     @SerialName("backup_folder_label") val backupFolderLabel: String? = null,
     @Serializable(with = FlexibleNullableEpochMillisSerializer::class)
     @SerialName("last_backup_at") val lastBackupAt: Long? = null,
-    @SerialName("active_role") val activeRole: String? = null,
-    @SerialName("active_karyawan_nama") val activeKaryawanNama: String? = null,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
 )
@@ -346,6 +361,7 @@ data class TransaksiSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
     @SerialName("local_id") val localId: Long = 0L,
+    @SerialName("cloud_id") val cloudId: String = "",
     @SerialName("nomor_struk") val nomorStruk: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val tanggal: Long = 0L,
@@ -385,6 +401,7 @@ data class WasteLogSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
     @SerialName("local_id") val localId: Long = 0L,
+    @SerialName("cloud_id") val cloudId: String = "",
     @SerialName("item_id") val itemId: String = "",
     @SerialName("nama_item") val namaItem: String = "",
     @SerialName("tipe_item") val tipeItem: String = "Bahan Baku",
@@ -403,6 +420,7 @@ data class PengeluaranKasSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
     @SerialName("local_id") val localId: Long = 0L,
+    @SerialName("cloud_id") val cloudId: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val waktu: Long = 0L,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
@@ -424,16 +442,22 @@ data class AddOnSyncDto(
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("harga_tambahan") val hargaTambahan: Long = 0L,
     @SerialName("is_active") val isActive: Boolean = true,
+    val aktif: Boolean? = null,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
-)
+) {
+    fun resolvedIsActive(): Boolean = aktif ?: isActive
+}
 
 @Serializable
 data class ResepAddOnSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
+    @SerialName("local_id") val localId: Long = 0L,
     @SerialName("add_on_id") val addOnId: String = "",
+    @SerialName("add_on_local_id") val addOnLocalId: Long = 0L,
     @SerialName("bahan_baku_id") val bahanBakuId: String = "",
+    @SerialName("bahan_baku_local_id") val bahanBakuLocalId: Long = 0L,
     @SerialName("jumlah_pakai") val jumlahPakai: Double = 0.0
 )
 
@@ -442,7 +466,9 @@ data class MenuAddOnCrossRefSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
     @SerialName("menu_id") val menuId: String = "",
-    @SerialName("add_on_id") val addOnId: String = ""
+    @SerialName("menu_local_id") val menuLocalId: Long = 0L,
+    @SerialName("add_on_id") val addOnId: String = "",
+    @SerialName("add_on_local_id") val addOnLocalId: Long = 0L
 )
 
 @Serializable
@@ -450,6 +476,8 @@ data class ShiftKasirSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
     @SerialName("local_id") val localId: Long = 0L,
+    @SerialName("cloud_id") val cloudId: String = "",
+    @SerialName("device_id") val deviceId: String = "",
     @SerialName("nama_kasir") val namaKasir: String = "Pemilik",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("waktu_buka") val waktuBuka: Long = 0L,
@@ -462,17 +490,24 @@ data class ShiftKasirSyncDto(
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_penjualan_qris") val totalPenjualanQris: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
+    @SerialName("total_penjualan_non_tunai") val totalPenjualanNonTunai: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_kas_kecil_cash") val totalKasKecilCash: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
+    @SerialName("total_pengeluaran_kas") val totalPengeluaranKas: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("uang_diharapkan") val uangDiharapkan: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("uang_fisik_akhir") val uangFisikAkhir: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     val selisih: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
+    @SerialName("selisih_kas") val selisihKas: Long = 0L,
     @SerialName("jumlah_transaksi") val jumlahTransaksi: Int = 0,
     val status: String = "BUKA",
     @SerialName("catatan_buka") val catatanBuka: String = "",
     @SerialName("catatan_tutup") val catatanTutup: String = "",
+    val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
 )
@@ -482,29 +517,45 @@ data class LogStokSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
     @SerialName("local_id") val localId: Long = 0L,
+    @SerialName("cloud_id") val cloudId: String = "",
+    @SerialName("item_id")
     @Serializable(with = FlexibleStringSerializer::class)
-    @SerialName("item_id") val itemId: String = "",
+    val itemId: String = "",
+    @SerialName("bahan_baku_local_id") val bahanBakuLocalId: Long? = null,
+    @SerialName("menu_local_id") val menuLocalId: Long? = null,
     @SerialName("nama_item") val namaItem: String = "",
     val satuan: String = "gram",
     @SerialName("tipe_aksi") val tipeAksi: String = "RESTOCK",
+    @SerialName("jenis_aktivitas") val jenisAktivitas: String? = null,
     @SerialName("kategori_item") val kategoriItem: String = "Bahan Baku",
     @SerialName("jumlah_tambah") val jumlahTambah: Double = 0.0,
+    @SerialName("jumlah_perubahan") val jumlahPerubahan: Double? = null,
     @SerialName("stok_sebelum") val stokSebelum: Double = 0.0,
     @SerialName("stok_sesudah") val stokSesudah: Double = 0.0,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_harga_beli") val totalHargaBeli: Long = 0L,
+    @SerialName("total_biaya") val totalBiaya: Long? = null,
+    val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val waktu: Long = 0L
-)
+) {
+    fun resolvedTipeAksi(): String = jenisAktivitas?.takeIf { it.isNotBlank() } ?: tipeAksi
+    fun resolvedJumlahTambah(): Double = jumlahPerubahan ?: jumlahTambah
+    fun resolvedTotalHargaBeli(): Long = totalBiaya ?: totalHargaBeli
+}
 
 @Serializable
 data class HoldOrderSyncDto(
     val id: String = "",
     @SerialName("user_id") val userId: String = "",
     @SerialName("local_id") val localId: Long = 0L,
+    @SerialName("cloud_id") val cloudId: String = "",
     @SerialName("nama_pelanggan_atau_meja") val namaPelangganAtauMeja: String = "",
+    @SerialName("nama_pelanggan") val namaPelanggan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("waktu_hold") val waktuHold: Long = 0L,
+    @Serializable(with = FlexibleEpochMillisSerializer::class)
+    @SerialName("waktu_simpan") val waktuSimpan: Long = 0L,
     @SerialName("items_json") val itemsJson: String = "[]",
     @SerialName("tipe_diskon") val tipeDiskon: String = "NOMINAL",
     @Serializable(with = FlexibleRoundLongSerializer::class)
@@ -516,7 +567,10 @@ data class HoldOrderSyncDto(
     val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
-)
+) {
+    fun resolvedLabel(): String = namaPelangganAtauMeja.trim().ifBlank { namaPelanggan.trim() }
+    fun resolvedWaktuHold(): Long = if (waktuHold > 0L) waktuHold else waktuSimpan
+}
 
 object SupabaseManager {
 
@@ -540,6 +594,12 @@ object SupabaseManager {
         }
     }
 
+    private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val realtimeStateLock = Any()
+    private var realtimeSyncJob: Job? = null
+    private var activeRealtimeUserId: String? = null
+    private var activeRealtimeChannel: RealtimeChannel? = null
+
     private val clientLazy: SupabaseClient? by lazy {
         if (!isConfigured()) {
             null
@@ -552,6 +612,7 @@ object SupabaseManager {
                     defaultSerializer = KotlinXSerializer(jsonFormat)
                     install(Auth)
                     install(Postgrest)
+                    install(Realtime)
                 }
             }.getOrNull()
         }
@@ -588,6 +649,8 @@ object SupabaseManager {
     }
 
     private const val AUTH_CACHE_PREFS = "qilo_auth_username_cache"
+    private const val REALTIME_DEBOUNCE_MS = 450L
+    private const val FOREGROUND_POLL_INTERVAL_MS = 45_000L
     private val usernameRegex = Regex("^[a-z0-9._-]{3,30}$")
     private val postgrestMissingColRegex = Regex("""Could not find the '([^']+)' column""", RegexOption.IGNORE_CASE)
     private val pgMissingColRegex = Regex("""column "([^"]+)"(?:\s+of relation|\s+does not exist)""", RegexOption.IGNORE_CASE)
@@ -603,6 +666,7 @@ object SupabaseManager {
         "waktu_buka",
         "waktu_tutup",
         "waktu_hold",
+        "waktu_simpan",
         "last_backup_at"
     )
 
@@ -850,6 +914,7 @@ object SupabaseManager {
         val nowMillis = System.currentTimeMillis()
         for (rawRow in rawObjects) {
             val idVal = rawRow["id"]?.jsonPrimitive?.contentOrNull?.trim()
+            val cloudIdVal = rawRow["cloud_id"]?.jsonPrimitive?.contentOrNull?.trim()
             val localIdVal = rawRow["local_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
             val nomorStrukVal = rawRow["nomor_struk"]?.jsonPrimitive?.contentOrNull?.trim()
             val namaVal = rawRow["nama"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -857,8 +922,9 @@ object SupabaseManager {
             val addOnIdVal = rawRow["add_on_id"]?.jsonPrimitive?.contentOrNull?.trim()
             val bahanBakuIdVal = rawRow["bahan_baku_id"]?.jsonPrimitive?.contentOrNull?.trim()
 
-            var matchedRemote = existingRemoteRows.firstOrNull { remote ->
+            val matchedRemote = existingRemoteRows.firstOrNull { remote ->
                 val remoteId = remote["id"]?.jsonPrimitive?.contentOrNull?.trim()
+                val remoteCloudId = remote["cloud_id"]?.jsonPrimitive?.contentOrNull?.trim()
                 val remoteLocalId = remote["local_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
                 val remoteNomorStruk = remote["nomor_struk"]?.jsonPrimitive?.contentOrNull?.trim()
                 val remoteNama = remote["nama"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -867,6 +933,8 @@ object SupabaseManager {
                 val remoteBahanBakuId = remote["bahan_baku_id"]?.jsonPrimitive?.contentOrNull?.trim()
 
                 when {
+                    !cloudIdVal.isNullOrBlank() && !remoteCloudId.isNullOrBlank() &&
+                        remoteCloudId.equals(cloudIdVal, ignoreCase = true) -> true
                     !idVal.isNullOrBlank() && !remoteId.isNullOrBlank() && remoteId == idVal -> true
                     localIdVal != null && localIdVal > 0L && remoteLocalId != null && remoteLocalId == localIdVal -> true
                     !menuIdVal.isNullOrBlank() && !addOnIdVal.isNullOrBlank() &&
@@ -909,6 +977,14 @@ object SupabaseManager {
                             remoteIdPrim != null && remoteIdPrim.contentOrNull?.toLongOrNull() != null -> {
                                 supabase.postgrest.from(table).update(filteredRow) {
                                     filter { eq("id", remoteIdPrim.content.toLong()) }
+                                }
+                            }
+                            userIdVal.isNotBlank() && !cloudIdVal.isNullOrBlank() && "cloud_id" !in excluded -> {
+                                supabase.postgrest.from(table).update(filteredRow) {
+                                    filter {
+                                        eq("user_id", userIdVal)
+                                        eq("cloud_id", cloudIdVal)
+                                    }
                                 }
                             }
                             userIdVal.isNotBlank() && !nomorStrukVal.isNullOrBlank() && "nomor_struk" !in excluded -> {
@@ -1325,12 +1401,418 @@ object SupabaseManager {
     }
 
     suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
+        stopRealtimeSync()
         runCatching {
             remoteIdCache.clear()
             if (isConfigured()) {
                 clientLazy?.auth?.signOut()
             }
             Unit
+        }
+    }
+
+    internal fun extractNumericStockFromRpcResponse(element: JsonElement): Double? {
+        if (element is JsonNull) return null
+        if (element is JsonPrimitive) {
+            return element.contentOrNull?.trim()?.toDoubleOrNull()
+        }
+        if (element is JsonObject) {
+            val preferredKeys = listOf(
+                "stok_sesudah",
+                "stok_terbaru",
+                "new_stock",
+                "new_stok",
+                "stok_langsung",
+                "stok",
+                "stock",
+                "result",
+                "value",
+                "sesuaikan_stok_bahan",
+                "sesuaikan_stok_menu"
+            )
+            for (key in preferredKeys) {
+                val child = element[key] ?: continue
+                extractNumericStockFromRpcResponse(child)?.let { return it }
+            }
+            return null
+        }
+        if (element is JsonArray) {
+            return element.firstOrNull()?.let { extractNumericStockFromRpcResponse(it) }
+        }
+        return null
+    }
+
+    private suspend fun invokeAdjustStockRpc(
+        supabase: SupabaseClient,
+        functionName: String,
+        userId: String,
+        localId: Long,
+        remoteId: String,
+        delta: Double
+    ): Double? {
+        val primaryParams = buildJsonObject {
+            put("p_user_id", userId)
+            put("p_local_id", localId)
+            put("p_delta", delta)
+        }
+        val primaryRes = runCatchingCancellable {
+            supabase.postgrest.rpc(functionName, primaryParams).decodeAs<JsonElement>()
+        }
+        if (primaryRes.isSuccess) {
+            return extractNumericStockFromRpcResponse(primaryRes.getOrThrow())
+        }
+        val primaryMsg = primaryRes.exceptionOrNull()?.message.orEmpty()
+        if (primaryMsg.contains("Could not find the function", ignoreCase = true) && remoteId.isNotBlank()) {
+            val uuidParams = buildJsonObject {
+                put("p_user_id", userId)
+                put("p_id", remoteId)
+                put("p_delta", delta)
+            }
+            val secondaryRes = runCatchingCancellable {
+                supabase.postgrest.rpc(functionName, uuidParams).decodeAs<JsonElement>()
+            }
+            if (secondaryRes.isSuccess) {
+                return extractNumericStockFromRpcResponse(secondaryRes.getOrThrow())
+            }
+        }
+        throw primaryRes.exceptionOrNull()!!
+    }
+
+    internal fun collectPendingOfflineStockDeltas(
+        unsyncedTransaksi: List<TransaksiWithDetails>,
+        remoteTransaksi: List<TransaksiSyncDto>
+    ): Pair<Map<Long, Double>, Map<Long, Double>> {
+        val remoteCloudKeys = remoteTransaksi
+            .mapNotNull { dto -> dto.cloudId.trim().ifBlank { dto.id.trim() }.takeIf { it.isNotBlank() }?.lowercase() }
+            .toSet()
+        val remoteNomorStrukKeys = remoteTransaksi
+            .mapNotNull { dto -> dto.nomorStruk.trim().takeIf { it.isNotBlank() }?.lowercase() }
+            .toSet()
+
+        val bahanDeltas = linkedMapOf<Long, Double>()
+        val menuDeltas = linkedMapOf<Long, Double>()
+        unsyncedTransaksi.forEach { twd ->
+            val trx = twd.transaksi
+            if (trx.isSynced || trx.isVoid) return@forEach
+            val localCloudKey = trx.cloudId.trim().lowercase()
+            val localStrukKey = trx.nomorStruk.trim().lowercase()
+            val alreadyInRemote = (localCloudKey.isNotBlank() && localCloudKey in remoteCloudKeys) ||
+                (localStrukKey.isNotBlank() && localStrukKey in remoteNomorStrukKeys)
+            if (alreadyInRemote) return@forEach
+
+            twd.details.forEach { detail ->
+                PotonganBahanItem.fromJson(detail.rincianPotongBahan).forEach { pot ->
+                    if (pot.jumlahTerpotong <= 0.0) return@forEach
+                    if (pot.bahanId > 0L) {
+                        bahanDeltas[pot.bahanId] = (bahanDeltas[pot.bahanId] ?: 0.0) - pot.jumlahTerpotong
+                    } else if (pot.bahanId < 0L) {
+                        val menuId = -pot.bahanId
+                        menuDeltas[menuId] = (menuDeltas[menuId] ?: 0.0) - pot.jumlahTerpotong
+                    }
+                }
+            }
+        }
+        return bahanDeltas to menuDeltas
+    }
+
+    private suspend fun adjustBahanStockDeltasInternal(
+        supabase: SupabaseClient,
+        repository: PosRepository,
+        userId: String,
+        bahanList: List<BahanBaku>,
+        deltasByBahanId: Map<Long, Double>
+    ): Set<Long> {
+        val rpcAdjustedIds = mutableSetOf<Long>()
+        val fallbackList = mutableListOf<BahanBaku>()
+        for (bahan in bahanList) {
+            val delta = deltasByBahanId[bahan.id] ?: 0.0
+            val remoteId = resolveRemoteId("bahan_baku", userId, bahan.id, bahan.nama)
+            cacheRemoteId("bahan_baku", userId, bahan.id, bahan.nama, remoteId)
+            if (abs(delta) <= 1e-6) {
+                fallbackList.add(bahan)
+                continue
+            }
+            val rpcResult = runCatchingCancellable {
+                invokeAdjustStockRpc(
+                    supabase = supabase,
+                    functionName = "sesuaikan_stok_bahan",
+                    userId = userId,
+                    localId = bahan.id,
+                    remoteId = remoteId,
+                    delta = delta
+                )
+            }
+            if (rpcResult.isSuccess) {
+                rpcAdjustedIds.add(bahan.id)
+                val serverStock = rpcResult.getOrNull()
+                if (serverStock != null) {
+                    repository.updateLocalBahanStokFromServer(
+                        bahanId = bahan.id,
+                        newStock = serverStock,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+            } else {
+                fallbackList.add(bahan)
+            }
+        }
+        if (fallbackList.isNotEmpty()) {
+            val dtos = fallbackList.map { bahan ->
+                val remoteId = resolveRemoteId("bahan_baku", userId, bahan.id, bahan.nama)
+                bahan.toSyncDto(userId = userId, remoteId = remoteId)
+            }
+            upsertSchemaResilient(
+                supabase = supabase,
+                table = "bahan_baku",
+                items = dtos,
+                onConflict = "id"
+            )
+        }
+        return rpcAdjustedIds
+    }
+
+    private suspend fun adjustMenuStockDeltasInternal(
+        supabase: SupabaseClient,
+        repository: PosRepository,
+        userId: String,
+        menuList: List<Menu>,
+        deltasByMenuId: Map<Long, Double>
+    ): Set<Long> {
+        val rpcAdjustedIds = mutableSetOf<Long>()
+        val fallbackList = mutableListOf<Menu>()
+        for (menu in menuList) {
+            val delta = deltasByMenuId[menu.id] ?: 0.0
+            val remoteId = resolveRemoteId("menus", userId, menu.id, menu.nama)
+            cacheRemoteId("menus", userId, menu.id, menu.nama, remoteId)
+            if (abs(delta) <= 1e-6) {
+                fallbackList.add(menu)
+                continue
+            }
+            val rpcResult = runCatchingCancellable {
+                invokeAdjustStockRpc(
+                    supabase = supabase,
+                    functionName = "sesuaikan_stok_menu",
+                    userId = userId,
+                    localId = menu.id,
+                    remoteId = remoteId,
+                    delta = delta
+                )
+            }
+            if (rpcResult.isSuccess) {
+                rpcAdjustedIds.add(menu.id)
+                val serverStock = rpcResult.getOrNull()
+                if (serverStock != null) {
+                    repository.updateLocalMenuStokFromServer(
+                        menuId = menu.id,
+                        newStock = serverStock,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
+            } else {
+                fallbackList.add(menu)
+            }
+        }
+        if (fallbackList.isNotEmpty()) {
+            val allWithResep = repository.getAllMenusWithResepOnce().associateBy { it.menu.id }
+            val dtos = fallbackList.map { menu ->
+                val remoteId = resolveRemoteId("menus", userId, menu.id, menu.nama)
+                val mwr = allWithResep[menu.id]
+                val computedHpp = if (menu.isProdukJadi) {
+                    menu.hppLangsung
+                } else {
+                    mwr?.resepList?.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }?.roundToLong() ?: 0L
+                }
+                menu.toSyncDto(userId = userId, remoteId = remoteId, effectiveHpp = computedHpp)
+            }
+            upsertSchemaResilient(
+                supabase = supabase,
+                table = "menus",
+                items = dtos,
+                onConflict = "id"
+            )
+        }
+        return rpcAdjustedIds
+    }
+
+    suspend fun adjustBahanStockDeltas(
+        repository: PosRepository,
+        userId: String,
+        bahanList: List<BahanBaku>,
+        deltasByBahanId: Map<Long, Double>
+    ) {
+        val cleanUserId = userId.trim()
+        if (bahanList.isEmpty() || !isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
+        withContext(Dispatchers.IO) {
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    adjustBahanStockDeltasInternal(
+                        supabase = requireClient(),
+                        repository = repository,
+                        userId = cleanUserId,
+                        bahanList = bahanList,
+                        deltasByBahanId = deltasByBahanId
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun adjustMenuStockDeltas(
+        repository: PosRepository,
+        userId: String,
+        menuList: List<Menu>,
+        deltasByMenuId: Map<Long, Double>
+    ) {
+        val cleanUserId = userId.trim()
+        if (menuList.isEmpty() || !isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
+        withContext(Dispatchers.IO) {
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    adjustMenuStockDeltasInternal(
+                        supabase = requireClient(),
+                        repository = repository,
+                        userId = cleanUserId,
+                        menuList = menuList,
+                        deltasByMenuId = deltasByMenuId
+                    )
+                }
+            }
+        }
+    }
+
+    fun startRealtimeSync(repository: PosRepository, userId: String) {
+        val cleanUserId = userId.trim()
+        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
+            stopRealtimeSync()
+            return
+        }
+        synchronized(realtimeStateLock) {
+            if (realtimeSyncJob?.isActive == true && activeRealtimeUserId == cleanUserId) {
+                return
+            }
+            realtimeSyncJob?.cancel()
+            activeRealtimeUserId = cleanUserId
+
+            realtimeSyncJob = realtimeScope.launch {
+                val pollingJob = launch {
+                    while (isActive) {
+                        delay(FOREGROUND_POLL_INTERVAL_MS)
+                        val latestPengaturan = runCatchingCancellable {
+                            repository.getPengaturanOnce()
+                        }.getOrNull()
+                        if (latestPengaturan != null &&
+                            latestPengaturan.userId.trim() == cleanUserId &&
+                            latestPengaturan.autoSyncEnabled
+                        ) {
+                            runCatchingCancellable {
+                                syncAllData(repository, userIdOverride = cleanUserId)
+                            }
+                        }
+                    }
+                }
+
+                val wsJob = launch {
+                    var backoffMs = 5_000L
+                    while (isActive) {
+                        val supabase = runCatchingCancellable { requireClient() }.getOrNull() ?: break
+                        val channel = supabase.channel("qilo_pos_sync_${cleanUserId}_${System.currentTimeMillis()}")
+                        synchronized(realtimeStateLock) {
+                            activeRealtimeChannel = channel
+                        }
+                        val triggerChannel = Channel<Unit>(Channel.CONFLATED)
+                        val menusFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                            table = "menus"
+                            filter("user_id", FilterOperator.EQ, cleanUserId)
+                        }
+                        val bahanFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                            table = "bahan_baku"
+                            filter("user_id", FilterOperator.EQ, cleanUserId)
+                        }
+                        val transaksiFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                            table = "transaksi"
+                            filter("user_id", FilterOperator.EQ, cleanUserId)
+                        }
+                        val holdOrdersFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                            table = "hold_orders"
+                            filter("user_id", FilterOperator.EQ, cleanUserId)
+                        }
+
+                        val collectorJob = launch {
+                            merge(menusFlow, bahanFlow, transaksiFlow, holdOrdersFlow).collect {
+                                triggerChannel.trySend(Unit)
+                            }
+                        }
+
+                        val debouncerJob = launch {
+                            for (ignored in triggerChannel) {
+                                delay(REALTIME_DEBOUNCE_MS)
+                                while (triggerChannel.tryReceive().isSuccess) {
+                                    // Gabungkan burst perubahan realtime menjadi 1 sync
+                                }
+                                val latestPengaturan = runCatchingCancellable {
+                                    repository.getPengaturanOnce()
+                                }.getOrNull()
+                                if (latestPengaturan != null &&
+                                    latestPengaturan.userId.trim() == cleanUserId &&
+                                    latestPengaturan.autoSyncEnabled
+                                ) {
+                                    runCatchingCancellable {
+                                        syncAllData(repository, userIdOverride = cleanUserId)
+                                    }
+                                }
+                            }
+                        }
+
+                        try {
+                            supabase.realtime.connect()
+                            channel.subscribe(blockUntilSubscribed = true)
+                            backoffMs = 5_000L
+                            collectorJob.join()
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Throwable) {
+                            delay(backoffMs)
+                            backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
+                        } finally {
+                            collectorJob.cancel()
+                            debouncerJob.cancel()
+                            triggerChannel.close()
+                            runCatching { channel.unsubscribe() }
+                            runCatching { supabase.realtime.removeChannel(channel) }
+                            synchronized(realtimeStateLock) {
+                                if (activeRealtimeChannel == channel) {
+                                    activeRealtimeChannel = null
+                                }
+                            }
+                        }
+                    }
+                }
+
+                try {
+                    wsJob.join()
+                } finally {
+                    pollingJob.cancel()
+                }
+            }
+        }
+    }
+
+    fun stopRealtimeSync() {
+        val prevJob: Job?
+        val prevChannel: RealtimeChannel?
+        synchronized(realtimeStateLock) {
+            prevJob = realtimeSyncJob
+            realtimeSyncJob = null
+            activeRealtimeUserId = null
+            prevChannel = activeRealtimeChannel
+            activeRealtimeChannel = null
+        }
+        prevJob?.cancel()
+        if (prevChannel != null) {
+            realtimeScope.launch {
+                runCatching { prevChannel.unsubscribe() }
+                runCatching { clientLazy?.realtime?.removeChannel(prevChannel) }
+            }
         }
     }
 
@@ -1451,7 +1933,9 @@ object SupabaseManager {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
-                    val remoteId = deterministicRemoteId("waste_log", cleanUserId, logWaste.id)
+                    val remoteId = logWaste.cloudId.trim().ifBlank {
+                        deterministicRemoteId("waste_log", cleanUserId, logWaste.id)
+                    }
                     upsertSchemaResilient(
                         supabase = supabase,
                         table = "waste_log",
@@ -1463,7 +1947,7 @@ object SupabaseManager {
                                 namaKasir = namaKasir
                             )
                         ),
-                        onConflict = "id"
+                        onConflict = "user_id,cloud_id"
                     )
                 }
             }
@@ -1477,7 +1961,9 @@ object SupabaseManager {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
-                    val remoteId = resolveRemoteId("pengeluaran_kas", cleanUserId, pengeluaran.id)
+                    val remoteId = pengeluaran.cloudId.trim().ifBlank {
+                        resolveRemoteId("pengeluaran_kas", cleanUserId, pengeluaran.id)
+                    }
                     upsertSchemaResilient(
                         supabase = supabase,
                         table = "pengeluaran_kas",
@@ -1488,7 +1974,7 @@ object SupabaseManager {
                                 updatedAt = System.currentTimeMillis()
                             )
                         ),
-                        onConflict = "id"
+                        onConflict = "user_id,cloud_id"
                     )
                 }
             }
@@ -1511,11 +1997,17 @@ object SupabaseManager {
                     val targetIds = buildSet {
                         remoteList.filter { remote ->
                             val rWaktu = if (remote.waktu > 0L) remote.waktu else remote.tanggal
-                            (pengeluaran.id > 0L && remote.localId == pengeluaran.id) ||
+                            (pengeluaran.cloudId.isNotBlank() &&
+                                (remote.cloudId.equals(pengeluaran.cloudId, ignoreCase = true) ||
+                                    remote.id.equals(pengeluaran.cloudId, ignoreCase = true))) ||
+                                (pengeluaran.id > 0L && remote.localId == pengeluaran.id) ||
                                 (remote.nominal == pengeluaran.nominal &&
                                     remote.keterangan.trim().equals(pengeluaran.keterangan.trim(), ignoreCase = true) &&
                                     abs(rWaktu - pengeluaran.waktu) <= 2000L)
                         }.forEach { if (it.id.isNotBlank()) add(it.id) }
+                        if (pengeluaran.cloudId.isNotBlank()) {
+                            add(pengeluaran.cloudId)
+                        }
                         if (pengeluaran.id > 0L) {
                             add(deterministicRemoteId("pengeluaran_kas", cleanUserId, pengeluaran.id))
                         }
@@ -1527,6 +2019,16 @@ object SupabaseManager {
                                 filter {
                                     eq("user_id", cleanUserId)
                                     eq("id", rid)
+                                }
+                            }
+                        }
+                    }
+                    if (pengeluaran.cloudId.isNotBlank()) {
+                        runCatchingCancellable {
+                            supabase.postgrest.from("pengeluaran_kas").delete {
+                                filter {
+                                    eq("user_id", cleanUserId)
+                                    eq("cloud_id", pengeluaran.cloudId)
                                 }
                             }
                         }
@@ -1550,7 +2052,7 @@ object SupabaseManager {
                     val addOnWithResep = repository.getAllAddOnsWithResepOnce()
                         .firstOrNull { it.addOn.id == addOnId } ?: return@runCatchingCancellable
                     val addOn = addOnWithResep.addOn
-                    val now = System.currentTimeMillis()
+                    val now = addOn.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                     val remoteAddOnId = resolveRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama)
                     cacheRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama, remoteAddOnId)
 
@@ -1576,9 +2078,9 @@ object SupabaseManager {
                         if (detail.resep.jumlahPakai <= 0.0) return@mapNotNull null
                         val remoteBahanId = resolveRemoteId("bahan_baku", cleanUserId, detail.bahan.id, detail.bahan.nama)
                         cacheRemoteId("bahan_baku", cleanUserId, detail.bahan.id, detail.bahan.nama, remoteBahanId)
-                        remoteBahanId to detail.resep.jumlahPakai
+                        Triple(remoteBahanId, detail.bahan.id, detail.resep)
                     }
-                    val desiredByBahan = desiredItems.toMap()
+                    val desiredByBahan = desiredItems.associate { it.first to it.third.jumlahPakai }
                     val remoteByBahan = existingRemoteResep.associateBy { it.bahanBakuId }
 
                     for (stale in existingRemoteResep.filter { it.bahanBakuId !in desiredByBahan }) {
@@ -1594,15 +2096,18 @@ object SupabaseManager {
                         }
                     }
 
-                    val dtosToUpsert = desiredItems.map { (remoteBahanId, qty) ->
+                    val dtosToUpsert = desiredItems.map { (remoteBahanId, localBahanId, resep) ->
                         val resolvedId = remoteByBahan[remoteBahanId]?.id?.takeIf { it.isNotBlank() }
                             ?: deterministicResepAddOnId(cleanUserId, remoteAddOnId, remoteBahanId)
                         ResepAddOnSyncDto(
                             id = resolvedId,
                             userId = cleanUserId,
+                            localId = resep.id,
                             addOnId = remoteAddOnId,
+                            addOnLocalId = addOn.id,
                             bahanBakuId = remoteBahanId,
-                            jumlahPakai = qty
+                            bahanBakuLocalId = localBahanId,
+                            jumlahPakai = resep.jumlahPakai
                         )
                     }
                     if (dtosToUpsert.isNotEmpty()) {
@@ -1674,7 +2179,9 @@ object SupabaseManager {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
-                    val remoteId = resolveRemoteId("shift_kasir", cleanUserId, shift.id)
+                    val remoteId = shift.cloudId.trim().ifBlank {
+                        resolveRemoteId("shift_kasir", cleanUserId, shift.id)
+                    }
                     cacheRemoteId("shift_kasir", cleanUserId, shift.id, "", remoteId)
                     upsertSchemaResilient(
                         supabase = supabase,
@@ -1683,7 +2190,7 @@ object SupabaseManager {
                             shift.toSyncDto(
                                 userId = cleanUserId,
                                 remoteId = remoteId,
-                                updatedAt = System.currentTimeMillis()
+                                updatedAt = shift.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                             )
                         ),
                         onConflict = "id"
@@ -1701,14 +2208,16 @@ object SupabaseManager {
                 runCatchingCancellable {
                     val supabase = requireClient()
                     val dtos = logs.map { log ->
-                        val remoteId = deterministicRemoteId("log_stok", cleanUserId, log.id)
+                        val remoteId = log.cloudId.trim().ifBlank {
+                            deterministicRemoteId("log_stok", cleanUserId, log.id)
+                        }
                         log.toSyncDto(userId = cleanUserId, remoteId = remoteId)
                     }
                     upsertSchemaResilient(
                         supabase = supabase,
                         table = "log_stok",
                         items = dtos,
-                        onConflict = "id"
+                        onConflict = "user_id,cloud_id"
                     )
                 }
             }
@@ -1722,7 +2231,9 @@ object SupabaseManager {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
-                    val remoteId = resolveRemoteId("hold_orders", cleanUserId, holdOrder.id)
+                    val remoteId = holdOrder.cloudId.trim().ifBlank {
+                        resolveRemoteId("hold_orders", cleanUserId, holdOrder.id)
+                    }
                     cacheRemoteId("hold_orders", cleanUserId, holdOrder.id, "", remoteId)
                     upsertSchemaResilient(
                         supabase = supabase,
@@ -1731,10 +2242,10 @@ object SupabaseManager {
                             holdOrder.toSyncDto(
                                 userId = cleanUserId,
                                 remoteId = remoteId,
-                                updatedAt = System.currentTimeMillis()
+                                updatedAt = holdOrder.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                             )
                         ),
-                        onConflict = "id"
+                        onConflict = "user_id,cloud_id"
                     )
                 }
             }
@@ -1755,16 +2266,25 @@ object SupabaseManager {
                     }.getOrDefault(emptyList())
 
                     val matchedRemoteIds = remoteList.filter { remote ->
-                        (holdOrder.id > 0L && remote.localId == holdOrder.id &&
-                            (remote.waktuHold <= 0L || abs(remote.waktuHold - holdOrder.waktuHold) <= 2000L)) ||
-                            (abs(remote.waktuHold - holdOrder.waktuHold) <= 2000L &&
-                                remote.namaPelangganAtauMeja.trim().equals(holdOrder.namaPelangganAtauMeja.trim(), ignoreCase = true))
+                        val rWaktu = remote.resolvedWaktuHold()
+                        val rLabel = remote.resolvedLabel()
+                        (holdOrder.cloudId.isNotBlank() &&
+                            (remote.cloudId.equals(holdOrder.cloudId, ignoreCase = true) ||
+                                remote.id.equals(holdOrder.cloudId, ignoreCase = true))) ||
+                            (holdOrder.id > 0L && remote.localId == holdOrder.id &&
+                                (rWaktu <= 0L || abs(rWaktu - holdOrder.waktuHold) <= 2000L)) ||
+                            (abs(rWaktu - holdOrder.waktuHold) <= 2000L &&
+                                rLabel.equals(holdOrder.namaPelangganAtauMeja.trim(), ignoreCase = true))
                     }.mapNotNull { it.id.takeIf(String::isNotBlank) }.toMutableSet()
 
+                    if (holdOrder.cloudId.isNotBlank()) {
+                        matchedRemoteIds.add(holdOrder.cloudId)
+                    }
                     if (holdOrder.id > 0L) {
                         val detId = deterministicRemoteId("hold_orders", cleanUserId, holdOrder.id)
                         val collidesWithDifferentRemote = remoteList.any {
-                            it.id == detId && it.waktuHold > 0L && abs(it.waktuHold - holdOrder.waktuHold) > 2000L
+                            val rWaktu = it.resolvedWaktuHold()
+                            it.id == detId && rWaktu > 0L && abs(rWaktu - holdOrder.waktuHold) > 2000L
                         }
                         if (!collidesWithDifferentRemote) {
                             matchedRemoteIds.add(detId)
@@ -1781,6 +2301,16 @@ object SupabaseManager {
                             }
                         }
                     }
+                    if (holdOrder.cloudId.isNotBlank()) {
+                        runCatchingCancellable {
+                            supabase.postgrest.from("hold_orders").delete {
+                                filter {
+                                    eq("user_id", cleanUserId)
+                                    eq("cloud_id", holdOrder.cloudId)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1791,7 +2321,9 @@ object SupabaseManager {
         userId: String,
         transaksiWithDetails: TransaksiWithDetails,
         updatedBahan: List<BahanBaku>,
-        updatedProdukJadiMenus: List<Menu>
+        updatedProdukJadiMenus: List<Menu>,
+        bahanDeltas: Map<Long, Double> = emptyMap(),
+        menuDeltas: Map<Long, Double> = emptyMap()
     ) {
         val cleanUserId = userId.trim()
         if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
@@ -1800,48 +2332,771 @@ object SupabaseManager {
                 runCatchingCancellable {
                     val supabase = requireClient()
                     if (updatedBahan.isNotEmpty()) {
-                        val bahanDtos = updatedBahan.map { bahan ->
-                            val remoteId = resolveRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama)
-                            cacheRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama, remoteId)
-                            bahan.toSyncDto(userId = cleanUserId, remoteId = remoteId)
-                        }
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "bahan_baku",
-                            items = bahanDtos,
-                            onConflict = "id"
-                        )
-                    }
-                    if (updatedProdukJadiMenus.isNotEmpty()) {
-                        val menuDtos = updatedProdukJadiMenus.map { menu ->
-                            val remoteId = resolveRemoteId("menus", cleanUserId, menu.id, menu.nama)
-                            cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
-                            menu.toSyncDto(
+                        if (bahanDeltas.isNotEmpty()) {
+                            adjustBahanStockDeltasInternal(
+                                supabase = supabase,
+                                repository = repository,
                                 userId = cleanUserId,
-                                remoteId = remoteId,
-                                effectiveHpp = menu.hppLangsung
+                                bahanList = updatedBahan,
+                                deltasByBahanId = bahanDeltas
+                            )
+                        } else {
+                            val bahanDtos = updatedBahan.map { bahan ->
+                                val remoteId = resolveRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama)
+                                cacheRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama, remoteId)
+                                bahan.toSyncDto(userId = cleanUserId, remoteId = remoteId)
+                            }
+                            upsertSchemaResilient(
+                                supabase = supabase,
+                                table = "bahan_baku",
+                                items = bahanDtos,
+                                onConflict = "id"
                             )
                         }
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "menus",
-                            items = menuDtos,
-                            onConflict = "id"
-                        )
+                    }
+                    if (updatedProdukJadiMenus.isNotEmpty()) {
+                        if (menuDeltas.isNotEmpty()) {
+                            adjustMenuStockDeltasInternal(
+                                supabase = supabase,
+                                repository = repository,
+                                userId = cleanUserId,
+                                menuList = updatedProdukJadiMenus,
+                                deltasByMenuId = menuDeltas
+                            )
+                        } else {
+                            val menuDtos = updatedProdukJadiMenus.map { menu ->
+                                val remoteId = resolveRemoteId("menus", cleanUserId, menu.id, menu.nama)
+                                cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
+                                menu.toSyncDto(
+                                    userId = cleanUserId,
+                                    remoteId = remoteId,
+                                    effectiveHpp = menu.hppLangsung
+                                )
+                            }
+                            upsertSchemaResilient(
+                                supabase = supabase,
+                                table = "menus",
+                                items = menuDtos,
+                                onConflict = "id"
+                            )
+                        }
+                    }
+                    val trxRemoteId = transaksiWithDetails.transaksi.cloudId.trim().ifBlank {
+                        resolveRemoteId("transaksi", cleanUserId, transaksiWithDetails.transaksi.id, transaksiWithDetails.transaksi.nomorStruk)
                     }
                     val trxDto = buildTransaksiSyncDto(
                         twd = transaksiWithDetails,
                         userId = cleanUserId,
-                        remoteId = resolveRemoteId("transaksi", cleanUserId, transaksiWithDetails.transaksi.id, transaksiWithDetails.transaksi.nomorStruk)
+                        remoteId = trxRemoteId
                     )
                     upsertSchemaResilient(
                         supabase = supabase,
                         table = "transaksi",
                         items = listOf(trxDto),
-                        onConflict = "id"
+                        onConflict = "user_id,cloud_id"
                     )
                     repository.markTransaksiSynced(listOf(transaksiWithDetails.transaksi.id))
                 }
+            }
+        }
+    }
+
+    private data class CloudSyncSnapshot(
+        val remoteKategori: List<KategoriSyncDto>,
+        val remoteBahan: List<BahanBakuSyncDto>,
+        val remoteMenus: List<MenuSyncDto>,
+        val remoteAddOns: List<AddOnSyncDto>,
+        val remoteResep: List<ResepMenuSyncDto>,
+        val remoteResepAddOn: List<ResepAddOnSyncDto>,
+        val remoteMenuAddOnRefs: List<MenuAddOnCrossRefSyncDto>,
+        val remoteProfiles: List<ProfileReadDto>,
+        val remoteKaryawan: List<KaryawanSyncDto>,
+        val remoteWasteLogs: List<WasteLogSyncDto>,
+        val remoteLogStok: List<LogStokSyncDto>,
+        val remoteShifts: List<ShiftKasirSyncDto>,
+        val holdOrdersFetchSucceeded: Boolean,
+        val remoteHoldOrders: List<HoldOrderSyncDto>,
+        val remotePengeluaranKas: List<PengeluaranKasSyncDto>,
+        val remoteTransaksi: List<TransaksiSyncDto>
+    )
+
+    private suspend fun fetchCloudSyncSnapshot(
+        supabase: SupabaseClient,
+        userId: String
+    ): CloudSyncSnapshot {
+        val remoteKategori = runCatchingCancellable {
+            supabase.postgrest.from("kategori")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<KategoriSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteBahan = runCatchingCancellable {
+            supabase.postgrest.from("bahan_baku")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<BahanBakuSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteMenus = runCatchingCancellable {
+            supabase.postgrest.from("menus")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<MenuSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteAddOns = runCatchingCancellable {
+            supabase.postgrest.from("add_ons")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<AddOnSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteResep = runCatchingCancellable {
+            supabase.postgrest.from("resep_menu")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<ResepMenuSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteResepAddOn = runCatchingCancellable {
+            supabase.postgrest.from("resep_add_on")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<ResepAddOnSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteMenuAddOnRefs = runCatchingCancellable {
+            supabase.postgrest.from("menu_add_on_cross_ref")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<MenuAddOnCrossRefSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteProfiles = runCatchingCancellable {
+            supabase.postgrest.from("profiles")
+                .select { filter { eq("id", userId) } }
+                .decodeList<ProfileReadDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteKaryawan = runCatchingCancellable {
+            supabase.postgrest.from("karyawan")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<KaryawanSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteWasteLogs = runCatchingCancellable {
+            supabase.postgrest.from("waste_log")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<WasteLogSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteLogStok = runCatchingCancellable {
+            supabase.postgrest.from("log_stok")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<LogStokSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteShifts = runCatchingCancellable {
+            supabase.postgrest.from("shift_kasir")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<ShiftKasirSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val holdOrdersResult = runCatchingCancellable {
+            supabase.postgrest.from("hold_orders")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<HoldOrderSyncDto>()
+        }
+
+        val remotePengeluaranKas = runCatchingCancellable {
+            supabase.postgrest.from("pengeluaran_kas")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<PengeluaranKasSyncDto>()
+        }.getOrDefault(emptyList())
+
+        val remoteTransaksi = runCatchingCancellable {
+            supabase.postgrest.from("transaksi")
+                .select { filter { eq("user_id", userId) } }
+                .decodeList<TransaksiSyncDto>()
+        }.getOrDefault(emptyList())
+
+        remoteKaryawan.forEach { cacheRemoteId("karyawan", userId, it.localId, it.nama, it.id) }
+        remoteKategori.forEach { cacheRemoteId("kategori", userId, it.localId, it.nama, it.id) }
+        remoteBahan.forEach { cacheRemoteId("bahan_baku", userId, it.localId, it.nama, it.id) }
+        remoteMenus.forEach { cacheRemoteId("menus", userId, it.localId, it.nama, it.id) }
+        remoteAddOns.forEach { cacheRemoteId("add_ons", userId, it.localId, it.nama, it.id) }
+        remoteShifts.forEach { cacheRemoteId("shift_kasir", userId, it.localId, "", it.id) }
+        val remoteHoldOrders = holdOrdersResult.getOrDefault(emptyList())
+        remoteHoldOrders.forEach { cacheRemoteId("hold_orders", userId, it.localId, "", it.id) }
+        remotePengeluaranKas.forEach { cacheRemoteId("pengeluaran_kas", userId, it.localId, "", it.id) }
+        remoteTransaksi.forEach { cacheRemoteId("transaksi", userId, it.localId, it.nomorStruk, it.id) }
+
+        return CloudSyncSnapshot(
+            remoteKategori = remoteKategori,
+            remoteBahan = remoteBahan,
+            remoteMenus = remoteMenus,
+            remoteAddOns = remoteAddOns,
+            remoteResep = remoteResep,
+            remoteResepAddOn = remoteResepAddOn,
+            remoteMenuAddOnRefs = remoteMenuAddOnRefs,
+            remoteProfiles = remoteProfiles,
+            remoteKaryawan = remoteKaryawan,
+            remoteWasteLogs = remoteWasteLogs,
+            remoteLogStok = remoteLogStok,
+            remoteShifts = remoteShifts,
+            holdOrdersFetchSucceeded = holdOrdersResult.isSuccess,
+            remoteHoldOrders = remoteHoldOrders,
+            remotePengeluaranKas = remotePengeluaranKas,
+            remoteTransaksi = remoteTransaksi
+        )
+    }
+
+    private suspend fun syncPendingOfflineTransactionsAndDeltas(
+        supabase: SupabaseClient,
+        repository: PosRepository,
+        userId: String,
+        remoteTransaksi: List<TransaksiSyncDto>
+    ): Pair<Set<Long>, Set<Long>> {
+        val unsyncedTransaksi = repository.getAllTransaksiWithDetailsOnce()
+            .filter { !it.transaksi.isSynced }
+        if (unsyncedTransaksi.isEmpty()) return emptySet<Long>() to emptySet()
+
+        val (pendingBahanDeltas, pendingMenuDeltas) = collectPendingOfflineStockDeltas(
+            unsyncedTransaksi = unsyncedTransaksi,
+            remoteTransaksi = remoteTransaksi
+        )
+        val rpcAdjustedBahanIds = if (pendingBahanDeltas.isNotEmpty()) {
+            val freshBahanById = repository.getAllBahanOnce().associateBy { it.id }
+            val affectedBahan = pendingBahanDeltas.keys.mapNotNull { freshBahanById[it] }
+            if (affectedBahan.isNotEmpty()) {
+                adjustBahanStockDeltasInternal(
+                    supabase = supabase,
+                    repository = repository,
+                    userId = userId,
+                    bahanList = affectedBahan,
+                    deltasByBahanId = pendingBahanDeltas
+                )
+            } else emptySet()
+        } else emptySet()
+
+        val rpcAdjustedMenuIds = if (pendingMenuDeltas.isNotEmpty()) {
+            val freshMenuById = repository.getAllMenusOnce().associateBy { it.id }
+            val affectedMenus = pendingMenuDeltas.keys.mapNotNull { freshMenuById[it] }
+            if (affectedMenus.isNotEmpty()) {
+                adjustMenuStockDeltasInternal(
+                    supabase = supabase,
+                    repository = repository,
+                    userId = userId,
+                    menuList = affectedMenus,
+                    deltasByMenuId = pendingMenuDeltas
+                )
+            } else emptySet()
+        } else emptySet()
+
+        val remoteTrxByCloudId = remoteTransaksi
+            .mapNotNull { dto ->
+                val key = dto.cloudId.trim().ifBlank { dto.id.trim() }
+                if (key.isNotBlank()) key.lowercase() to dto else null
+            }
+            .toMap()
+        val remoteTrxByNomorStruk = remoteTransaksi
+            .filter { it.nomorStruk.isNotBlank() }
+            .associateBy { it.nomorStruk.trim().lowercase() }
+
+        val transaksiDtos = unsyncedTransaksi.map { twd ->
+            val localCloudKey = twd.transaksi.cloudId.trim().lowercase()
+            val matchedRemote = remoteTrxByCloudId[localCloudKey]
+                ?: remoteTrxByNomorStruk[twd.transaksi.nomorStruk.trim().lowercase()]
+            val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
+                ?: twd.transaksi.cloudId.trim().ifBlank {
+                    deterministicRemoteId("transaksi", userId, twd.transaksi.id)
+                }
+            buildTransaksiSyncDto(twd = twd, userId = userId, remoteId = resolvedRemoteId)
+        }
+        upsertSchemaResilient(
+            supabase = supabase,
+            table = "transaksi",
+            items = transaksiDtos,
+            onConflict = "user_id,cloud_id"
+        )
+        repository.markTransaksiSynced(unsyncedTransaksi.map { it.transaksi.id })
+
+        return rpcAdjustedBahanIds to rpcAdjustedMenuIds
+    }
+
+    private suspend fun pushMasterAndRecipesToCloud(
+        supabase: SupabaseClient,
+        repository: PosRepository,
+        userId: String,
+        snapshot: CloudSyncSnapshot,
+        latestPengaturan: PengaturanToko,
+        now: Long,
+        rpcAdjustedBahanIds: Set<Long>,
+        rpcAdjustedMenuIds: Set<Long>
+    ) {
+        val remoteProfile = snapshot.remoteProfiles.firstOrNull()
+        val shouldPushProfile = remoteProfile == null ||
+            remoteProfile.updatedAt == 0L ||
+            latestPengaturan.updatedAt == 0L ||
+            latestPengaturan.updatedAt > remoteProfile.updatedAt
+
+        if (shouldPushProfile) {
+            val profileUpdatedAt = latestPengaturan.updatedAt.takeIf { it > 0L } ?: now
+            upsertProfileFromPengaturan(
+                supabase = supabase,
+                userId = userId,
+                pengaturan = latestPengaturan,
+                updatedAt = profileUpdatedAt
+            )
+        }
+
+        // 2.0. Push Karyawan
+        val remoteKaryawanByLocalId = snapshot.remoteKaryawan.filter { it.localId > 0L }.associateBy { it.localId }
+        val remoteKaryawanByName = snapshot.remoteKaryawan.associateBy { it.nama.trim().lowercase() }
+        val karyawanToPush = repository.getAllKaryawanOnce().mapNotNull { local ->
+            val remote = remoteKaryawanByLocalId[local.id]
+                ?: remoteKaryawanByName[local.nama.trim().lowercase()]
+            val resolvedRemoteId = remote?.id?.takeIf { it.isNotBlank() }
+                ?: deterministicRemoteId("karyawan", userId, local.id)
+            cacheRemoteId("karyawan", userId, local.id, local.nama, resolvedRemoteId)
+            if (remote == null || remote.updatedAt == 0L || local.updatedAt > remote.updatedAt) {
+                local.toSyncDto(userId = userId, remoteId = resolvedRemoteId, fallbackUpdatedAt = now)
+            } else null
+        }
+        if (karyawanToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "karyawan", karyawanToPush, onConflict = "id")
+            }
+        }
+
+        // 2a. Push Kategori
+        val remoteKategoriByLocalId = snapshot.remoteKategori.filter { it.localId > 0L }.associateBy { it.localId }
+        val remoteKategoriByName = snapshot.remoteKategori.associateBy { it.nama.trim().lowercase() }
+        val kategoriToPush = repository.getAllKategoriOnce().mapNotNull { kat ->
+            val matchedRemote = remoteKategoriByLocalId[kat.id]
+                ?: remoteKategoriByName[kat.nama.trim().lowercase()]
+            val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
+                ?: deterministicRemoteId("kategori", userId, kat.id)
+            if (matchedRemote == null || matchedRemote.updatedAt == 0L || kat.updatedAt > matchedRemote.updatedAt) {
+                kat.toSyncDto(userId, resolvedRemoteId, kat.updatedAt.takeIf { it > 0L } ?: now)
+            } else null
+        }
+        if (kategoriToPush.isNotEmpty()) {
+            upsertSchemaResilient(supabase, "kategori", kategoriToPush, onConflict = "id")
+        }
+
+        // 2b. Push Bahan Baku
+        val remoteBahanByLocalId = snapshot.remoteBahan.filter { it.localId > 0L }.associateBy { it.localId }
+        val remoteBahanByName = snapshot.remoteBahan.associateBy { it.nama.trim().lowercase() }
+        val localBahanIdToRemoteId = mutableMapOf<Long, String>()
+        val bahanToPush = repository.getAllBahanOnce().mapNotNull { local ->
+            val remote = remoteBahanByLocalId[local.id]
+                ?: remoteBahanByName[local.nama.trim().lowercase()]
+            val resolvedRemoteId = remote?.id?.takeIf { it.isNotBlank() }
+                ?: deterministicRemoteId("bahan_baku", userId, local.id)
+            localBahanIdToRemoteId[local.id] = resolvedRemoteId
+            if (local.id in rpcAdjustedBahanIds) {
+                null
+            } else if (remote == null || remote.updatedAt == 0L || local.updatedAt > remote.updatedAt) {
+                local.toSyncDto(userId = userId, remoteId = resolvedRemoteId)
+            } else null
+        }
+        if (bahanToPush.isNotEmpty()) {
+            upsertSchemaResilient(supabase, "bahan_baku", bahanToPush, onConflict = "id")
+        }
+
+        // 2c. Push Menus
+        val remoteMenuByLocalId = snapshot.remoteMenus.filter { it.localId > 0L }.associateBy { it.localId }
+        val remoteMenuByName = snapshot.remoteMenus.associateBy { it.nama.trim().lowercase() }
+        val localMenusWithResep = repository.getAllMenusWithResepOnce()
+        val localMenuIdToRemoteId = mutableMapOf<Long, String>()
+        val pushedLocalMenuIds = mutableSetOf<Long>()
+        val menusToPush = localMenusWithResep.mapNotNull { mwr ->
+            val local = mwr.menu
+            val matchedRemote = remoteMenuByLocalId[local.id]
+                ?: remoteMenuByName[local.nama.trim().lowercase()]
+            val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
+                ?: deterministicRemoteId("menus", userId, local.id)
+            localMenuIdToRemoteId[local.id] = resolvedRemoteId
+            if (local.id in rpcAdjustedMenuIds) {
+                null
+            } else if (matchedRemote == null || matchedRemote.updatedAt == 0L || local.updatedAt > matchedRemote.updatedAt) {
+                pushedLocalMenuIds.add(local.id)
+                val computedHpp = if (local.isProdukJadi) {
+                    local.hppLangsung
+                } else {
+                    mwr.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
+                }
+                local.toSyncDto(userId, resolvedRemoteId, effectiveHpp = computedHpp)
+            } else null
+        }
+        if (menusToPush.isNotEmpty()) {
+            upsertSchemaResilient(supabase, "menus", menusToPush, onConflict = "id")
+        }
+
+        // 2c-2. Push Add-On
+        val remoteAddOnByLocalId = snapshot.remoteAddOns.filter { it.localId > 0L }.associateBy { it.localId }
+        val remoteAddOnByName = snapshot.remoteAddOns.associateBy { it.nama.trim().lowercase() }
+        val localAddOnsWithResep = repository.getAllAddOnsWithResepOnce()
+        val localAddOnIdToRemoteId = mutableMapOf<Long, String>()
+        val pushedLocalAddOnIds = mutableSetOf<Long>()
+        val addOnsToPush = localAddOnsWithResep.mapNotNull { awr ->
+            val local = awr.addOn
+            val matchedRemote = remoteAddOnByLocalId[local.id]
+                ?: remoteAddOnByName[local.nama.trim().lowercase()]
+            val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
+                ?: deterministicRemoteId("add_ons", userId, local.id)
+            localAddOnIdToRemoteId[local.id] = resolvedRemoteId
+            cacheRemoteId("add_ons", userId, local.id, local.nama, resolvedRemoteId)
+            val isLocalNewer = matchedRemote == null || matchedRemote.updatedAt == 0L || local.updatedAt > matchedRemote.updatedAt
+            val hasValueDiff = matchedRemote == null ||
+                !matchedRemote.nama.trim().equals(local.nama.trim(), ignoreCase = false) ||
+                matchedRemote.hargaTambahan != local.hargaTambahan ||
+                matchedRemote.resolvedIsActive() != local.isActive
+            if (isLocalNewer && hasValueDiff) {
+                pushedLocalAddOnIds.add(local.id)
+                local.toSyncDto(userId, resolvedRemoteId, local.updatedAt.takeIf { it > 0L } ?: now)
+            } else null
+        }
+        if (addOnsToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "add_ons", addOnsToPush, onConflict = "id")
+            }
+        }
+
+        pushRecipeRelationsToCloud(
+            supabase = supabase,
+            userId = userId,
+            snapshot = snapshot,
+            localMenusWithResep = localMenusWithResep,
+            localAddOnsWithResep = localAddOnsWithResep,
+            localMenuIdToRemoteId = localMenuIdToRemoteId,
+            localBahanIdToRemoteId = localBahanIdToRemoteId,
+            localAddOnIdToRemoteId = localAddOnIdToRemoteId,
+            pushedLocalMenuIds = pushedLocalMenuIds,
+            pushedLocalAddOnIds = pushedLocalAddOnIds
+        )
+    }
+
+    private suspend fun pushRecipeRelationsToCloud(
+        supabase: SupabaseClient,
+        userId: String,
+        snapshot: CloudSyncSnapshot,
+        localMenusWithResep: List<MenuWithResep>,
+        localAddOnsWithResep: List<AddOnWithResep>,
+        localMenuIdToRemoteId: Map<Long, String>,
+        localBahanIdToRemoteId: Map<Long, String>,
+        localAddOnIdToRemoteId: Map<Long, String>,
+        pushedLocalMenuIds: Set<Long>,
+        pushedLocalAddOnIds: Set<Long>
+    ) {
+        // 2d. Push Resep Menu
+        val remoteResepByMenuId = snapshot.remoteResep.groupBy { it.menuId }
+        val resepDtosToPush = mutableListOf<ResepMenuSyncDto>()
+        for (mwr in localMenusWithResep) {
+            val localMenu = mwr.menu
+            val remoteMenuId = localMenuIdToRemoteId[localMenu.id] ?: continue
+            val existingRemoteForMenu = remoteResepByMenuId[remoteMenuId].orEmpty()
+            val desiredItems = if (localMenu.isProdukJadi) {
+                emptyList()
+            } else {
+                mwr.resepList.mapNotNull { detail ->
+                    val remoteBahanId = localBahanIdToRemoteId[detail.resep.bahanId] ?: return@mapNotNull null
+                    if (detail.resep.jumlahPakai <= 0.0) return@mapNotNull null
+                    remoteBahanId to detail.resep.jumlahPakai
+                }
+            }
+            val desiredByBahanId = desiredItems.toMap()
+            val remoteByBahanId = existingRemoteForMenu.associateBy { it.bahanBakuId }
+            val hasLocalDiff = localMenu.id in pushedLocalMenuIds ||
+                desiredItems.any { (bId, qty) ->
+                    val r = remoteByBahanId[bId]
+                    r == null || abs(r.jumlahPakai - qty) > 1e-6
+                } ||
+                existingRemoteForMenu.any { it.bahanBakuId !in desiredByBahanId }
+            if (!hasLocalDiff) continue
+
+            for (stale in existingRemoteForMenu.filter { it.bahanBakuId !in desiredByBahanId }) {
+                if (stale.id.isNotBlank()) {
+                    runCatchingCancellable {
+                        supabase.postgrest.from("resep_menu").delete {
+                            filter {
+                                eq("user_id", userId)
+                                eq("id", stale.id)
+                            }
+                        }
+                    }
+                }
+            }
+            for ((remoteBahanId, qty) in desiredItems) {
+                val resolvedResepId = remoteByBahanId[remoteBahanId]?.id?.takeIf { it.isNotBlank() }
+                    ?: deterministicResepId(userId, remoteMenuId, remoteBahanId)
+                resepDtosToPush.add(
+                    ResepMenuSyncDto(
+                        id = resolvedResepId,
+                        userId = userId,
+                        menuId = remoteMenuId,
+                        bahanBakuId = remoteBahanId,
+                        jumlahPakai = qty
+                    )
+                )
+            }
+        }
+        if (resepDtosToPush.isNotEmpty()) {
+            upsertSchemaResilient(supabase, "resep_menu", resepDtosToPush, onConflict = "id")
+        }
+
+        // 2d-2. Push Resep Add-On
+        val remoteResepAddOnByAddOnId = snapshot.remoteResepAddOn.groupBy { it.addOnId }
+        val resepAddOnDtosToPush = mutableListOf<ResepAddOnSyncDto>()
+        for (awr in localAddOnsWithResep) {
+            val localAddOn = awr.addOn
+            val remoteAddOnId = localAddOnIdToRemoteId[localAddOn.id] ?: continue
+            val existingRemoteForAddOn = remoteResepAddOnByAddOnId[remoteAddOnId].orEmpty()
+            val desiredItems = awr.resepList.mapNotNull { detail ->
+                val remoteBahanId = localBahanIdToRemoteId[detail.resep.bahanId] ?: return@mapNotNull null
+                if (detail.resep.jumlahPakai <= 0.0) return@mapNotNull null
+                Triple(remoteBahanId, detail.resep.bahanId, detail.resep)
+            }
+            val desiredByBahanId = desiredItems.associate { it.first to it.third.jumlahPakai }
+            val remoteByBahanId = existingRemoteForAddOn.associateBy { it.bahanBakuId }
+            val hasLocalDiff = localAddOn.id in pushedLocalAddOnIds ||
+                desiredItems.any { (bId, _, resep) ->
+                    val r = remoteByBahanId[bId]
+                    r == null || abs(r.jumlahPakai - resep.jumlahPakai) > 1e-6
+                } ||
+                existingRemoteForAddOn.any { it.bahanBakuId !in desiredByBahanId }
+            if (!hasLocalDiff) continue
+
+            for (stale in existingRemoteForAddOn.filter { it.bahanBakuId !in desiredByBahanId }) {
+                if (stale.id.isNotBlank()) {
+                    runCatchingCancellable {
+                        supabase.postgrest.from("resep_add_on").delete {
+                            filter {
+                                eq("user_id", userId)
+                                eq("id", stale.id)
+                            }
+                        }
+                    }
+                }
+            }
+            for ((remoteBahanId, localBahanId, resep) in desiredItems) {
+                val resolvedId = remoteByBahanId[remoteBahanId]?.id?.takeIf { it.isNotBlank() }
+                    ?: deterministicResepAddOnId(userId, remoteAddOnId, remoteBahanId)
+                resepAddOnDtosToPush.add(
+                    ResepAddOnSyncDto(
+                        id = resolvedId,
+                        userId = userId,
+                        localId = resep.id,
+                        addOnId = remoteAddOnId,
+                        addOnLocalId = localAddOn.id,
+                        bahanBakuId = remoteBahanId,
+                        bahanBakuLocalId = localBahanId,
+                        jumlahPakai = resep.jumlahPakai
+                    )
+                )
+            }
+        }
+        if (resepAddOnDtosToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "resep_add_on", resepAddOnDtosToPush, onConflict = "id")
+            }
+        }
+
+        // 2d-3. Push Menu-AddOn Cross Ref
+        val remoteMenuAddOnByMenuId = snapshot.remoteMenuAddOnRefs.groupBy { it.menuId }
+        val menuAddOnDtosToPush = mutableListOf<MenuAddOnCrossRefSyncDto>()
+        for (mwr in localMenusWithResep) {
+            val localMenu = mwr.menu
+            val remoteMenuId = localMenuIdToRemoteId[localMenu.id] ?: continue
+            val existingRemoteForMenu = remoteMenuAddOnByMenuId[remoteMenuId].orEmpty()
+            val desiredPairs = if (localMenu.hasAddOn) {
+                mwr.allowedAddOns.mapNotNull { addOn ->
+                    val remoteAddOnId = localAddOnIdToRemoteId[addOn.id] ?: return@mapNotNull null
+                    remoteAddOnId to addOn.id
+                }.distinctBy { it.first }
+            } else emptyList()
+            val desiredRemoteAddOnIds = desiredPairs.map { it.first }.toSet()
+            val remoteByAddOnId = existingRemoteForMenu.associateBy { it.addOnId }
+            val hasLocalDiff = localMenu.id in pushedLocalMenuIds ||
+                desiredRemoteAddOnIds.any { it !in remoteByAddOnId } ||
+                existingRemoteForMenu.any { it.addOnId !in desiredRemoteAddOnIds }
+            if (!hasLocalDiff) continue
+
+            for (stale in existingRemoteForMenu.filter { it.addOnId !in desiredRemoteAddOnIds }) {
+                if (stale.id.isNotBlank()) {
+                    runCatchingCancellable {
+                        supabase.postgrest.from("menu_add_on_cross_ref").delete {
+                            filter {
+                                eq("user_id", userId)
+                                eq("id", stale.id)
+                            }
+                        }
+                    }
+                }
+            }
+            for ((remoteAddOnId, localAddOnId) in desiredPairs) {
+                val resolvedId = remoteByAddOnId[remoteAddOnId]?.id?.takeIf { it.isNotBlank() }
+                    ?: deterministicMenuAddOnId(userId, remoteMenuId, remoteAddOnId)
+                menuAddOnDtosToPush.add(
+                    MenuAddOnCrossRefSyncDto(
+                        id = resolvedId,
+                        userId = userId,
+                        menuId = remoteMenuId,
+                        menuLocalId = localMenu.id,
+                        addOnId = remoteAddOnId,
+                        addOnLocalId = localAddOnId
+                    )
+                )
+            }
+        }
+        if (menuAddOnDtosToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "menu_add_on_cross_ref", menuAddOnDtosToPush, onConflict = "id")
+            }
+        }
+    }
+
+    private suspend fun pushOperationalLogsToCloud(
+        supabase: SupabaseClient,
+        repository: PosRepository,
+        userId: String,
+        snapshot: CloudSyncSnapshot,
+        latestPengaturan: PengaturanToko,
+        now: Long
+    ) {
+        val resolvedKasirDefault = if (latestPengaturan.activeRole == "KARYAWAN" && latestPengaturan.hasOwnerPin()) {
+            latestPengaturan.activeKaryawanNama.trim().ifBlank { "Karyawan" }
+        } else {
+            latestPengaturan.resolvedNamaPemilik()
+        }
+        val wasteToPush = repository.getAllLogWasteOnce().mapNotNull { local ->
+            val localBaseName = local.namaBahan.removeSuffix("(Produk Jadi)").trim()
+            val alreadyRemote = snapshot.remoteWasteLogs.any { remote ->
+                val remoteBaseName = remote.namaItem.removeSuffix("(Produk Jadi)").trim()
+                val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
+                (local.cloudId.isNotBlank() && remoteCloudId.equals(local.cloudId, ignoreCase = true)) ||
+                    (remote.cloudId.isBlank() && remote.localId > 0L && remote.localId == local.id && abs(remote.tanggal - local.waktu) <= 2000L) ||
+                    (remoteBaseName.equals(localBaseName, ignoreCase = true) &&
+                        abs(remote.tanggal - local.waktu) <= 2000L &&
+                        abs(remote.jumlah - local.jumlahRusak) <= 1e-6)
+            }
+            if (alreadyRemote) null else {
+                val tipeItem = if (local.namaBahan.contains("(Produk Jadi)", ignoreCase = true)) "Produk Jadi" else "Bahan Baku"
+                local.toSyncDto(
+                    userId = userId,
+                    remoteId = local.cloudId.trim().ifBlank { deterministicRemoteId("waste_log", userId, local.id) },
+                    tipeItem = tipeItem,
+                    namaKasir = resolvedKasirDefault
+                )
+            }
+        }
+        if (wasteToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "waste_log", wasteToPush, onConflict = "user_id,cloud_id")
+            }
+        }
+
+        val logStokToPush = repository.getAllLogStokOnce().mapNotNull { local ->
+            val alreadyRemote = snapshot.remoteLogStok.any { remote ->
+                val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
+                (local.cloudId.isNotBlank() && remoteCloudId.equals(local.cloudId, ignoreCase = true)) ||
+                    (remote.cloudId.isBlank() && remote.localId > 0L && remote.localId == local.id && abs(remote.waktu - local.waktu) <= 2000L) ||
+                    (remote.namaItem.trim().equals(local.namaItem.trim(), ignoreCase = true) &&
+                        remote.resolvedTipeAksi().equals(local.tipeAksi, ignoreCase = true) &&
+                        abs(remote.waktu - local.waktu) <= 2000L &&
+                        abs(remote.resolvedJumlahTambah() - local.jumlahTambah) <= 1e-6)
+            }
+            if (alreadyRemote) null else {
+                local.toSyncDto(
+                    userId = userId,
+                    remoteId = local.cloudId.trim().ifBlank { deterministicRemoteId("log_stok", userId, local.id) }
+                )
+            }
+        }
+        if (logStokToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "log_stok", logStokToPush, onConflict = "user_id,cloud_id")
+            }
+        }
+
+        val shiftsToPush = repository.getAllShiftsOnce().mapNotNull { local ->
+            val effectiveShiftDeviceId = local.deviceId.ifBlank { repository.deviceId }
+            val matchedRemote = snapshot.remoteShifts.firstOrNull { remote ->
+                val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
+                (local.cloudId.isNotBlank() && remoteCloudId.equals(local.cloudId, ignoreCase = true)) ||
+                    (remote.deviceId.isNotBlank() && remote.deviceId == effectiveShiftDeviceId &&
+                        remote.localId > 0L && remote.localId == local.id &&
+                        abs(remote.waktuBuka - local.waktuBuka) <= 2000L) ||
+                    (remote.deviceId.isBlank() && abs(remote.waktuBuka - local.waktuBuka) <= 2000L &&
+                        remote.namaKasir.trim().equals(local.namaKasir.trim(), ignoreCase = true))
+            }
+            val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
+                ?: local.cloudId.trim().ifBlank { deterministicRemoteId("shift_kasir", userId, local.id) }
+            cacheRemoteId("shift_kasir", userId, local.id, "", resolvedRemoteId)
+            val needsPush = matchedRemote == null ||
+                matchedRemote.status != local.status ||
+                matchedRemote.waktuTutup != local.waktuTutup ||
+                matchedRemote.totalPenjualanTunai != local.totalPenjualanTunai ||
+                (matchedRemote.totalPenjualanQris.takeIf { it > 0L } ?: matchedRemote.totalPenjualanNonTunai) != local.totalPenjualanQris ||
+                (matchedRemote.totalKasKecilCash.takeIf { it > 0L } ?: matchedRemote.totalPengeluaranKas) != local.totalKasKecilCash ||
+                matchedRemote.uangDiharapkan != local.uangDiharapkan ||
+                matchedRemote.uangFisikAkhir != local.uangFisikAkhir ||
+                (if (matchedRemote.selisih != 0L) matchedRemote.selisih else matchedRemote.selisihKas) != local.selisih ||
+                matchedRemote.jumlahTransaksi != local.jumlahTransaksi ||
+                matchedRemote.catatanTutup.ifBlank { matchedRemote.catatan } != local.catatanTutup ||
+                (matchedRemote.deviceId.isBlank() && effectiveShiftDeviceId.isNotBlank())
+            if (needsPush) {
+                local.copy(deviceId = effectiveShiftDeviceId).toSyncDto(
+                    userId = userId,
+                    remoteId = resolvedRemoteId,
+                    updatedAt = local.updatedAt.takeIf { it > 0L } ?: now
+                )
+            } else null
+        }
+        if (shiftsToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "shift_kasir", shiftsToPush, onConflict = "id")
+            }
+        }
+
+        val holdOrdersToPush = repository.getAllHoldOrdersOnce().mapNotNull { local ->
+            val matchedRemote = snapshot.remoteHoldOrders.firstOrNull { remote ->
+                val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
+                val rWaktu = remote.resolvedWaktuHold()
+                val rLabel = remote.resolvedLabel()
+                (local.cloudId.isNotBlank() && remoteCloudId.equals(local.cloudId, ignoreCase = true)) ||
+                    (remote.cloudId.isBlank() && remote.localId > 0L && remote.localId == local.id && abs(rWaktu - local.waktuHold) <= 2000L) ||
+                    (remote.cloudId.isBlank() && abs(rWaktu - local.waktuHold) <= 2000L &&
+                        rLabel.equals(local.namaPelangganAtauMeja.trim(), ignoreCase = true))
+            }
+            if (matchedRemote != null) null else {
+                val resolvedRemoteId = local.cloudId.trim().ifBlank { deterministicRemoteId("hold_orders", userId, local.id) }
+                cacheRemoteId("hold_orders", userId, local.id, "", resolvedRemoteId)
+                local.toSyncDto(userId, resolvedRemoteId, local.updatedAt.takeIf { it > 0L } ?: now)
+            }
+        }
+        if (holdOrdersToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "hold_orders", holdOrdersToPush, onConflict = "user_id,cloud_id")
+            }
+        }
+
+        val pengeluaranToPush = repository.getAllPengeluaranKasOnce().mapNotNull { local ->
+            val alreadyRemote = snapshot.remotePengeluaranKas.any { remote ->
+                val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
+                val remoteWaktu = if (remote.waktu > 0L) remote.waktu else remote.tanggal
+                (local.cloudId.isNotBlank() && remoteCloudId.equals(local.cloudId, ignoreCase = true)) ||
+                    (remote.cloudId.isBlank() && remote.localId > 0L && remote.localId == local.id && abs(remoteWaktu - local.waktu) <= 2000L) ||
+                    (remote.nominal == local.nominal &&
+                        remote.keterangan.trim().equals(local.keterangan.trim(), ignoreCase = true) &&
+                        abs(remoteWaktu - local.waktu) <= 2000L)
+            }
+            if (alreadyRemote) null else {
+                local.toSyncDto(
+                    userId = userId,
+                    remoteId = local.cloudId.trim().ifBlank { deterministicRemoteId("pengeluaran_kas", userId, local.id) },
+                    updatedAt = now
+                )
+            }
+        }
+        if (pengeluaranToPush.isNotEmpty()) {
+            runCatchingCancellable {
+                upsertSchemaResilient(supabase, "pengeluaran_kas", pengeluaranToPush, onConflict = "user_id,cloud_id")
             }
         }
     }
@@ -1857,685 +3112,53 @@ object SupabaseManager {
                 val userId = (userIdOverride ?: pengaturan.userId).trim()
                 require(userId.isNotBlank()) { "Akun toko belum login ke Supabase." }
 
-                // 1. Pull pembaruan dari Cloud (Backoffice -> Lokal) secara berurutan:
-                // kategori & bahan_baku -> menus & add_ons -> resep_menu, resep_add_on, & menu_add_on_cross_ref
-                val remoteKategori = runCatchingCancellable {
-                    supabase.postgrest.from("kategori")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<KategoriSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteBahan = runCatchingCancellable {
-                    supabase.postgrest.from("bahan_baku")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<BahanBakuSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteMenus = runCatchingCancellable {
-                    supabase.postgrest.from("menus")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<MenuSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteAddOns = runCatchingCancellable {
-                    supabase.postgrest.from("add_ons")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<AddOnSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteResep = runCatchingCancellable {
-                    supabase.postgrest.from("resep_menu")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<ResepMenuSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteResepAddOn = runCatchingCancellable {
-                    supabase.postgrest.from("resep_add_on")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<ResepAddOnSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteMenuAddOnRefs = runCatchingCancellable {
-                    supabase.postgrest.from("menu_add_on_cross_ref")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<MenuAddOnCrossRefSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteProfiles = runCatchingCancellable {
-                    supabase.postgrest.from("profiles")
-                        .select { filter { eq("id", userId) } }
-                        .decodeList<ProfileReadDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteKaryawan = runCatchingCancellable {
-                    supabase.postgrest.from("karyawan")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<KaryawanSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteWasteLogs = runCatchingCancellable {
-                    supabase.postgrest.from("waste_log")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<WasteLogSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteLogStok = runCatchingCancellable {
-                    supabase.postgrest.from("log_stok")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<LogStokSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val remoteShifts = runCatchingCancellable {
-                    supabase.postgrest.from("shift_kasir")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<ShiftKasirSyncDto>()
-                }.getOrDefault(emptyList())
-
-                val holdOrdersResult = runCatchingCancellable {
-                    supabase.postgrest.from("hold_orders")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<HoldOrderSyncDto>()
-                }
-                val holdOrdersFetchSucceeded = holdOrdersResult.isSuccess
-                val remoteHoldOrders = holdOrdersResult.getOrDefault(emptyList())
-
-                val remotePengeluaranKas = runCatchingCancellable {
-                    supabase.postgrest.from("pengeluaran_kas")
-                        .select { filter { eq("user_id", userId) } }
-                        .decodeList<PengeluaranKasSyncDto>()
-                }.getOrDefault(emptyList())
-
-                remoteKaryawan.forEach { cacheRemoteId("karyawan", userId, it.localId, it.nama, it.id) }
-                remoteKategori.forEach { cacheRemoteId("kategori", userId, it.localId, it.nama, it.id) }
-                remoteBahan.forEach { cacheRemoteId("bahan_baku", userId, it.localId, it.nama, it.id) }
-                remoteMenus.forEach { cacheRemoteId("menus", userId, it.localId, it.nama, it.id) }
-                remoteAddOns.forEach { cacheRemoteId("add_ons", userId, it.localId, it.nama, it.id) }
-                remoteShifts.forEach { cacheRemoteId("shift_kasir", userId, it.localId, "", it.id) }
-                remoteHoldOrders.forEach { cacheRemoteId("hold_orders", userId, it.localId, "", it.id) }
-                remotePengeluaranKas.forEach { cacheRemoteId("pengeluaran_kas", userId, it.localId, "", it.id) }
-
+                val snapshot = fetchCloudSyncSnapshot(supabase, userId)
                 repository.mergePulledCloudUpdates(
-                    remoteProfile = remoteProfiles.firstOrNull(),
-                    remoteMenus = remoteMenus,
-                    remoteBahan = remoteBahan,
-                    remoteKategori = remoteKategori,
-                    remoteResep = remoteResep,
-                    remoteKaryawan = remoteKaryawan,
-                    remoteWasteLogs = remoteWasteLogs,
-                    remotePengeluaranKas = remotePengeluaranKas,
-                    remoteAddOns = remoteAddOns,
-                    remoteResepAddOn = remoteResepAddOn,
-                    remoteMenuAddOnRefs = remoteMenuAddOnRefs,
-                    remoteShifts = remoteShifts,
-                    remoteLogStok = remoteLogStok,
-                    remoteHoldOrders = remoteHoldOrders,
-                    pruneMissingSyncedHoldOrders = holdOrdersFetchSucceeded
+                    remoteProfile = snapshot.remoteProfiles.firstOrNull(),
+                    remoteMenus = snapshot.remoteMenus,
+                    remoteBahan = snapshot.remoteBahan,
+                    remoteKategori = snapshot.remoteKategori,
+                    remoteResep = snapshot.remoteResep,
+                    remoteKaryawan = snapshot.remoteKaryawan,
+                    remoteWasteLogs = snapshot.remoteWasteLogs,
+                    remotePengeluaranKas = snapshot.remotePengeluaranKas,
+                    remoteAddOns = snapshot.remoteAddOns,
+                    remoteResepAddOn = snapshot.remoteResepAddOn,
+                    remoteMenuAddOnRefs = snapshot.remoteMenuAddOnRefs,
+                    remoteShifts = snapshot.remoteShifts,
+                    remoteLogStok = snapshot.remoteLogStok,
+                    remoteHoldOrders = snapshot.remoteHoldOrders,
+                    remoteTransaksi = snapshot.remoteTransaksi,
+                    pruneMissingSyncedHoldOrders = snapshot.holdOrdersFetchSucceeded
                 )
 
-                // 2. Push data lokal ke Cloud (Lokal -> Backoffice) secara berurutan
+                val (rpcAdjustedBahanIds, rpcAdjustedMenuIds) = syncPendingOfflineTransactionsAndDeltas(
+                    supabase = supabase,
+                    repository = repository,
+                    userId = userId,
+                    remoteTransaksi = snapshot.remoteTransaksi
+                )
+
                 val latestPengaturan = repository.getPengaturanOnce()
                 val now = System.currentTimeMillis()
-                val remoteProfile = remoteProfiles.firstOrNull()
-                val shouldPushProfile = remoteProfile == null ||
-                    remoteProfile.updatedAt == 0L ||
-                    latestPengaturan.updatedAt == 0L ||
-                    latestPengaturan.updatedAt > remoteProfile.updatedAt
-
-                if (shouldPushProfile) {
-                    val profileUpdatedAt = latestPengaturan.updatedAt.takeIf { it > 0L } ?: now
-                    upsertProfileFromPengaturan(
-                        supabase = supabase,
-                        userId = userId,
-                        pengaturan = latestPengaturan,
-                        updatedAt = profileUpdatedAt
-                    )
-                }
-
-                // 2.0. Push Karyawan
-                val remoteKaryawanByLocalId = remoteKaryawan.filter { it.localId > 0L }.associateBy { it.localId }
-                val remoteKaryawanByName = remoteKaryawan.associateBy { it.nama.trim().lowercase() }
-                val localKaryawan = repository.getAllKaryawanOnce()
-                val karyawanToPush = localKaryawan.mapNotNull { local ->
-                    val remote = remoteKaryawanByLocalId[local.id]
-                        ?: remoteKaryawanByName[local.nama.trim().lowercase()]
-                    val resolvedRemoteId = remote?.id?.takeIf { it.isNotBlank() }
-                        ?: deterministicRemoteId("karyawan", userId, local.id)
-                    cacheRemoteId("karyawan", userId, local.id, local.nama, resolvedRemoteId)
-                    if (remote == null || remote.updatedAt == 0L || local.updatedAt > remote.updatedAt) {
-                        local.toSyncDto(userId = userId, remoteId = resolvedRemoteId, fallbackUpdatedAt = now)
-                    } else {
-                        null
-                    }
-                }
-                if (karyawanToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "karyawan",
-                            items = karyawanToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                // 2a. Push Kategori
-                val remoteKategoriByLocalId = remoteKategori.filter { it.localId > 0L }.associateBy { it.localId }
-                val remoteKategoriByName = remoteKategori.associateBy { it.nama.trim().lowercase() }
-                val localKategori = repository.getAllKategoriOnce()
-                val kategoriToPush = localKategori.map { kat ->
-                    val matchedRemote = remoteKategoriByLocalId[kat.id]
-                        ?: remoteKategoriByName[kat.nama.trim().lowercase()]
-                    val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
-                        ?: deterministicRemoteId("kategori", userId, kat.id)
-                    kat.toSyncDto(userId = userId, remoteId = resolvedRemoteId, updatedAt = now)
-                }
-                if (kategoriToPush.isNotEmpty()) {
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "kategori",
-                        items = kategoriToPush,
-                        onConflict = "id"
-                    )
-                }
-
-                // 2b. Push Bahan Baku & petakan seluruh ID lokal -> remote ID
-                val remoteBahanByLocalId = remoteBahan.filter { it.localId > 0L }.associateBy { it.localId }
-                val remoteBahanByName = remoteBahan.associateBy { it.nama.trim().lowercase() }
-                val localBahan = repository.getAllBahanOnce()
-                val localBahanIdToRemoteId = mutableMapOf<Long, String>()
-                val bahanToPush = localBahan.mapNotNull { local ->
-                    val remote = remoteBahanByLocalId[local.id]
-                        ?: remoteBahanByName[local.nama.trim().lowercase()]
-                    val resolvedRemoteId = remote?.id?.takeIf { it.isNotBlank() }
-                        ?: deterministicRemoteId("bahan_baku", userId, local.id)
-                    localBahanIdToRemoteId[local.id] = resolvedRemoteId
-                    if (remote == null || remote.updatedAt == 0L || local.updatedAt > remote.updatedAt) {
-                        local.toSyncDto(userId = userId, remoteId = resolvedRemoteId)
-                    } else {
-                        null
-                    }
-                }
-
-                if (bahanToPush.isNotEmpty()) {
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "bahan_baku",
-                        items = bahanToPush,
-                        onConflict = "id"
-                    )
-                }
-
-                // 2c. Push Menus & petakan seluruh ID lokal -> remote ID
-                val remoteMenuByLocalId = remoteMenus.filter { it.localId > 0L }.associateBy { it.localId }
-                val remoteMenuByName = remoteMenus.associateBy { it.nama.trim().lowercase() }
-                val localMenusWithResep = repository.getAllMenusWithResepOnce()
-                val localMenuIdToRemoteId = mutableMapOf<Long, String>()
-                val pushedLocalMenuIds = mutableSetOf<Long>()
-                val menusToPush = localMenusWithResep.mapNotNull { mwr ->
-                    val local = mwr.menu
-                    val matchedRemote = remoteMenuByLocalId[local.id]
-                        ?: remoteMenuByName[local.nama.trim().lowercase()]
-                    val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
-                        ?: deterministicRemoteId("menus", userId, local.id)
-                    localMenuIdToRemoteId[local.id] = resolvedRemoteId
-
-                    if (matchedRemote == null || matchedRemote.updatedAt == 0L || local.updatedAt > matchedRemote.updatedAt) {
-                        pushedLocalMenuIds.add(local.id)
-                        val computedHpp = if (local.isProdukJadi) {
-                            local.hppLangsung
-                        } else {
-                            mwr.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
-                        }
-                        local.toSyncDto(
-                            userId = userId,
-                            remoteId = resolvedRemoteId,
-                            effectiveHpp = computedHpp
-                        )
-                    } else {
-                        null
-                    }
-                }
-
-                if (menusToPush.isNotEmpty()) {
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "menus",
-                        items = menusToPush,
-                        onConflict = "id"
-                    )
-                }
-
-                // 2c-2. Push Add-On (add_ons) & petakan seluruh ID lokal -> remote ID
-                val remoteAddOnByLocalId = remoteAddOns.filter { it.localId > 0L }.associateBy { it.localId }
-                val remoteAddOnByName = remoteAddOns.associateBy { it.nama.trim().lowercase() }
-                val localAddOnsWithResep = repository.getAllAddOnsWithResepOnce()
-                val localAddOnIdToRemoteId = mutableMapOf<Long, String>()
-                val pushedLocalAddOnIds = mutableSetOf<Long>()
-                val addOnsToPush = localAddOnsWithResep.mapNotNull { awr ->
-                    val local = awr.addOn
-                    val matchedRemote = remoteAddOnByLocalId[local.id]
-                        ?: remoteAddOnByName[local.nama.trim().lowercase()]
-                    val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
-                        ?: deterministicRemoteId("add_ons", userId, local.id)
-                    localAddOnIdToRemoteId[local.id] = resolvedRemoteId
-                    cacheRemoteId("add_ons", userId, local.id, local.nama, resolvedRemoteId)
-
-                    val hasValueDiff = matchedRemote == null ||
-                        !matchedRemote.nama.trim().equals(local.nama.trim(), ignoreCase = false) ||
-                        matchedRemote.hargaTambahan != local.hargaTambahan ||
-                        matchedRemote.isActive != local.isActive
-                    if (hasValueDiff) {
-                        pushedLocalAddOnIds.add(local.id)
-                        local.toSyncDto(userId = userId, remoteId = resolvedRemoteId, updatedAt = now)
-                    } else {
-                        null
-                    }
-                }
-                if (addOnsToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "add_ons",
-                            items = addOnsToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                // 2d. Push Resep Menu (hapus baris resep lama yang sudah dihapus dari komposisi menu lokal, lalu upsert)
-                val remoteResepByMenuId = remoteResep.groupBy { it.menuId }
-                val resepDtosToPush = mutableListOf<ResepMenuSyncDto>()
-
-                for (mwr in localMenusWithResep) {
-                    val localMenu = mwr.menu
-                    val remoteMenuId = localMenuIdToRemoteId[localMenu.id] ?: continue
-                    val existingRemoteForMenu = remoteResepByMenuId[remoteMenuId].orEmpty()
-
-                    val desiredItems = if (localMenu.isProdukJadi) {
-                        emptyList()
-                    } else {
-                        mwr.resepList.mapNotNull { detail ->
-                            val remoteBahanId = localBahanIdToRemoteId[detail.resep.bahanId] ?: return@mapNotNull null
-                            if (detail.resep.jumlahPakai <= 0.0) return@mapNotNull null
-                            remoteBahanId to detail.resep.jumlahPakai
-                        }
-                    }
-
-                    val desiredByBahanId = desiredItems.toMap()
-                    val remoteByBahanId = existingRemoteForMenu.associateBy { it.bahanBakuId }
-
-                    val hasLocalDiff = localMenu.id in pushedLocalMenuIds ||
-                        desiredItems.any { (bId, qty) ->
-                            val r = remoteByBahanId[bId]
-                            r == null || abs(r.jumlahPakai - qty) > 1e-6
-                        } ||
-                        existingRemoteForMenu.any { it.bahanBakuId !in desiredByBahanId }
-
-                    if (!hasLocalDiff) continue
-
-                    val staleRemoteRows = existingRemoteForMenu.filter { it.bahanBakuId !in desiredByBahanId }
-                    for (stale in staleRemoteRows) {
-                        if (stale.id.isNotBlank()) {
-                            runCatchingCancellable {
-                                supabase.postgrest.from("resep_menu").delete {
-                                    filter {
-                                        eq("user_id", userId)
-                                        eq("id", stale.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    for ((remoteBahanId, qty) in desiredItems) {
-                        val existingRow = remoteByBahanId[remoteBahanId]
-                        val resolvedResepId = existingRow?.id?.takeIf { it.isNotBlank() }
-                            ?: deterministicResepId(userId, remoteMenuId, remoteBahanId)
-                        resepDtosToPush.add(
-                            ResepMenuSyncDto(
-                                id = resolvedResepId,
-                                userId = userId,
-                                menuId = remoteMenuId,
-                                bahanBakuId = remoteBahanId,
-                                jumlahPakai = qty
-                            )
-                        )
-                    }
-                }
-
-                if (resepDtosToPush.isNotEmpty()) {
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "resep_menu",
-                        items = resepDtosToPush,
-                        onConflict = "id"
-                    )
-                }
-
-                // 2d-2. Push Resep Add-On (resep_add_on)
-                val remoteResepAddOnByAddOnId = remoteResepAddOn.groupBy { it.addOnId }
-                val resepAddOnDtosToPush = mutableListOf<ResepAddOnSyncDto>()
-                for (awr in localAddOnsWithResep) {
-                    val localAddOn = awr.addOn
-                    val remoteAddOnId = localAddOnIdToRemoteId[localAddOn.id] ?: continue
-                    val existingRemoteForAddOn = remoteResepAddOnByAddOnId[remoteAddOnId].orEmpty()
-
-                    val desiredItems = awr.resepList.mapNotNull { detail ->
-                        val remoteBahanId = localBahanIdToRemoteId[detail.resep.bahanId] ?: return@mapNotNull null
-                        if (detail.resep.jumlahPakai <= 0.0) return@mapNotNull null
-                        remoteBahanId to detail.resep.jumlahPakai
-                    }
-                    val desiredByBahanId = desiredItems.toMap()
-                    val remoteByBahanId = existingRemoteForAddOn.associateBy { it.bahanBakuId }
-
-                    val hasLocalDiff = localAddOn.id in pushedLocalAddOnIds ||
-                        desiredItems.any { (bId, qty) ->
-                            val r = remoteByBahanId[bId]
-                            r == null || abs(r.jumlahPakai - qty) > 1e-6
-                        } ||
-                        existingRemoteForAddOn.any { it.bahanBakuId !in desiredByBahanId }
-
-                    if (!hasLocalDiff) continue
-
-                    for (stale in existingRemoteForAddOn.filter { it.bahanBakuId !in desiredByBahanId }) {
-                        if (stale.id.isNotBlank()) {
-                            runCatchingCancellable {
-                                supabase.postgrest.from("resep_add_on").delete {
-                                    filter {
-                                        eq("user_id", userId)
-                                        eq("id", stale.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    for ((remoteBahanId, qty) in desiredItems) {
-                        val existingRow = remoteByBahanId[remoteBahanId]
-                        val resolvedId = existingRow?.id?.takeIf { it.isNotBlank() }
-                            ?: deterministicResepAddOnId(userId, remoteAddOnId, remoteBahanId)
-                        resepAddOnDtosToPush.add(
-                            ResepAddOnSyncDto(
-                                id = resolvedId,
-                                userId = userId,
-                                addOnId = remoteAddOnId,
-                                bahanBakuId = remoteBahanId,
-                                jumlahPakai = qty
-                            )
-                        )
-                    }
-                }
-                if (resepAddOnDtosToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "resep_add_on",
-                            items = resepAddOnDtosToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                // 2d-3. Push Penghubung Menu-AddOn (menu_add_on_cross_ref)
-                val remoteMenuAddOnByMenuId = remoteMenuAddOnRefs.groupBy { it.menuId }
-                val menuAddOnDtosToPush = mutableListOf<MenuAddOnCrossRefSyncDto>()
-                for (mwr in localMenusWithResep) {
-                    val localMenu = mwr.menu
-                    val remoteMenuId = localMenuIdToRemoteId[localMenu.id] ?: continue
-                    val existingRemoteForMenu = remoteMenuAddOnByMenuId[remoteMenuId].orEmpty()
-
-                    val desiredRemoteAddOnIds = if (localMenu.hasAddOn) {
-                        mwr.allowedAddOns.mapNotNull { localAddOnIdToRemoteId[it.id] }.distinct().toSet()
-                    } else {
-                        emptySet()
-                    }
-                    val remoteByAddOnId = existingRemoteForMenu.associateBy { it.addOnId }
-
-                    val hasLocalDiff = localMenu.id in pushedLocalMenuIds ||
-                        desiredRemoteAddOnIds.any { it !in remoteByAddOnId } ||
-                        existingRemoteForMenu.any { it.addOnId !in desiredRemoteAddOnIds }
-
-                    if (!hasLocalDiff) continue
-
-                    for (stale in existingRemoteForMenu.filter { it.addOnId !in desiredRemoteAddOnIds }) {
-                        if (stale.id.isNotBlank()) {
-                            runCatchingCancellable {
-                                supabase.postgrest.from("menu_add_on_cross_ref").delete {
-                                    filter {
-                                        eq("user_id", userId)
-                                        eq("id", stale.id)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    for (remoteAddOnId in desiredRemoteAddOnIds) {
-                        val existingRow = remoteByAddOnId[remoteAddOnId]
-                        val resolvedId = existingRow?.id?.takeIf { it.isNotBlank() }
-                            ?: deterministicMenuAddOnId(userId, remoteMenuId, remoteAddOnId)
-                        menuAddOnDtosToPush.add(
-                            MenuAddOnCrossRefSyncDto(
-                                id = resolvedId,
-                                userId = userId,
-                                menuId = remoteMenuId,
-                                addOnId = remoteAddOnId
-                            )
-                        )
-                    }
-                }
-                if (menuAddOnDtosToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "menu_add_on_cross_ref",
-                            items = menuAddOnDtosToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                val unsyncedTransaksi = repository.getAllTransaksiWithDetailsOnce()
-                    .filter { !it.transaksi.isSynced }
-                if (unsyncedTransaksi.isNotEmpty()) {
-                    val remoteTransaksi = runCatchingCancellable {
-                        supabase.postgrest.from("transaksi")
-                            .select { filter { eq("user_id", userId) } }
-                            .decodeList<TransaksiSyncDto>()
-                    }.getOrDefault(emptyList())
-                    val remoteTrxByNomorStruk = remoteTransaksi
-                        .filter { it.nomorStruk.isNotBlank() }
-                        .associateBy { it.nomorStruk.trim().lowercase() }
-                    val remoteTrxByLocalId = remoteTransaksi
-                        .filter { it.localId > 0L }
-                        .associateBy { it.localId }
-
-                    val transaksiDtos = unsyncedTransaksi.map { twd ->
-                        val matchedRemote = remoteTrxByNomorStruk[twd.transaksi.nomorStruk.trim().lowercase()]
-                            ?: remoteTrxByLocalId[twd.transaksi.id]
-                        val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
-                            ?: deterministicRemoteId("transaksi", userId, twd.transaksi.id)
-                        buildTransaksiSyncDto(twd = twd, userId = userId, remoteId = resolvedRemoteId)
-                    }
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "transaksi",
-                        items = transaksiDtos,
-                        onConflict = "id"
-                    )
-                    repository.markTransaksiSynced(unsyncedTransaksi.map { it.transaksi.id })
-                }
-
-                // 2e. Push Catatan Waste (waste_log) yang belum ada di cloud
-                val localWasteLogs = repository.getAllLogWasteOnce()
-                val resolvedKasirDefault = if (latestPengaturan.activeRole == "KARYAWAN" && latestPengaturan.hasOwnerPin()) {
-                    latestPengaturan.activeKaryawanNama.trim().ifBlank { "Karyawan" }
-                } else {
-                    latestPengaturan.resolvedNamaPemilik()
-                }
-                val wasteToPush = localWasteLogs.mapNotNull { local ->
-                    val localBaseName = local.namaBahan.removeSuffix("(Produk Jadi)").trim()
-                    val alreadyRemote = remoteWasteLogs.any { remote ->
-                        val remoteBaseName = remote.namaItem.removeSuffix("(Produk Jadi)").trim()
-                        (remote.localId > 0L && remote.localId == local.id && abs(remote.tanggal - local.waktu) <= 2000L) ||
-                            (remoteBaseName.equals(localBaseName, ignoreCase = true) &&
-                                abs(remote.tanggal - local.waktu) <= 2000L &&
-                                abs(remote.jumlah - local.jumlahRusak) <= 1e-6)
-                    }
-                    if (alreadyRemote) {
-                        null
-                    } else {
-                        val tipeItem = if (local.namaBahan.contains("(Produk Jadi)", ignoreCase = true)) {
-                            "Produk Jadi"
-                        } else {
-                            "Bahan Baku"
-                        }
-                        local.toSyncDto(
-                            userId = userId,
-                            remoteId = deterministicRemoteId("waste_log", userId, local.id),
-                            tipeItem = tipeItem,
-                            namaKasir = resolvedKasirDefault
-                        )
-                    }
-                }
-                if (wasteToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "waste_log",
-                            items = wasteToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                // 2e-2. Push Riwayat Log Stok / Kulakan / Opname (log_stok) yang belum ada di cloud
-                val localLogStok = repository.getAllLogStokOnce()
-                val logStokToPush = localLogStok.mapNotNull { local ->
-                    val alreadyRemote = remoteLogStok.any { remote ->
-                        (remote.localId > 0L && remote.localId == local.id && abs(remote.waktu - local.waktu) <= 2000L) ||
-                            (remote.namaItem.trim().equals(local.namaItem.trim(), ignoreCase = true) &&
-                                remote.tipeAksi.equals(local.tipeAksi, ignoreCase = true) &&
-                                abs(remote.waktu - local.waktu) <= 2000L &&
-                                abs(remote.jumlahTambah - local.jumlahTambah) <= 1e-6)
-                    }
-                    if (alreadyRemote) {
-                        null
-                    } else {
-                        local.toSyncDto(
-                            userId = userId,
-                            remoteId = deterministicRemoteId("log_stok", userId, local.id)
-                        )
-                    }
-                }
-                if (logStokToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "log_stok",
-                            items = logStokToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                // 2e-3. Push Riwayat Shift Kasir (shift_kasir)
-                val localShifts = repository.getAllShiftsOnce()
-                val shiftsToPush = localShifts.mapNotNull { local ->
-                    val matchedRemote = remoteShifts.firstOrNull { remote ->
-                        (remote.localId > 0L && remote.localId == local.id && abs(remote.waktuBuka - local.waktuBuka) <= 2000L) ||
-                            (abs(remote.waktuBuka - local.waktuBuka) <= 2000L &&
-                                remote.namaKasir.trim().equals(local.namaKasir.trim(), ignoreCase = true))
-                    }
-                    val resolvedRemoteId = matchedRemote?.id?.takeIf { it.isNotBlank() }
-                        ?: deterministicRemoteId("shift_kasir", userId, local.id)
-                    cacheRemoteId("shift_kasir", userId, local.id, "", resolvedRemoteId)
-
-                    val needsPush = matchedRemote == null ||
-                        matchedRemote.status != local.status ||
-                        matchedRemote.waktuTutup != local.waktuTutup ||
-                        matchedRemote.totalPenjualanTunai != local.totalPenjualanTunai ||
-                        matchedRemote.totalPenjualanQris != local.totalPenjualanQris ||
-                        matchedRemote.totalKasKecilCash != local.totalKasKecilCash ||
-                        matchedRemote.uangDiharapkan != local.uangDiharapkan ||
-                        matchedRemote.uangFisikAkhir != local.uangFisikAkhir ||
-                        matchedRemote.selisih != local.selisih ||
-                        matchedRemote.jumlahTransaksi != local.jumlahTransaksi ||
-                        matchedRemote.catatanTutup != local.catatanTutup
-                    if (needsPush) {
-                        local.toSyncDto(userId = userId, remoteId = resolvedRemoteId, updatedAt = now)
-                    } else {
-                        null
-                    }
-                }
-                if (shiftsToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "shift_kasir",
-                            items = shiftsToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                // 2e-4. Push Hold Order (hold_orders)
-                val localHoldOrders = repository.getAllHoldOrdersOnce()
-                val holdOrdersToPush = localHoldOrders.mapNotNull { local ->
-                    val matchedRemote = remoteHoldOrders.firstOrNull { remote ->
-                        (remote.localId > 0L && remote.localId == local.id && abs(remote.waktuHold - local.waktuHold) <= 2000L) ||
-                            (abs(remote.waktuHold - local.waktuHold) <= 2000L &&
-                                remote.namaPelangganAtauMeja.trim().equals(local.namaPelangganAtauMeja.trim(), ignoreCase = true))
-                    }
-                    if (matchedRemote != null) {
-                        null
-                    } else {
-                        val resolvedRemoteId = deterministicRemoteId("hold_orders", userId, local.id)
-                        cacheRemoteId("hold_orders", userId, local.id, "", resolvedRemoteId)
-                        local.toSyncDto(userId = userId, remoteId = resolvedRemoteId, updatedAt = now)
-                    }
-                }
-                if (holdOrdersToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "hold_orders",
-                            items = holdOrdersToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
-
-                // 2f. Push Pengeluaran Kas Kecil (pengeluaran_kas) yang belum ada di cloud
-                val localPengeluaran = repository.getAllPengeluaranKasOnce()
-                val pengeluaranToPush = localPengeluaran.mapNotNull { local ->
-                    val alreadyRemote = remotePengeluaranKas.any { remote ->
-                        val remoteWaktu = if (remote.waktu > 0L) remote.waktu else remote.tanggal
-                        (remote.localId > 0L && remote.localId == local.id && abs(remoteWaktu - local.waktu) <= 2000L) ||
-                            (remote.nominal == local.nominal &&
-                                remote.keterangan.trim().equals(local.keterangan.trim(), ignoreCase = true) &&
-                                abs(remoteWaktu - local.waktu) <= 2000L)
-                    }
-                    if (alreadyRemote) {
-                        null
-                    } else {
-                        local.toSyncDto(
-                            userId = userId,
-                            remoteId = deterministicRemoteId("pengeluaran_kas", userId, local.id),
-                            updatedAt = now
-                        )
-                    }
-                }
-                if (pengeluaranToPush.isNotEmpty()) {
-                    runCatchingCancellable {
-                        upsertSchemaResilient(
-                            supabase = supabase,
-                            table = "pengeluaran_kas",
-                            items = pengeluaranToPush,
-                            onConflict = "id"
-                        )
-                    }
-                }
+                pushMasterAndRecipesToCloud(
+                    supabase = supabase,
+                    repository = repository,
+                    userId = userId,
+                    snapshot = snapshot,
+                    latestPengaturan = latestPengaturan,
+                    now = now,
+                    rpcAdjustedBahanIds = rpcAdjustedBahanIds,
+                    rpcAdjustedMenuIds = rpcAdjustedMenuIds
+                )
+                pushOperationalLogsToCloud(
+                    supabase = supabase,
+                    repository = repository,
+                    userId = userId,
+                    snapshot = snapshot,
+                    latestPengaturan = latestPengaturan,
+                    now = now
+                )
 
                 repository.updateLastSyncTime(now)
                 now
@@ -2879,8 +3502,6 @@ object SupabaseManager {
         backupFolderUri = backupFolderUri,
         backupFolderLabel = backupFolderLabel,
         lastBackupAt = lastBackupAt,
-        activeRole = activeRole,
-        activeKaryawanNama = activeKaryawanNama,
         updatedAt = updatedAt
     )
 
@@ -2895,6 +3516,7 @@ object SupabaseManager {
         nama = nama.trim(),
         hargaTambahan = hargaTambahan,
         isActive = isActive,
+        aktif = isActive,
         updatedAt = updatedAt
     )
 
@@ -2906,41 +3528,56 @@ object SupabaseManager {
         id = remoteId,
         userId = userId,
         localId = id,
+        cloudId = cloudId.trim().ifBlank { remoteId },
+        deviceId = deviceId,
         namaKasir = namaKasir.trim().ifBlank { "Pemilik" },
         waktuBuka = waktuBuka,
         waktuTutup = waktuTutup,
         modalAwal = modalAwal,
         totalPenjualanTunai = totalPenjualanTunai,
         totalPenjualanQris = totalPenjualanQris,
+        totalPenjualanNonTunai = totalPenjualanQris,
         totalKasKecilCash = totalKasKecilCash,
+        totalPengeluaranKas = totalKasKecilCash,
         uangDiharapkan = uangDiharapkan,
         uangFisikAkhir = uangFisikAkhir,
         selisih = selisih,
+        selisihKas = selisih,
         jumlahTransaksi = jumlahTransaksi,
         status = status,
         catatanBuka = catatanBuka,
         catatanTutup = catatanTutup,
+        catatan = catatanTutup,
         updatedAt = updatedAt
     )
 
     private fun LogStok.toSyncDto(
         userId: String,
         remoteId: String
-    ): LogStokSyncDto = LogStokSyncDto(
-        id = remoteId,
-        userId = userId,
-        localId = id,
-        itemId = itemId.toString(),
-        namaItem = namaItem,
-        satuan = satuan,
-        tipeAksi = tipeAksi,
-        kategoriItem = kategoriItem,
-        jumlahTambah = jumlahTambah,
-        stokSebelum = stokSebelum,
-        stokSesudah = stokSesudah,
-        totalHargaBeli = totalHargaBeli,
-        waktu = waktu
-    )
+    ): LogStokSyncDto {
+        val isProduk = kategoriItem.contains("Produk", ignoreCase = true)
+        return LogStokSyncDto(
+            id = remoteId,
+            userId = userId,
+            localId = id,
+            cloudId = cloudId.trim().ifBlank { remoteId },
+            itemId = itemId.toString(),
+            bahanBakuLocalId = if (!isProduk && itemId > 0L) itemId else null,
+            menuLocalId = if (isProduk && itemId > 0L) itemId else null,
+            namaItem = namaItem,
+            satuan = satuan,
+            tipeAksi = tipeAksi,
+            jenisAktivitas = tipeAksi,
+            kategoriItem = kategoriItem,
+            jumlahTambah = jumlahTambah,
+            jumlahPerubahan = jumlahTambah,
+            stokSebelum = stokSebelum,
+            stokSesudah = stokSesudah,
+            totalHargaBeli = totalHargaBeli,
+            totalBiaya = totalHargaBeli,
+            waktu = waktu
+        )
+    }
 
     private fun HoldOrder.toSyncDto(
         userId: String,
@@ -2957,8 +3594,11 @@ object SupabaseManager {
             id = remoteId,
             userId = userId,
             localId = id,
+            cloudId = cloudId.trim().ifBlank { remoteId },
             namaPelangganAtauMeja = namaPelangganAtauMeja,
+            namaPelanggan = namaPelangganAtauMeja,
             waktuHold = waktuHold,
+            waktuSimpan = waktuHold,
             itemsJson = itemsJson,
             tipeDiskon = tipeDiskon,
             nilaiDiskon = nilaiDiskon,
@@ -3079,6 +3719,7 @@ object SupabaseManager {
             id = remoteId,
             userId = userId,
             localId = id,
+            cloudId = cloudId.trim().ifBlank { remoteId },
             itemId = bahanId.toString(),
             namaItem = cleanName,
             tipeItem = tipeItem,
@@ -3099,6 +3740,7 @@ object SupabaseManager {
         id = remoteId,
         userId = userId,
         localId = id,
+        cloudId = cloudId.trim().ifBlank { remoteId },
         waktu = waktu,
         tanggal = waktu,
         keterangan = keterangan,
@@ -3116,6 +3758,7 @@ object SupabaseManager {
         id = remoteId,
         userId = userId,
         localId = id,
+        cloudId = cloudId.trim().ifBlank { remoteId },
         nomorStruk = nomorStruk,
         tanggal = waktuTransaksi,
         waktuTransaksi = waktuTransaksi,

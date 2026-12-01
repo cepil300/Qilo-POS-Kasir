@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -494,6 +494,43 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        private val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val uuidExpr =
+                    "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', (abs(random()) % 4) + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
+                val nowExpr = "(CAST(strftime('%s', 'now') AS INTEGER) * 1000)"
+
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE transaksi SET cloudId = $uuidExpr WHERE cloudId = ''")
+
+                db.execSQL("ALTER TABLE pengeluaran_kas ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE pengeluaran_kas SET cloudId = $uuidExpr WHERE cloudId = ''")
+
+                db.execSQL("ALTER TABLE log_waste ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE log_waste SET cloudId = $uuidExpr WHERE cloudId = ''")
+
+                db.execSQL("ALTER TABLE log_stok ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE log_stok SET cloudId = $uuidExpr WHERE cloudId = ''")
+
+                db.execSQL("ALTER TABLE hold_order ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE hold_order ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE hold_order SET cloudId = $uuidExpr WHERE cloudId = ''")
+                db.execSQL("UPDATE hold_order SET updatedAt = CASE WHEN waktuHold > 0 THEN waktuHold ELSE $nowExpr END WHERE updatedAt = 0")
+
+                db.execSQL("ALTER TABLE shift_kasir ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE shift_kasir ADD COLUMN deviceId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE shift_kasir ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE shift_kasir SET cloudId = $uuidExpr WHERE cloudId = ''")
+                db.execSQL("UPDATE shift_kasir SET updatedAt = CASE WHEN waktuTutup > 0 THEN waktuTutup WHEN waktuBuka > 0 THEN waktuBuka ELSE $nowExpr END WHERE updatedAt = 0")
+
+                db.execSQL("ALTER TABLE add_on ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE add_on SET updatedAt = $nowExpr WHERE updatedAt = 0")
+
+                db.execSQL("ALTER TABLE kategori ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("UPDATE kategori SET updatedAt = $nowExpr WHERE updatedAt = 0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -522,7 +559,8 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_18_19,
                         MIGRATION_19_20,
                         MIGRATION_20_21,
-                        MIGRATION_21_22
+                        MIGRATION_21_22,
+                        MIGRATION_22_23
                     )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())

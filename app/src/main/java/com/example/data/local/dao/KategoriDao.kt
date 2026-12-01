@@ -39,7 +39,13 @@ interface KategoriDao {
     @Transaction
     suspend fun addKategori(nama: String): Long {
         val nextOrder = (getMaxUrutan() ?: -1) + 1
-        return insertKategori(Kategori(nama = nama.trim(), urutan = nextOrder))
+        return insertKategori(
+            Kategori(
+                nama = nama.trim(),
+                urutan = nextOrder,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     @Transaction
@@ -47,7 +53,7 @@ interface KategoriDao {
         val cleanNew = newName.trim()
         if (cleanNew.isBlank()) return
         val oldName = kategori.nama
-        updateKategori(kategori.copy(nama = cleanNew))
+        updateKategori(kategori.copy(nama = cleanNew, updatedAt = System.currentTimeMillis()))
         if (!oldName.equals(cleanNew, ignoreCase = false)) {
             renameMenuKategori(oldName, cleanNew)
         }
@@ -55,7 +61,8 @@ interface KategoriDao {
 
     @Transaction
     suspend fun swapUrutan(first: Kategori, second: Kategori) {
-        updateKategori(first.copy(urutan = second.urutan))
-        updateKategori(second.copy(urutan = first.urutan))
+        val now = System.currentTimeMillis()
+        updateKategori(first.copy(urutan = second.urutan, updatedAt = now))
+        updateKategori(second.copy(urutan = first.urutan, updatedAt = now))
     }
 }

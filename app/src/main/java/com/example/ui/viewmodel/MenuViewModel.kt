@@ -280,7 +280,13 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onStokLangsungChange(value: String) {
-        val clean = value.filter { ch -> ch.isDigit() || ch == '.' }
+        val clean = buildString {
+            value.forEachIndexed { index, ch ->
+                if (ch.isDigit() || ch == '.' || (ch == '-' && index == 0)) {
+                    append(ch)
+                }
+            }
+        }
         formDraft.update { current ->
             current.copy(stokLangsungInput = clean)
         }
@@ -440,7 +446,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 formDraft.update { it.copy(feedbackMessage = "Masukkan harga modal / beli per pcs.") }
                 return
             }
-            if (state.stokLangsungInput.isBlank() || state.stokLangsungParsed < 0.0) {
+            if (state.stokLangsungInput.toDoubleOrNull() == null) {
                 formDraft.update { it.copy(feedbackMessage = "Masukkan jumlah stok awal (pcs) yang valid.") }
                 return
             }

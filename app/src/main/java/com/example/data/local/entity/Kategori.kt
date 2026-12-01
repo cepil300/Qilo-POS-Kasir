@@ -7,5 +7,6 @@ import androidx.room.PrimaryKey
 data class Kategori(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val nama: String,
-    val urutan: Int = 0
+    val urutan: Int = 0,
+    val updatedAt: Long = System.currentTimeMillis()
 )

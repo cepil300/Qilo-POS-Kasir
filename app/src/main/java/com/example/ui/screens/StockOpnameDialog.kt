@@ -429,10 +429,12 @@ private fun OpnameItemRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                val isNegativeSistem = stokSistem < -1e-6
                 Text(
                     text = "Sistem: ${CurrencyFormatter.formatStok(stokSistem, satuan)}",
                     fontSize = 12.sp,
-                    color = InkMuted
+                    fontWeight = if (isNegativeSistem) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isNegativeSistem) TerracottaRed else InkMuted
                 )
 
                 val diffLabel = when {

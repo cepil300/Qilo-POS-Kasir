@@ -17,7 +17,15 @@ import com.example.data.remote.ShiftKasirSyncDto
 import com.example.data.remote.SupabaseManager
 import com.example.data.remote.SupabaseTimestampHelper
 import com.example.data.remote.TransaksiSyncDto
+import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.DetailTransaksi
+import com.example.data.local.entity.Menu
+import com.example.data.local.entity.PotonganBahanItem
+import com.example.data.local.entity.Transaksi
+import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.remote.WasteLogSyncDto
+import com.example.ui.components.buildNegativeStockWarnings
+import com.example.util.CurrencyFormatter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -697,7 +705,7 @@ class SupabaseSyncResilienceTest {
         assertEquals(25000L, holdOrder.totalEstimasi)
         assertTrue(holdOrder.waktuHold > 1_700_000_000_000L)
 
-        // 5. ProfileDto includes backup & role device settings and never emits local image paths
+        // 5. ProfileDto isolates device-local role & never emits active_role, active_karyawan_nama, or local image paths
         val profileObj = json.encodeToJsonElement(
             ProfileDto(
                 id = "u-1",
@@ -705,13 +713,13 @@ class SupabaseSyncResilienceTest {
                 backupFolderUri = "content://com.android.externalstorage/tree/primary%3AQiloBackup",
                 backupFolderLabel = "QiloBackup",
                 lastBackupAt = 0L,
-                activeRole = "KARYAWAN",
-                activeKaryawanNama = "Siti",
                 updatedAt = 1796081000000L
             )
         ).jsonObject
         assertFalse(profileObj.containsKey("logo_path"))
         assertFalse(profileObj.containsKey("qris_image_path"))
+        assertFalse(profileObj.containsKey("active_role"))
+        assertFalse(profileObj.containsKey("active_karyawan_nama"))
         val pIso = mutableSetOf("last_backup_at", "updated_at")
         val transformedProfile = SupabaseManager.transformRowForTable(
             table = "profiles",
@@ -721,8 +729,227 @@ class SupabaseSyncResilienceTest {
             intCols = emptySet()
         )
         assertFalse(transformedProfile.containsKey("last_backup_at"))
-        assertEquals("KARYAWAN", transformedProfile["active_role"]?.jsonPrimitive?.content)
-        assertEquals("Siti", transformedProfile["active_karyawan_nama"]?.jsonPrimitive?.content)
+        assertFalse(transformedProfile.containsKey("active_role"))
+        assertFalse(transformedProfile.containsKey("active_karyawan_nama"))
         assertEquals("QiloBackup", transformedProfile["backup_folder_label"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun multiDeviceCloudIdDeviceIdAliasesAndStockRpcParser_workCleanly() {
+        val trxObj = json.encodeToJsonElement(
+            TransaksiSyncDto(id = "cid-trx", userId = "u-1", cloudId = "cid-trx", nomorStruk = "TRX-9")
+        ).jsonObject
+        val wasteObj = json.encodeToJsonElement(
+            WasteLogSyncDto(id = "cid-waste", userId = "u-1", cloudId = "cid-waste", namaItem = "Susu")
+        ).jsonObject
+        val kasObj = json.encodeToJsonElement(
+            PengeluaranKasSyncDto(id = "cid-kas", userId = "u-1", cloudId = "cid-kas", keterangan = "Es")
+        ).jsonObject
+        val logStokObj = json.encodeToJsonElement(
+            LogStokSyncDto(id = "cid-ls", userId = "u-1", cloudId = "cid-ls", namaItem = "Kopi")
+        ).jsonObject
+        val holdObj = json.encodeToJsonElement(
+            HoldOrderSyncDto(id = "cid-hold", userId = "u-1", cloudId = "cid-hold", namaPelangganAtauMeja = "Meja 1")
+        ).jsonObject
+        val shiftObj = json.encodeToJsonElement(
+            ShiftKasirSyncDto(id = "cid-shift", userId = "u-1", cloudId = "cid-shift", deviceId = "dev-uuid-01")
+        ).jsonObject
+
+        assertEquals("cid-trx", trxObj["cloud_id"]?.jsonPrimitive?.content)
+        assertEquals("cid-waste", wasteObj["cloud_id"]?.jsonPrimitive?.content)
+        assertEquals("cid-kas", kasObj["cloud_id"]?.jsonPrimitive?.content)
+        assertEquals("cid-ls", logStokObj["cloud_id"]?.jsonPrimitive?.content)
+        assertEquals("cid-hold", holdObj["cloud_id"]?.jsonPrimitive?.content)
+        assertEquals("cid-shift", shiftObj["cloud_id"]?.jsonPrimitive?.content)
+        assertEquals("dev-uuid-01", shiftObj["device_id"]?.jsonPrimitive?.content)
+
+        // Live-schema aliases
+        val addOnAlias = json.decodeFromString<AddOnSyncDto>(
+            """{"id":"ao-2","user_id":"u-1","nama":"Caramel","harga_tambahan":5000,"aktif":false}"""
+        )
+        assertFalse(addOnAlias.resolvedIsActive())
+
+        val logStokAlias = json.decodeFromString<LogStokSyncDto>(
+            """{"id":"ls-2","user_id":"u-1","nama_item":"Sirup","jenis_aktivitas":"OPNAME","jumlah_perubahan":-50.0,"total_biaya":12000}"""
+        )
+        assertEquals("OPNAME", logStokAlias.resolvedTipeAksi())
+        assertEquals(-50.0, logStokAlias.resolvedJumlahTambah(), 1e-6)
+        assertEquals(12000L, logStokAlias.resolvedTotalHargaBeli())
+
+        val holdAlias = json.decodeFromString<HoldOrderSyncDto>(
+            """{"id":"h-2","user_id":"u-1","nama_pelanggan":"Andi","waktu_simpan":1796083000000,"items_json":"[]"}"""
+        )
+        assertEquals("Andi", holdAlias.resolvedLabel())
+        assertEquals(1796083000000L, holdAlias.resolvedWaktuHold())
+
+        // Atomic RPC stock return parsing
+        assertEquals(850.5, SupabaseManager.extractNumericStockFromRpcResponse(JsonPrimitive(850.5))!!, 1e-6)
+        assertEquals(420.0, SupabaseManager.extractNumericStockFromRpcResponse(JsonPrimitive("420.0"))!!, 1e-6)
+        assertNull(SupabaseManager.extractNumericStockFromRpcResponse(JsonNull))
+        val objElem = json.decodeFromString<JsonElement>("""{"stok_sesudah": 910.25}""")
+        assertEquals(910.25, SupabaseManager.extractNumericStockFromRpcResponse(objElem)!!, 1e-6)
+        val arrElem = json.decodeFromString<JsonElement>("""[{"stok_langsung": 17}]""")
+        assertEquals(17.0, SupabaseManager.extractNumericStockFromRpcResponse(arrElem)!!, 1e-6)
+
+        // Negative stock return parsing from sesuaikan_stok_bahan / sesuaikan_stok_menu
+        assertEquals(-1.0, SupabaseManager.extractNumericStockFromRpcResponse(JsonPrimitive(-1))!!, 1e-6)
+        assertEquals(-150.5, SupabaseManager.extractNumericStockFromRpcResponse(JsonPrimitive("-150.5"))!!, 1e-6)
+        val negObj = json.decodeFromString<JsonElement>("""{"stok_sesudah": -2}""")
+        assertEquals(-2.0, SupabaseManager.extractNumericStockFromRpcResponse(negObj)!!, 1e-6)
+    }
+
+    @Test
+    fun collectPendingOfflineStockDeltas_accumulatesOnlyUnsyncedOfflineSalesMissingOnServer() {
+        val pendingSale = TransaksiWithDetails(
+            transaksi = Transaksi(
+                id = 1L,
+                cloudId = "offline-sale-1",
+                nomorStruk = "TRX-OFF-1",
+                waktuTransaksi = 1000L,
+                subtotal = 30000L,
+                tipeDiskon = "NOMINAL",
+                nilaiDiskon = 0L,
+                diskonRupiah = 0L,
+                totalBayar = 30000L,
+                totalHpp = 10000L,
+                metodePembayaran = "Tunai",
+                uangDiterima = 30000L,
+                kembalian = 0L,
+                isSynced = false,
+                isVoid = false
+            ),
+            details = listOf(
+                DetailTransaksi(
+                    transaksiId = 1L,
+                    menuId = 10L,
+                    namaMenu = "Latte",
+                    qty = 1,
+                    hargaSatuanMenu = 20000L,
+                    hargaTambahanAddOn = 0L,
+                    addOnsSummary = "",
+                    catatan = "",
+                    subtotalItem = 20000L,
+                    hppPerUnit = 10000L,
+                    totalHppItem = 10000L,
+                    rincianPotongBahan = """[{"bahanId":5,"namaBahan":"Susu UHT","satuan":"ml","jumlahTerpotong":150.0,"nilaiHpp":3000},{"bahanId":-12,"namaBahan":"Air Mineral","satuan":"pcs","jumlahTerpotong":1.0,"nilaiHpp":2500}]"""
+                )
+            )
+        )
+        val alreadyOnServer = TransaksiWithDetails(
+            transaksi = Transaksi(
+                id = 2L,
+                cloudId = "remote-sale-2",
+                nomorStruk = "TRX-REM-2",
+                waktuTransaksi = 2000L,
+                subtotal = 10000L,
+                tipeDiskon = "NOMINAL",
+                nilaiDiskon = 0L,
+                diskonRupiah = 0L,
+                totalBayar = 10000L,
+                totalHpp = 5000L,
+                metodePembayaran = "Tunai",
+                uangDiterima = 10000L,
+                kembalian = 0L,
+                isSynced = false,
+                isVoid = false
+            ),
+            details = listOf(
+                DetailTransaksi(
+                    transaksiId = 2L,
+                    menuId = 12L,
+                    namaMenu = "Air Mineral",
+                    qty = 1,
+                    hargaSatuanMenu = 10000L,
+                    hargaTambahanAddOn = 0L,
+                    addOnsSummary = "",
+                    catatan = "",
+                    subtotalItem = 10000L,
+                    hppPerUnit = 5000L,
+                    totalHppItem = 5000L,
+                    rincianPotongBahan = """[{"bahanId":-12,"namaBahan":"Air Mineral","satuan":"pcs","jumlahTerpotong":1.0,"nilaiHpp":2500}]"""
+                )
+            )
+        )
+        val voidedSale = TransaksiWithDetails(
+            transaksi = Transaksi(
+                id = 3L,
+                cloudId = "void-sale-3",
+                nomorStruk = "TRX-VOID-3",
+                waktuTransaksi = 3000L,
+                subtotal = 10000L,
+                tipeDiskon = "NOMINAL",
+                nilaiDiskon = 0L,
+                diskonRupiah = 0L,
+                totalBayar = 10000L,
+                totalHpp = 5000L,
+                metodePembayaran = "Tunai",
+                uangDiterima = 10000L,
+                kembalian = 0L,
+                isSynced = false,
+                isVoid = true
+            ),
+            details = listOf(
+                DetailTransaksi(
+                    transaksiId = 3L,
+                    menuId = 12L,
+                    namaMenu = "Air Mineral",
+                    qty = 1,
+                    hargaSatuanMenu = 10000L,
+                    hargaTambahanAddOn = 0L,
+                    addOnsSummary = "",
+                    catatan = "",
+                    subtotalItem = 10000L,
+                    hppPerUnit = 5000L,
+                    totalHppItem = 5000L,
+                    rincianPotongBahan = """[{"bahanId":-12,"namaBahan":"Air Mineral","satuan":"pcs","jumlahTerpotong":1.0,"nilaiHpp":2500}]"""
+                )
+            )
+        )
+
+        val (bahanDeltas, menuDeltas) = SupabaseManager.collectPendingOfflineStockDeltas(
+            unsyncedTransaksi = listOf(pendingSale, alreadyOnServer, voidedSale),
+            remoteTransaksi = listOf(
+                TransaksiSyncDto(
+                    id = "remote-sale-2",
+                    cloudId = "remote-sale-2",
+                    userId = "u-1",
+                    nomorStruk = "TRX-REM-2"
+                )
+            )
+        )
+
+        assertEquals(1, bahanDeltas.size)
+        assertEquals(-150.0, bahanDeltas[5L]!!, 1e-6)
+        assertEquals(1, menuDeltas.size)
+        assertEquals(-1.0, menuDeltas[12L]!!, 1e-6)
+    }
+
+    @Test
+    fun negativeStockWarningsAndFormatting_matchExpectedMessageAndIgnoreTinyZero() {
+        assertEquals("0", CurrencyFormatter.formatNumber(-0.0))
+        assertEquals("0", CurrencyFormatter.formatNumber(-1e-9))
+        assertEquals("-1", CurrencyFormatter.formatNumber(-1.0))
+        assertEquals("-150 ml", CurrencyFormatter.formatStok(-150.0, "ml"))
+        assertEquals("-1 pcs", CurrencyFormatter.formatStok(-1.0, "pcs"))
+
+        val warnings = buildNegativeStockWarnings(
+            bahanList = listOf(
+                BahanBaku(id = 1L, nama = "Susu UHT", satuan = "ml", stok = -150.0, hargaModalPerSatuan = 20.0),
+                BahanBaku(id = 2L, nama = "Gula", satuan = "gram", stok = -1e-9, hargaModalPerSatuan = 15.0)
+            ),
+            menuList = listOf(
+                Menu(id = 3L, nama = "Air Mineral", kategori = "Minuman", hargaJual = 5000L, isProdukJadi = true, stokLangsung = -1.0),
+                Menu(id = 4L, nama = "Latte", kategori = "Kopi", hargaJual = 25000L, isProdukJadi = false, stokLangsung = -5.0)
+            )
+        )
+        assertEquals(2, warnings.size)
+        assertEquals(
+            "Peringatan Selisih Offline: Stok Air Mineral minus (-1 pcs). Harap cek fisik barang atau sesuaikan stok.",
+            warnings[0].warningMessage
+        )
+        assertEquals(
+            "Peringatan Selisih Offline: Stok Susu UHT minus (-150 ml). Harap cek fisik barang atau sesuaikan stok.",
+            warnings[1].warningMessage
+        )
     }
 }

@@ -77,6 +77,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -98,6 +99,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
@@ -107,6 +111,7 @@ import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.data.remote.SupabaseManager
 import com.example.data.repository.PosRepository
 import com.example.ui.screens.AccountSelectionScreen
 import com.example.ui.screens.AppUpdatePromptOverlay
@@ -145,6 +150,7 @@ import com.example.ui.viewmodel.PengaturanViewModel
 import com.example.ui.viewmodel.PeriodeFilter
 import com.example.ui.viewmodel.PosViewModelFactory
 import com.example.util.AppUpdateCoordinator
+import com.example.util.DeviceIdentityManager
 
 enum class PosNavTab(
     val label: String,
@@ -192,6 +198,8 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
         )
 
+        DeviceIdentityManager.initialize(applicationContext)
+        val deviceId = DeviceIdentityManager.getOrCreateDeviceId(applicationContext)
         val database = AppDatabase.getInstance(applicationContext)
         val repository = PosRepository(
             bahanBakuDao = database.bahanBakuDao(),
@@ -201,12 +209,14 @@ class MainActivity : FragmentActivity() {
             pengaturanDao = database.pengaturanDao(),
             karyawanDao = database.karyawanDao(),
             shiftDao = database.shiftDao(),
-            resetAllDatabaseAction = { database.resetAndReseedDatabase() }
+            resetAllDatabaseAction = { database.resetAndReseedDatabase() },
+            deviceId = deviceId
         )
         val factory = PosViewModelFactory(repository)
 
         setContent {
             val context = LocalContext.current
+            val lifecycleOwner = LocalLifecycleOwner.current
             val pengaturanOrNull by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = null)
             val pengaturan = pengaturanOrNull ?: PengaturanToko()
             val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -229,6 +239,45 @@ class MainActivity : FragmentActivity() {
                 if (pengaturanOrNull != null && !didStartupCloudSync && isAuthenticatedCloud) {
                     didStartupCloudSync = true
                     repository.syncOnAppOpenIfAuthenticated()
+                }
+            }
+
+            DisposableEffect(
+                lifecycleOwner,
+                pengaturanOrNull != null,
+                pengaturan.userId,
+                pengaturan.autoSyncEnabled
+            ) {
+                val shouldRunRealtime = pengaturanOrNull != null &&
+                    pengaturan.userId.isNotBlank() &&
+                    !pengaturan.userId.startsWith("local-skip") &&
+                    pengaturan.autoSyncEnabled
+
+                if (shouldRunRealtime &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                ) {
+                    SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
+                } else {
+                    SupabaseManager.stopRealtimeSync()
+                }
+
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_START -> {
+                            if (shouldRunRealtime) {
+                                SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
+                            }
+                        }
+                        Lifecycle.Event.ON_STOP -> {
+                            SupabaseManager.stopRealtimeSync()
+                        }
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose {
+                    lifecycleOwner.lifecycle.removeObserver(observer)
+                    SupabaseManager.stopRealtimeSync()
                 }
             }
 

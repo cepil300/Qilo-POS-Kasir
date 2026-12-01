@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 @Entity(tableName = "hold_order")
 data class HoldOrder(
@@ -15,7 +16,9 @@ data class HoldOrder(
     val nilaiDiskon: Long = 0L,
     val totalEstimasi: Long,
     val tipePesanan: String = "Dine-In",
-    val nomorMeja: String = ""
+    val nomorMeja: String = "",
+    val cloudId: String = UUID.randomUUID().toString(),
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 data class HoldOrderItemDraft(

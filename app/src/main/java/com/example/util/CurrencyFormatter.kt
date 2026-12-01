@@ -26,10 +26,11 @@ object CurrencyFormatter {
     }
 
     fun formatNumber(value: Double): String {
-        return if (value % 1.0 == 0.0) {
-            rupiahFormat.format(value.toLong())
+        val normalized = if (kotlin.math.abs(value) < 1e-6) 0.0 else value
+        return if (normalized % 1.0 == 0.0) {
+            rupiahFormat.format(normalized.toLong())
         } else {
-            String.format(indonesiaLocale, "%.1f", value)
+            String.format(indonesiaLocale, "%.1f", normalized)
         }
     }
 

@@ -96,6 +96,7 @@ import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.theme.TextSecondaryMocha
+import com.example.ui.components.NegativeStockWarningCard
 import com.example.ui.viewmodel.BahanUiState
 import com.example.ui.viewmodel.BahanViewModel
 import com.example.ui.viewmodel.StokSubTab
@@ -887,6 +888,17 @@ private fun BahanInventoryListPanel(
                 HorizontalDivider(color = OutlineWarm)
             }
 
+            if (uiState.negativeStockWarnings.isNotEmpty()) {
+                NegativeStockWarningCard(
+                    items = uiState.negativeStockWarnings,
+                    actionLabel = if (!uiState.isKaryawanMode) "Opname" else null,
+                    onActionClick = if (!uiState.isKaryawanMode) onOpenOpname else null,
+                    maxListHeightDp = 160,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+                HorizontalDivider(color = OutlineWarm)
+            }
+
             if (uiState.onlyLowStock) {
                 if (uiState.filteredBahan.isEmpty() && uiState.filteredProdukJadi.isEmpty()) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1376,12 +1388,17 @@ private fun BahanInventoryInfoBlock(
                 modifier = Modifier.weight(1f, fill = false)
             )
             if (isLow) {
+                val isNegative = bahan.stok < -1e-6
                 Surface(
                     color = TerracottaRed,
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = if (isOut) "HABIS" else "STOK MENIPIS",
+                        text = when {
+                            isNegative -> "STOK MINUS"
+                            isOut -> "HABIS"
+                            else -> "STOK MENIPIS"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -1477,12 +1494,17 @@ private fun ProdukJadiInventoryInfoBlock(
                 )
             }
             if (isLow) {
+                val isNegative = menu.stokLangsung < -1e-6
                 Surface(
                     color = TerracottaRed,
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
-                        text = if (isOut) "HABIS" else "STOK MENIPIS",
+                        text = when {
+                            isNegative -> "STOK MINUS"
+                            isOut -> "HABIS"
+                            else -> "STOK MENIPIS"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -1557,8 +1579,10 @@ private fun QuickRestockDialog(
     val totalHarga = totalPriceText.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
     val batasMinVal = batasMinText.toDoubleOrNull()?.coerceAtLeast(0.0)
     val newStok = bahan.stok + qty
-    val newModal = if (qty > 0.0 && newStok > 0.0) {
-        ((bahan.stok * bahan.hargaModalPerSatuan) + totalHarga) / newStok
+    val stokLamaPositif = bahan.stok.coerceAtLeast(0.0)
+    val totalBasis = stokLamaPositif + qty
+    val newModal = if (qty > 0.0 && totalBasis > 0.0) {
+        ((stokLamaPositif * bahan.hargaModalPerSatuan) + totalHarga) / totalBasis
     } else bahan.hargaModalPerSatuan
 
     AlertDialog(
@@ -1749,11 +1773,13 @@ internal fun RestockProdukJadiDialog(
     val qty = qtyText.toDoubleOrNull() ?: 0.0
     val buyPricePerPcs = buyPricePerPcsText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val batasMinVal = batasMinText.toDoubleOrNull()?.coerceAtLeast(0.0)
-    val newStok = menu.stokLangsung.coerceAtLeast(0.0) + qty
-    val newHppAvg = if (qty > 0.0 && newStok > 0.0) {
-        val nilaiLama = menu.stokLangsung.coerceAtLeast(0.0) * menu.hppLangsung.coerceAtLeast(0L).toDouble()
+    val newStok = menu.stokLangsung + qty
+    val stokLamaPositif = menu.stokLangsung.coerceAtLeast(0.0)
+    val totalBasis = stokLamaPositif + qty
+    val newHppAvg = if (qty > 0.0 && totalBasis > 0.0) {
+        val nilaiLama = stokLamaPositif * menu.hppLangsung.coerceAtLeast(0L).toDouble()
         val nilaiBaru = qty * buyPricePerPcs.toDouble()
-        ((nilaiLama + nilaiBaru) / newStok).roundToLong()
+        ((nilaiLama + nilaiBaru) / totalBasis).roundToLong()
     } else {
         menu.hppLangsung
     }
@@ -1979,7 +2005,7 @@ private fun EditBahanDialog(
     val batasMinVal = batasMinText.toDoubleOrNull()
     val canSave = cleanNama.isNotBlank() &&
         !isDuplicate &&
-        stokVal != null && stokVal >= 0.0 &&
+        stokVal != null && !stokVal.isNaN() && !stokVal.isInfinite() &&
         modalVal != null && modalVal >= 0.0 &&
         batasMinVal != null && batasMinVal >= 0.0
     val fieldColors = stokDialogFieldColors()
@@ -2049,7 +2075,7 @@ private fun EditBahanDialog(
 
                 OutlinedTextField(
                     value = stokText,
-                    onValueChange = { stokText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { stokText = filterSignedDecimalInput(it) },
                     label = { Text("Sisa Stok ($satuanSelected)") },
                     singleLine = true,
                     shape = fieldShape,
@@ -2123,7 +2149,7 @@ private fun EditProdukJadiStokDialog(
     val hppVal = hppText.filter { it.isDigit() }.toLongOrNull()
     val batasMinVal = batasMinText.toDoubleOrNull()
     val canSave = cleanNama.isNotBlank() &&
-        stokVal != null && stokVal >= 0.0 &&
+        stokVal != null && !stokVal.isNaN() && !stokVal.isInfinite() &&
         hppVal != null && hppVal >= 0L &&
         batasMinVal != null && batasMinVal >= 0.0
     val fieldColors = stokDialogFieldColors()
@@ -2151,7 +2177,7 @@ private fun EditProdukJadiStokDialog(
                 )
                 OutlinedTextField(
                     value = stokText,
-                    onValueChange = { stokText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    onValueChange = { stokText = filterSignedDecimalInput(it) },
                     label = { Text("Sisa Stok (pcs)") },
                     singleLine = true,
                     shape = fieldShape,
@@ -2205,4 +2231,14 @@ private fun EditProdukJadiStokDialog(
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
+}
+
+private fun filterSignedDecimalInput(input: String): String {
+    return buildString {
+        input.forEachIndexed { index, ch ->
+            if (ch.isDigit() || ch == '.' || (ch == '-' && index == 0)) {
+                append(ch)
+            }
+        }
+    }
 }

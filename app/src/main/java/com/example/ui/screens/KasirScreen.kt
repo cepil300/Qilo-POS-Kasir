@@ -1024,12 +1024,17 @@ private fun MenuGridCard(
                                 )
                             }
                         } else {
+                            val isMinus = menu.isProdukJadi && menu.stokLangsung < -1e-6
                             Surface(
                                 color = if (isAvailable) MintContainer else TerracottaContainer,
                                 shape = RoundedCornerShape(50)
                             ) {
                                 Text(
-                                    text = if (isAvailable) "Tersedia" else "Stok Habis",
+                                    text = when {
+                                        isAvailable -> "Tersedia"
+                                        isMinus -> "Stok Minus (${CurrencyFormatter.formatNumber(menu.stokLangsung)})"
+                                        else -> "Stok Habis"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isAvailable) EmeraldDeep else TerracottaRed,
@@ -1203,6 +1208,7 @@ private fun MenuListRow(
                 }
             }
 
+            val isMinus = menu.isProdukJadi && menu.stokLangsung < -1e-6
             Surface(
                 color = if (isAvailable) {
                     if (inCart) CanvasWhite.copy(alpha = 0.9f) else MintContainer
@@ -1210,7 +1216,11 @@ private fun MenuListRow(
                 shape = RoundedCornerShape(50)
             ) {
                 Text(
-                    text = if (isAvailable) "Tersedia" else "Habis",
+                    text = when {
+                        isAvailable -> "Tersedia"
+                        isMinus -> "Minus (${CurrencyFormatter.formatNumber(menu.stokLangsung)})"
+                        else -> "Habis"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (isAvailable) EmeraldDeep else TerracottaRed,

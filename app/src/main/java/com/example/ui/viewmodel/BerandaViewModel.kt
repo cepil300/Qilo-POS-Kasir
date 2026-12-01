@@ -12,6 +12,8 @@ import com.example.data.local.entity.effectiveQris
 import com.example.data.local.entity.effectiveTunai
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
+import com.example.ui.components.NegativeStockWarningItem
+import com.example.ui.components.buildNegativeStockWarnings
 import com.example.util.CurrencyFormatter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,6 +67,7 @@ data class BerandaUiState(
     val totalNilaiStok: Long = 0L,
     val totalBahan: Int = 0,
     val lowStockCount: Int = 0,
+    val negativeStockWarnings: List<NegativeStockWarningItem> = emptyList(),
     val totalMenuCount: Int = 0,
     val penjualanMenuUrut: List<MenuSalesRankStat> = emptyList(),
     val menuPalingSeringDipesan: List<MenuSalesRankStat> = emptyList(),
@@ -179,6 +182,10 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             allMenu.filter { it.menu.isProdukJadi }.sumOf { (it.menu.stokLangsung * it.menu.hppLangsung).roundToLong() }
         val lowStockCount = allBahan.count { it.stok <= it.batasMinimum + 1e-6 } +
             allMenu.count { it.menu.isProdukJadi && it.menu.stokLangsung <= it.menu.stokMinimumLangsung + 1e-6 }
+        val negativeStockWarnings = buildNegativeStockWarnings(
+            bahanList = allBahan,
+            menuList = allMenu.map { it.menu }
+        )
 
         val shiftSummary = repository.computeShiftLiveSummary(
             activeShift = activeShift,
@@ -290,6 +297,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             totalNilaiStok = totalNilaiStok,
             totalBahan = allBahan.size,
             lowStockCount = lowStockCount,
+            negativeStockWarnings = negativeStockWarnings,
             totalMenuCount = allMenu.size,
             penjualanMenuUrut = penjualanMenuUrut,
             menuPalingSeringDipesan = menuPalingSeringDipesan,

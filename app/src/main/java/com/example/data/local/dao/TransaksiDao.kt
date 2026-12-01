@@ -5,6 +5,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.HoldOrder
@@ -49,6 +50,9 @@ interface TransaksiDao {
     @Query("SELECT * FROM transaksi WHERE nomorStruk = :nomorStruk LIMIT 1")
     suspend fun getTransaksiByNomorStruk(nomorStruk: String): Transaksi?
 
+    @Query("SELECT * FROM transaksi WHERE cloudId = :cloudId LIMIT 1")
+    suspend fun getTransaksiByCloudId(cloudId: String): Transaksi?
+
     @Query("UPDATE transaksi SET isSynced = 1 WHERE id IN (:ids)")
     suspend fun markTransaksiSynced(ids: List<Long>)
 
@@ -66,6 +70,9 @@ interface TransaksiDao {
     @Insert
     suspend fun insertTransaksi(transaksi: Transaksi): Long
 
+    @Update
+    suspend fun updateTransaksi(transaksi: Transaksi)
+
     @Insert
     suspend fun insertDetails(details: List<DetailTransaksi>)
 
@@ -81,6 +88,9 @@ interface TransaksiDao {
 
     @Insert
     suspend fun insertHoldOrder(holdOrder: HoldOrder): Long
+
+    @Update
+    suspend fun updateHoldOrder(holdOrder: HoldOrder)
 
     @Delete
     suspend fun deleteHoldOrder(holdOrder: HoldOrder)
@@ -156,7 +166,7 @@ interface TransaksiDao {
                         if (menu != null && menu.isProdukJadi) {
                             updateStokMenuLangsung(
                                 menuId = menuId,
-                                stokBaru = (menu.stokLangsung + item.jumlahTerpotong).coerceAtLeast(0.0)
+                                stokBaru = menu.stokLangsung + item.jumlahTerpotong
                             )
                         }
                     } else if (item.bahanId > 0L) {
@@ -164,7 +174,7 @@ interface TransaksiDao {
                         if (bahan != null) {
                             updateStokBahan(
                                 bahanId = item.bahanId,
-                                stokBaru = (bahan.stok + item.jumlahTerpotong).coerceAtLeast(0.0),
+                                stokBaru = bahan.stok + item.jumlahTerpotong,
                                 updatedAt = now
                             )
                         }

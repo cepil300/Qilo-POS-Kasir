@@ -9,6 +9,8 @@ import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.repository.PosRepository
+import com.example.ui.components.NegativeStockWarningItem
+import com.example.ui.components.buildNegativeStockWarnings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +38,7 @@ data class BahanUiState(
     val filteredBahan: List<BahanBaku> = emptyList(),
     val allProdukJadi: List<Menu> = emptyList(),
     val filteredProdukJadi: List<Menu> = emptyList(),
+    val negativeStockWarnings: List<NegativeStockWarningItem> = emptyList(),
     val suggestions: List<BahanBaku> = emptyList(),
     val matchedExisting: BahanBaku? = null,
     val pengaturanToko: PengaturanToko = PengaturanToko(),
@@ -75,10 +78,10 @@ data class BahanUiState(
             return if (existing == null) {
                 totalHargaParsed / jumlahParsed
             } else {
-                val stokLama = existing.stok.coerceAtLeast(0.0)
-                val totalStok = stokLama + jumlahParsed
-                if (totalStok > 0.0) {
-                    ((stokLama * existing.hargaModalPerSatuan) + totalHargaParsed) / totalStok
+                val stokLamaPositif = existing.stok.coerceAtLeast(0.0)
+                val totalBasis = stokLamaPositif + jumlahParsed
+                if (totalBasis > 0.0) {
+                    ((stokLamaPositif * existing.hargaModalPerSatuan) + totalHargaParsed) / totalBasis
                 } else existing.hargaModalPerSatuan
             }
         }
@@ -134,6 +137,11 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             matchSearch && matchLow
         }
 
+        val negativeStockWarnings = buildNegativeStockWarnings(
+            bahanList = allBahan,
+            menuList = allProdukJadi
+        )
+
         BahanUiState(
             activeSubTab = d.activeSubTab,
             namaInput = d.namaInput,
@@ -147,6 +155,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             filteredBahan = filteredBahan,
             allProdukJadi = allProdukJadi,
             filteredProdukJadi = filteredProdukJadi,
+            negativeStockWarnings = negativeStockWarnings,
             suggestions = suggestions,
             matchedExisting = matched,
             pengaturanToko = pengaturanToko,
@@ -346,8 +355,8 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             draft.update { it.copy(feedbackMessage = "Nama bahan baku wajib diisi.") }
             return
         }
-        if (stok < 0.0 || hargaModalPerSatuan < 0.0 || batasMinimum < 0.0) {
-            draft.update { it.copy(feedbackMessage = "Stok, modal, dan batas minimum tidak boleh negatif.") }
+        if (stok.isNaN() || stok.isInfinite() || hargaModalPerSatuan < 0.0 || batasMinimum < 0.0) {
+            draft.update { it.copy(feedbackMessage = "Modal dan batas minimum tidak boleh negatif.") }
             return
         }
         val duplicate = state.allBahan.any {
@@ -419,8 +428,8 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             draft.update { it.copy(feedbackMessage = "Nama produk wajib diisi.") }
             return
         }
-        if (stokBaru < 0.0 || hppBaru < 0L || stokMinimumBaru < 0.0) {
-            draft.update { it.copy(feedbackMessage = "Stok, modal, dan batas minimum tidak boleh negatif.") }
+        if (stokBaru.isNaN() || stokBaru.isInfinite() || hppBaru < 0L || stokMinimumBaru < 0.0) {
+            draft.update { it.copy(feedbackMessage = "Modal dan batas minimum tidak boleh negatif.") }
             return
         }
         viewModelScope.launch {

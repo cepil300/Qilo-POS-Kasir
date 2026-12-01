@@ -104,7 +104,7 @@ interface MenuDao {
     ): Menu {
         val cleanNama = nama.trim()
         require(cleanNama.isNotEmpty()) { "Nama produk jadi wajib diisi" }
-        require(stokBaru >= 0.0) { "Stok tidak boleh negatif" }
+        require(!stokBaru.isNaN() && !stokBaru.isInfinite()) { "Stok tidak valid" }
         require(hppBaru >= 0L) { "Harga modal tidak boleh negatif" }
         require(stokMinimumBaru >= 0.0) { "Batas minimum tidak boleh negatif" }
 
@@ -170,7 +170,7 @@ interface MenuDao {
         stokMinimumLangsung: Double = 5.0,
         hppLangsung: Long = 0L
     ): Long {
-        val cleanStok = if (isProdukJadi) stokLangsung.coerceAtLeast(0.0) else 0.0
+        val cleanStok = if (isProdukJadi) stokLangsung else 0.0
         val cleanMinStok = if (isProdukJadi) stokMinimumLangsung.coerceAtLeast(0.0) else 5.0
         val cleanHpp = if (isProdukJadi) hppLangsung.coerceAtLeast(0L) else 0L
         val cleanNama = nama.trim()
@@ -226,7 +226,7 @@ interface MenuDao {
             deleteResepMenuByMenuId(menuId)
             deleteMenuAddOnRefsByMenuId(menuId)
             if (isProdukJadi && cleanStok > 0.0) {
-                val prevStok = if (previousMenu?.isProdukJadi == true) previousMenu.stokLangsung.coerceAtLeast(0.0) else 0.0
+                val prevStok = if (previousMenu?.isProdukJadi == true) previousMenu.stokLangsung else 0.0
                 val delta = cleanStok - prevStok
                 if (delta > 0.0) {
                     insertLogStok(
@@ -280,12 +280,14 @@ interface MenuDao {
             ?: throw IllegalArgumentException("Produk jadi tidak ditemukan")
         require(existing.isProdukJadi) { "Menu ini bukan produk jadi" }
 
-        val stokLama = existing.stokLangsung.coerceAtLeast(0.0)
-        val totalStokBaru = stokLama + jumlahTambah
-        val hppRataRataBaru = if (totalStokBaru > 0.0) {
-            val totalNilaiLama = stokLama * existing.hppLangsung.coerceAtLeast(0L).toDouble()
+        val stokSebelum = existing.stokLangsung
+        val totalStokBaru = stokSebelum + jumlahTambah
+        val stokLamaPositif = stokSebelum.coerceAtLeast(0.0)
+        val totalBasisModal = stokLamaPositif + jumlahTambah
+        val hppRataRataBaru = if (totalBasisModal > 0.0) {
+            val totalNilaiLama = stokLamaPositif * existing.hppLangsung.coerceAtLeast(0L).toDouble()
             val totalNilaiBaru = jumlahTambah * hargaBeliPerPcs.toDouble()
-            ((totalNilaiLama + totalNilaiBaru) / totalStokBaru).roundToLong()
+            ((totalNilaiLama + totalNilaiBaru) / totalBasisModal).roundToLong()
         } else {
             hargaBeliPerPcs
         }
@@ -301,7 +303,7 @@ interface MenuDao {
                 tipeAksi = "RESTOCK",
                 kategoriItem = "Produk Jadi",
                 jumlahTambah = jumlahTambah,
-                stokSebelum = stokLama,
+                stokSebelum = stokSebelum,
                 stokSesudah = totalStokBaru,
                 totalHargaBeli = (jumlahTambah * hargaBeliPerPcs).roundToLong(),
                 waktu = now
@@ -356,10 +358,26 @@ interface MenuDao {
         hargaTambahan: Long,
         komposisi: List<Pair<Long, Double>>
     ): Long {
+        val now = System.currentTimeMillis()
         val targetId = if (addOnId == null || addOnId == 0L) {
-            insertAddOn(AddOn(nama = nama.trim(), hargaTambahan = hargaTambahan))
+            insertAddOn(
+                AddOn(
+                    nama = nama.trim(),
+                    hargaTambahan = hargaTambahan,
+                    updatedAt = now
+                )
+            )
         } else {
-            updateAddOn(AddOn(id = addOnId, nama = nama.trim(), hargaTambahan = hargaTambahan))
+            val existing = getAddOnById(addOnId)
+            updateAddOn(
+                AddOn(
+                    id = addOnId,
+                    nama = nama.trim(),
+                    hargaTambahan = hargaTambahan,
+                    isActive = existing?.isActive ?: true,
+                    updatedAt = now
+                )
+            )
             deleteResepAddOnByAddOnId(addOnId)
             addOnId
         }
@@ -379,8 +397,8 @@ interface MenuDao {
         for (entry in entries) {
             val existing = getMenuById(entry.menuId) ?: continue
             if (!existing.isProdukJadi) continue
-            val stokBaru = entry.stokFisik.coerceAtLeast(0.0)
-            val stokLama = existing.stokLangsung.coerceAtLeast(0.0)
+            val stokBaru = entry.stokFisik
+            val stokLama = existing.stokLangsung
             val delta = stokBaru - stokLama
             if (abs(delta) <= 1e-6) continue
 

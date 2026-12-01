@@ -6,8 +6,10 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.UUID
 
 @Entity(tableName = "transaksi")
 data class Transaksi(
@@ -37,7 +39,8 @@ data class Transaksi(
     val alasanVoid: String = "",
     val waktuVoid: Long = 0L,
     val voidOleh: String = "",
-    val isSynced: Boolean = false
+    val isSynced: Boolean = false,
+    val cloudId: String = UUID.randomUUID().toString()
 )
 
 fun Transaksi.effectiveTunai(): Long = when {
@@ -91,47 +94,30 @@ data class TransaksiWithDetails(
     val details: List<DetailTransaksi>
 )
 
+@Serializable
 data class PotonganBahanItem(
-    val bahanId: Long,
-    val namaBahan: String,
-    val satuan: String,
-    val jumlahTerpotong: Double,
-    val nilaiHpp: Long
+    val bahanId: Long = 0L,
+    val namaBahan: String = "",
+    val satuan: String = "gram",
+    val jumlahTerpotong: Double = 0.0,
+    val nilaiHpp: Long = 0L
 ) {
     companion object {
+        private val jsonCodec = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+            isLenient = true
+            coerceInputValues = true
+        }
+
         fun toJson(items: List<PotonganBahanItem>): String {
-            val array = JSONArray()
-            items.forEach { item ->
-                val obj = JSONObject().apply {
-                    put("bahanId", item.bahanId)
-                    put("namaBahan", item.namaBahan)
-                    put("satuan", item.satuan)
-                    put("jumlahTerpotong", item.jumlahTerpotong)
-                    put("nilaiHpp", item.nilaiHpp)
-                }
-                array.put(obj)
-            }
-            return array.toString()
+            return jsonCodec.encodeToString(items)
         }
 
         fun fromJson(json: String): List<PotonganBahanItem> {
             if (json.isBlank()) return emptyList()
             return try {
-                val array = JSONArray(json)
-                buildList {
-                    for (i in 0 until array.length()) {
-                        val obj = array.getJSONObject(i)
-                        add(
-                            PotonganBahanItem(
-                                bahanId = obj.optLong("bahanId", 0L),
-                                namaBahan = obj.optString("namaBahan", ""),
-                                satuan = obj.optString("satuan", "gram"),
-                                jumlahTerpotong = obj.optDouble("jumlahTerpotong", 0.0),
-                                nilaiHpp = obj.optLong("nilaiHpp", 0L)
-                            )
-                        )
-                    }
-                }
+                jsonCodec.decodeFromString<List<PotonganBahanItem>>(json)
             } catch (_: Exception) {
                 emptyList()
             }

@@ -40,6 +40,13 @@ interface BahanBakuDao {
     @Update
     suspend fun updateBahan(bahan: BahanBaku)
 
+    @Query("UPDATE bahan_baku SET stok = :stokBaru, updatedAt = :updatedAt WHERE id = :bahanId")
+    suspend fun updateStokAbsolute(
+        bahanId: Long,
+        stokBaru: Double,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
     @Delete
     suspend fun deleteBahan(bahan: BahanBaku)
 
@@ -117,10 +124,12 @@ interface BahanBakuDao {
             )
             newBahan.copy(id = id)
         } else {
-            val stokLama = existing.stok.coerceAtLeast(0.0)
-            val totalStokBaru = stokLama + jumlahStokBaru
-            val weightedAverageCost = if (totalStokBaru > 0.0) {
-                ((stokLama * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalStokBaru
+            val stokSebelum = existing.stok
+            val totalStokBaru = stokSebelum + jumlahStokBaru
+            val stokLamaPositif = stokSebelum.coerceAtLeast(0.0)
+            val totalBasisModal = stokLamaPositif + jumlahStokBaru
+            val weightedAverageCost = if (totalBasisModal > 0.0) {
+                ((stokLamaPositif * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalBasisModal
             } else {
                 existing.hargaModalPerSatuan
             }
@@ -140,7 +149,7 @@ interface BahanBakuDao {
                     tipeAksi = "RESTOCK",
                     kategoriItem = "Bahan Baku",
                     jumlahTambah = jumlahStokBaru,
-                    stokSebelum = stokLama,
+                    stokSebelum = stokSebelum,
                     stokSesudah = totalStokBaru,
                     totalHargaBeli = totalHargaBeliBaru.roundToLong(),
                     waktu = now
@@ -164,9 +173,11 @@ interface BahanBakuDao {
             ?: throw IllegalArgumentException("Bahan baku tidak ditemukan")
 
         val now = System.currentTimeMillis()
-        val stokLama = existing.stok.coerceAtLeast(0.0)
-        val totalStokBaru = stokLama + jumlahTambah
-        val weightedAverageCost = ((stokLama * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalStokBaru
+        val stokSebelum = existing.stok
+        val totalStokBaru = stokSebelum + jumlahTambah
+        val stokLamaPositif = stokSebelum.coerceAtLeast(0.0)
+        val totalBasisModal = stokLamaPositif + jumlahTambah
+        val weightedAverageCost = ((stokLamaPositif * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalBasisModal
         val batasMenipisBaru = (batasMinimum ?: existing.batasMinimum).coerceAtLeast(0.0)
 
         val updated = existing.copy(
@@ -184,7 +195,7 @@ interface BahanBakuDao {
                 tipeAksi = "RESTOCK",
                 kategoriItem = "Bahan Baku",
                 jumlahTambah = jumlahTambah,
-                stokSebelum = stokLama,
+                stokSebelum = stokSebelum,
                 stokSesudah = totalStokBaru,
                 totalHargaBeli = totalHargaBeliBaru.roundToLong(),
                 waktu = now
@@ -232,8 +243,8 @@ interface BahanBakuDao {
         var updatedCount = 0
         for (entry in entries) {
             val existing = getBahanById(entry.bahanId) ?: continue
-            val stokBaru = entry.stokFisik.coerceAtLeast(0.0)
-            val stokLama = existing.stok.coerceAtLeast(0.0)
+            val stokBaru = entry.stokFisik
+            val stokLama = existing.stok
             val delta = stokBaru - stokLama
             if (abs(delta) <= 1e-6) continue
 
