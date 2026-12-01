@@ -49,6 +49,9 @@ interface BahanBakuDao {
     @Query("SELECT * FROM log_waste ORDER BY waktu DESC")
     fun getAllLogWaste(): Flow<List<LogWaste>>
 
+    @Query("SELECT * FROM log_waste ORDER BY id ASC")
+    suspend fun getAllLogWasteOnce(): List<LogWaste>
+
     @Query("SELECT * FROM log_waste WHERE waktu >= :startTime AND waktu <= :endTime ORDER BY waktu DESC")
     fun getLogWasteByPeriod(startTime: Long, endTime: Long): Flow<List<LogWaste>>
 

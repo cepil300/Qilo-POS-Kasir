@@ -676,5 +676,109 @@ class ExampleRobolectricTest {
         assertEquals(0L, afterLogout.lastSyncTime)
         assertTrue(repo.getAllMenusOnce().any { it.nama == "Es Kopi Cloud" })
     }
+
+    @Test
+    fun `cloud pull updates text settings without clearing local images and deduplicates waste and kas kecil`() = runTest {
+        val repo = PosRepository(
+            bahanBakuDao = db.bahanBakuDao(),
+            menuDao = db.menuDao(),
+            transaksiDao = db.transaksiDao(),
+            kategoriDao = db.kategoriDao(),
+            pengaturanDao = db.pengaturanDao(),
+            karyawanDao = db.karyawanDao(),
+            shiftDao = db.shiftDao()
+        )
+
+        repo.savePengaturan(
+            PengaturanToko(
+                userId = "u-sync-1",
+                namaToko = "Toko Lama",
+                logoPath = "/data/user/0/app/files/store_logo_local.png",
+                qrisImagePath = "/data/user/0/app/files/store_qris_local.png",
+                updatedAt = 1000L
+            )
+        )
+
+        val wasteList = listOf(
+            com.example.data.remote.WasteLogSyncDto(
+                id = "w-1",
+                userId = "u-sync-1",
+                localId = 10L,
+                itemId = "1",
+                namaItem = "Biji Kopi",
+                tipeItem = "Bahan Baku",
+                jumlah = 50.0,
+                satuan = "gram",
+                estimasiKerugian = 10000L,
+                keterangan = "Tumpah",
+                namaKasir = "Owner",
+                tanggal = 5000L
+            )
+        )
+        val kasList = listOf(
+            com.example.data.remote.PengeluaranKasSyncDto(
+                id = "k-1",
+                userId = "u-sync-1",
+                localId = 20L,
+                waktu = 6000L,
+                keterangan = "Beli Susu",
+                nominal = 35000L,
+                metodePembayaran = "Cash",
+                updatedAt = 6000L
+            )
+        )
+
+        repo.mergePulledCloudUpdates(
+            remoteProfile = com.example.data.remote.ProfileReadDto(
+                id = "u-sync-1",
+                namaToko = "Toko Cloud Baru",
+                alamatDanTelepon = "Jl. Merdeka No. 9 • 08111",
+                footerStruk = "Terima kasih sudah berkunjung!",
+                pajakPersen = 10.0,
+                serviceChargePersen = 5.0,
+                ownerPin = "654321",
+                updatedAt = 9000L
+            ),
+            remoteMenus = emptyList(),
+            remoteBahan = emptyList(),
+            remoteKaryawan = listOf(
+                com.example.data.remote.KaryawanSyncDto(
+                    id = "kar-1",
+                    userId = "u-sync-1",
+                    nama = "Dina",
+                    pin = "2468",
+                    isActive = true,
+                    updatedAt = 9000L
+                )
+            ),
+            remoteWasteLogs = wasteList,
+            remotePengeluaranKas = kasList
+        )
+
+        // Second pull of identical waste & kas kecil must not duplicate records
+        repo.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = emptyList(),
+            remoteBahan = emptyList(),
+            remoteWasteLogs = wasteList,
+            remotePengeluaranKas = kasList
+        )
+
+        val updatedSettings = repo.getPengaturanOnce()
+        assertEquals("Toko Cloud Baru", updatedSettings.namaToko)
+        assertEquals("Jl. Merdeka No. 9 • 08111", updatedSettings.alamatDanTelepon)
+        assertEquals("Terima kasih sudah berkunjung!", updatedSettings.footerStruk)
+        assertEquals(10.0, updatedSettings.pajakPersen, 0.001)
+        assertEquals(5.0, updatedSettings.serviceChargePersen, 0.001)
+        assertEquals("654321", updatedSettings.ownerPin)
+        // Local image paths must remain intact
+        assertEquals("/data/user/0/app/files/store_logo_local.png", updatedSettings.logoPath)
+        assertEquals("/data/user/0/app/files/store_qris_local.png", updatedSettings.qrisImagePath)
+
+        assertEquals(1, repo.getAllKaryawanOnce().count { it.nama == "Dina" && it.pin == "2468" })
+        assertEquals(1, repo.getAllLogWasteOnce().size)
+        assertEquals(1, repo.getAllPengeluaranKasOnce().size)
+        assertEquals(35000L, repo.getAllPengeluaranKasOnce().first().nominal)
+    }
 }
 

@@ -122,6 +122,11 @@ import com.example.ui.viewmodel.PeriodeFilter
 import com.example.util.CurrencyFormatter
 import com.example.util.PdfReceiptGenerator
 
+private sealed interface OwnerPinActionRequest {
+    data object OpenKasKecil : OwnerPinActionRequest
+    data class OpenVoid(val transaksi: TransaksiWithDetails) : OwnerPinActionRequest
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoriScreen(
@@ -137,6 +142,19 @@ fun HistoriScreen(
     var printerDialogTarget by remember { mutableStateOf<TransaksiWithDetails?>(null) }
     var voidDialogTarget by remember { mutableStateOf<TransaksiWithDetails?>(null) }
     var showPortraitReceiptSheet by remember { mutableStateOf(false) }
+    var pendingOwnerPinAction by remember { mutableStateOf<OwnerPinActionRequest?>(null) }
+    var authorizedKasKecilPin by remember { mutableStateOf<String?>(null) }
+    var authorizedVoidPin by remember { mutableStateOf<String?>(null) }
+
+    fun requestVoidTransaksi(twd: TransaksiWithDetails) {
+        if (uiState.isKaryawanMode) {
+            authorizedVoidPin = null
+            pendingOwnerPinAction = OwnerPinActionRequest.OpenVoid(twd)
+        } else {
+            authorizedVoidPin = null
+            voidDialogTarget = twd
+        }
+    }
 
     LaunchedEffect(uiState.feedbackMessage) {
         val msg = uiState.feedbackMessage
@@ -161,9 +179,10 @@ fun HistoriScreen(
                 onRefresh = viewModel::refreshLaporan
             )
 
-            // Material 3 Underline Navigation Strip (Ringkasan / Penjualan / Riwayat)
+            // Material 3 Underline Navigation Strip (Mode Karyawan hanya melihat tab Riwayat)
             LaporanUnderlineTabs(
                 selectedTab = uiState.activeMainTab,
+                isKaryawanMode = uiState.isKaryawanMode,
                 onSelectTab = viewModel::onSelectMainTab
             )
 
@@ -179,7 +198,15 @@ fun HistoriScreen(
                         }
                     }
                 },
-                onOpenKasKecil = { showKasKecilDialog = true }
+                onOpenKasKecil = {
+                    if (uiState.isKaryawanMode) {
+                        authorizedKasKecilPin = null
+                        pendingOwnerPinAction = OwnerPinActionRequest.OpenKasKecil
+                    } else {
+                        authorizedKasKecilPin = null
+                        showKasKecilDialog = true
+                    }
+                }
             )
 
             // Main Content Area
@@ -226,7 +253,7 @@ fun HistoriScreen(
                                 }
                             },
                             onPrintThermal = { twd -> printerDialogTarget = twd },
-                            onVoidTransaksi = { twd -> voidDialogTarget = twd }
+                            onVoidTransaksi = ::requestVoidTransaksi
                         )
                     }
                 }
@@ -274,9 +301,9 @@ fun HistoriScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (!uiState.isKaryawanMode && !selected.transaksi.isVoid) {
+                            if (!selected.transaksi.isVoid) {
                                 OutlinedButton(
-                                    onClick = { voidDialogTarget = selected },
+                                    onClick = { requestVoidTransaksi(selected) },
                                     border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.55f)),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = TerracottaRed),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
@@ -362,10 +389,19 @@ fun HistoriScreen(
 
     if (showKasKecilDialog) {
         CatatKasKecilDialog(
-            onDismiss = { showKasKecilDialog = false },
-            onConfirm = { keterangan, nominal, metode ->
-                viewModel.tambahPengeluaranKas(keterangan, nominal, metode)
+            onDismiss = {
                 showKasKecilDialog = false
+                authorizedKasKecilPin = null
+            },
+            onConfirm = { keterangan, nominal, metode ->
+                viewModel.tambahPengeluaranKas(
+                    keterangan = keterangan,
+                    nominal = nominal,
+                    metodePembayaran = metode,
+                    authorizedOwnerPin = authorizedKasKecilPin
+                )
+                showKasKecilDialog = false
+                authorizedKasKecilPin = null
             }
         )
     }
@@ -381,15 +417,50 @@ fun HistoriScreen(
     voidDialogTarget?.let { twd ->
         VoidTransaksiDialog(
             transaksiWithDetails = twd,
-            onDismiss = { voidDialogTarget = null },
+            onDismiss = {
+                voidDialogTarget = null
+                authorizedVoidPin = null
+            },
             onConfirm = { alasan, kembalikanStok ->
                 viewModel.voidTransaksi(
                     transaksiId = twd.transaksi.id,
                     alasan = alasan,
-                    kembalikanStok = kembalikanStok
+                    kembalikanStok = kembalikanStok,
+                    authorizedOwnerPin = authorizedVoidPin
                 )
                 voidDialogTarget = null
+                authorizedVoidPin = null
             }
+        )
+    }
+
+    pendingOwnerPinAction?.let { action ->
+        val targetLabel = when (action) {
+            OwnerPinActionRequest.OpenKasKecil -> "fitur Kas Kecil"
+            is OwnerPinActionRequest.OpenVoid -> "fitur Void Transaksi"
+        }
+        OwnerPinVerifyDialog(
+            targetDescription = targetLabel,
+            expectedPinLength = uiState.pengaturanToko.ownerPin.length.coerceIn(5, 6),
+            onVerifyOwnerPin = { inputPin ->
+                val verified = viewModel.verifyOwnerPin(inputPin)
+                if (verified) {
+                    when (action) {
+                        OwnerPinActionRequest.OpenKasKecil -> {
+                            authorizedKasKecilPin = inputPin
+                            pendingOwnerPinAction = null
+                            showKasKecilDialog = true
+                        }
+                        is OwnerPinActionRequest.OpenVoid -> {
+                            authorizedVoidPin = inputPin
+                            pendingOwnerPinAction = null
+                            voidDialogTarget = action.transaksi
+                        }
+                    }
+                }
+                verified
+            },
+            onDismiss = { pendingOwnerPinAction = null }
         )
     }
 }
@@ -476,8 +547,14 @@ private fun LaporanEditorialHeader(
 @Composable
 private fun LaporanUnderlineTabs(
     selectedTab: LaporanMainTab,
+    isKaryawanMode: Boolean,
     onSelectTab: (LaporanMainTab) -> Unit
 ) {
+    val visibleTabs = if (isKaryawanMode) {
+        listOf(LaporanMainTab.RIWAYAT)
+    } else {
+        LaporanMainTab.entries
+    }
     Surface(
         color = CanvasWhite,
         modifier = Modifier.fillMaxWidth()
@@ -488,7 +565,7 @@ private fun LaporanUnderlineTabs(
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
             ) {
-                LaporanMainTab.entries.forEach { tab ->
+                visibleTabs.forEach { tab ->
                     val isSelected = selectedTab == tab
                     val tabIcon = when (tab) {
                         LaporanMainTab.RINGKASAN -> Icons.Outlined.AccountBalanceWallet
@@ -748,7 +825,7 @@ private fun RiwayatDetailContent(
                                 )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (!uiState.isKaryawanMode && !selected.transaksi.isVoid) {
+                                if (!selected.transaksi.isVoid) {
                                     OutlinedButton(
                                         onClick = { onVoidTransaksi(selected) },
                                         border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.55f)),

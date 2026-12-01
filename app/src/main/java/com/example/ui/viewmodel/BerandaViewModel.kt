@@ -154,12 +154,13 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             wasteYesterday.sumOf { it.nilaiKerugianHpp }
         val labaBersihKemarin = penjualanKemarin - hppKemarin - pengeluaranYesterday.sumOf { it.nominal }
 
-        val penjualanDeltaPersen = if (penjualanKemarin > 0L) {
+        val hasSalesToday = activeTransaksiToday.isNotEmpty() && penjualanHariIni > 0L
+        val penjualanDeltaPersen = if (hasSalesToday && penjualanKemarin > 0L) {
             (((penjualanHariIni - penjualanKemarin).toDouble() / penjualanKemarin.toDouble()) * 100.0).roundToInt()
         } else {
             null
         }
-        val labaBersihDeltaPersen = if (labaBersihKemarin > 0L) {
+        val labaBersihDeltaPersen = if (hasSalesToday && labaBersihKemarin > 0L) {
             (((labaBersih - labaBersihKemarin).toDouble() / labaBersihKemarin.toDouble()) * 100.0).roundToInt()
         } else {
             null

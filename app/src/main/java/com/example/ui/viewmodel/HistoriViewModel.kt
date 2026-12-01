@@ -343,8 +343,11 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
             period.label
         }
 
+        val isKaryawan = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
+        val effectiveMainTab = if (isKaryawan) LaporanMainTab.RIWAYAT else mainTab
+
         HistoriUiState(
-            activeMainTab = mainTab,
+            activeMainTab = effectiveMainTab,
             selectedPeriod = period,
             customStartMillis = customPair.first,
             customEndMillis = customPair.second,
@@ -390,6 +393,10 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     )
 
     fun onSelectMainTab(tab: LaporanMainTab) {
+        if (uiState.value.isKaryawanMode) {
+            activeMainTab.value = LaporanMainTab.RIWAYAT
+            return
+        }
         activeMainTab.value = tab
     }
 
@@ -402,7 +409,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun openLaporan(tab: LaporanMainTab, period: PeriodeFilter) {
-        activeMainTab.value = tab
+        activeMainTab.value = if (uiState.value.isKaryawanMode) LaporanMainTab.RIWAYAT else tab
         onSelectPeriod(period)
     }
 
@@ -446,11 +453,25 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         feedbackMessage.value = null
     }
 
+    suspend fun verifyOwnerPin(inputPin: String): Boolean {
+        val current = repository.getPengaturanOnce()
+        return current.hasOwnerPin() && current.ownerPin == inputPin
+    }
+
     fun tambahPengeluaranKas(
         keterangan: String,
         nominal: Long,
-        metodePembayaran: String = "Cash"
+        metodePembayaran: String = "Cash",
+        authorizedOwnerPin: String? = null
     ) {
+        val state = uiState.value
+        if (state.isKaryawanMode) {
+            val cleanPin = authorizedOwnerPin.orEmpty()
+            if (!state.pengaturanToko.hasOwnerPin() || state.pengaturanToko.ownerPin != cleanPin) {
+                feedbackMessage.value = "Fitur Kas Kecil di Mode Karyawan memerlukan PIN Pemilik."
+                return
+            }
+        }
         val cleanKet = keterangan.trim()
         if (cleanKet.isBlank() || nominal <= 0L) {
             feedbackMessage.value = "Isi keterangan dan nominal pengeluaran kas kecil (> 0)."
@@ -472,12 +493,16 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     fun voidTransaksi(
         transaksiId: Long,
         alasan: String,
-        kembalikanStok: Boolean
+        kembalikanStok: Boolean,
+        authorizedOwnerPin: String? = null
     ) {
         val state = uiState.value
         if (state.isKaryawanMode) {
-            feedbackMessage.value = "Void transaksi hanya tersedia untuk Mode Pemilik."
-            return
+            val cleanPin = authorizedOwnerPin.orEmpty()
+            if (!state.pengaturanToko.hasOwnerPin() || state.pengaturanToko.ownerPin != cleanPin) {
+                feedbackMessage.value = "Void transaksi di Mode Karyawan memerlukan PIN Pemilik."
+                return
+            }
         }
         viewModelScope.launch {
             try {

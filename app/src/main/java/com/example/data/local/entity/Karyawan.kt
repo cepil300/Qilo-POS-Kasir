@@ -8,5 +8,6 @@ data class Karyawan(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val nama: String,
     val pin: String, // 4-6 digit angka
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val updatedAt: Long = 0L
 )

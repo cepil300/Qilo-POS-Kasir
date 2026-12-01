@@ -279,3 +279,6 @@ val TextPrimaryEspresso: Color
 
 val TextSecondaryMocha: Color
     @Composable @ReadOnlyComposable get() = LocalKopiKasirPalette.current.inkMuted
+
+val DeltaPositiveOnFeatured = Color(0xFF4ADE80)
+val DeltaNegativeOnFeatured = Color(0xFFF87171)

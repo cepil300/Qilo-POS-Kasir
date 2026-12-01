@@ -138,19 +138,36 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     )
 
     fun openPage(page: PengaturanPage?) {
+        flushPendingAutoSave()
         draftState.update { it.copy(activePage = page, karyawanPinSubPage = null) }
     }
 
     fun openKaryawanPinSubPage(subPage: KaryawanPinSubPage?) {
+        flushPendingAutoSave()
         draftState.update { it.copy(karyawanPinSubPage = subPage) }
     }
 
     fun openOwnerPinSettings() {
+        flushPendingAutoSave()
         draftState.update {
             it.copy(
                 activePage = PengaturanPage.KARYAWAN_PIN,
                 karyawanPinSubPage = KaryawanPinSubPage.OWNER_PIN
             )
+        }
+    }
+
+    private fun flushPendingAutoSave() {
+        val pending = draftState.value.editedPengaturan ?: return
+        if (autoSaveJob?.isActive != true) return
+        autoSaveJob?.cancel()
+        viewModelScope.launch {
+            repository.saveUserPengaturan(pending)
+            draftState.update { current ->
+                if (current.editedPengaturan == pending) {
+                    current.copy(editedPengaturan = null)
+                } else current
+            }
         }
     }
 
@@ -566,9 +583,14 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         autoSaveJob?.cancel()
         autoSaveJob = viewModelScope.launch {
             if (!saveImmediately) {
-                delay(350L)
+                delay(450L)
             }
-            repository.savePengaturan(updated)
+            repository.saveUserPengaturan(updated)
+            draftState.update { draft ->
+                if (draft.editedPengaturan == updated) {
+                    draft.copy(editedPengaturan = null)
+                } else draft
+            }
         }
     }
 
@@ -609,7 +631,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         )
         viewModelScope.launch {
             draftState.update { it.copy(isSavingStruk = true) }
-            repository.savePengaturan(normalized)
+            repository.saveUserPengaturan(normalized)
             draftState.update {
                 it.copy(
                     editedPengaturan = null,
@@ -654,10 +676,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                     tampilkanLogo = true
                 )
                 autoSaveJob?.cancel()
-                repository.savePengaturan(updated)
+                repository.saveUserPengaturan(updated)
                 draftState.update {
                     it.copy(
-                        editedPengaturan = updated,
+                        editedPengaturan = null,
                         isSavingLogo = false,
                         feedbackMessage = "Logo toko berhasil diperbarui."
                     )
@@ -684,10 +706,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             }
             val updated = basePengaturan.copy(logoPath = "", tampilkanLogo = false)
             autoSaveJob?.cancel()
-            repository.savePengaturan(updated)
+            repository.saveUserPengaturan(updated)
             draftState.update {
                 it.copy(
-                    editedPengaturan = updated,
+                    editedPengaturan = null,
                     feedbackMessage = "Logo toko dihapus."
                 )
             }
@@ -725,10 +747,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 }
                 val updated = basePengaturan.copy(qrisImagePath = savedPath)
                 autoSaveJob?.cancel()
-                repository.savePengaturan(updated)
+                repository.saveUserPengaturan(updated)
                 draftState.update {
                     it.copy(
-                        editedPengaturan = updated,
+                        editedPengaturan = null,
                         isSavingQris = false,
                         feedbackMessage = "Gambar QRIS toko berhasil disimpan."
                     )
@@ -755,10 +777,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             }
             val updated = basePengaturan.copy(qrisImagePath = "")
             autoSaveJob?.cancel()
-            repository.savePengaturan(updated)
+            repository.saveUserPengaturan(updated)
             draftState.update {
                 it.copy(
-                    editedPengaturan = updated,
+                    editedPengaturan = null,
                     feedbackMessage = "Gambar QRIS toko dihapus."
                 )
             }
@@ -782,7 +804,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 backupFolderLabel = label
             )
             autoSaveJob?.cancel()
-            repository.savePengaturan(updated)
+            repository.saveUserPengaturan(updated)
             draftState.update {
                 it.copy(
                     editedPengaturan = null,
@@ -800,7 +822,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 backupFolderLabel = ""
             )
             autoSaveJob?.cancel()
-            repository.savePengaturan(updated)
+            repository.saveUserPengaturan(updated)
             draftState.update {
                 it.copy(
                     editedPengaturan = null,
@@ -930,10 +952,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 defaultPrinterAddress = printer.address
             )
             autoSaveJob?.cancel()
-            repository.savePengaturan(updated)
+            repository.saveUserPengaturan(updated)
             draftState.update {
                 it.copy(
-                    editedPengaturan = updated,
+                    editedPengaturan = null,
                     feedbackMessage = "Printer default diatur ke ${printer.name}."
                 )
             }
@@ -947,10 +969,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 defaultPrinterAddress = ""
             )
             autoSaveJob?.cancel()
-            repository.savePengaturan(updated)
+            repository.saveUserPengaturan(updated)
             draftState.update {
                 it.copy(
-                    editedPengaturan = updated,
+                    editedPengaturan = null,
                     feedbackMessage = "Printer default dihapus."
                 )
             }

@@ -86,6 +86,9 @@ interface TransaksiDao {
     @Query("SELECT * FROM pengeluaran_kas ORDER BY waktu DESC")
     fun getAllPengeluaranKas(): Flow<List<PengeluaranKas>>
 
+    @Query("SELECT * FROM pengeluaran_kas ORDER BY id ASC")
+    suspend fun getAllPengeluaranKasOnce(): List<PengeluaranKas>
+
     @Query("SELECT * FROM pengeluaran_kas WHERE waktu >= :startTime AND waktu <= :endTime ORDER BY waktu DESC")
     fun getPengeluaranKasByPeriod(startTime: Long, endTime: Long): Flow<List<PengeluaranKas>>
 

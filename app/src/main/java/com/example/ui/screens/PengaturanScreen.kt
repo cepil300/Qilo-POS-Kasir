@@ -648,44 +648,6 @@ private fun SettingsOverviewList(
             }
         }
 
-        // Bottom Button: Kunci / Pilih Akun (hanya tampil jika PIN Pemilik sudah dibuat)
-        if (p.hasOwnerPin()) {
-            item {
-                Surface(
-                    onClick = onLogout,
-                    shape = RoundedCornerShape(14.dp),
-                    color = CanvasWhite,
-                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("settings_row_logout")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 14.dp),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Kunci / Pilih Akun",
-                            color = EmeraldPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
-                        )
-                    }
-                }
-            }
-        }
-
         // Bottom Button: Keluar Aplikasi
         item {
             Surface(
@@ -1023,21 +985,6 @@ private fun CloudSyncPanel(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Akun & Sinkronisasi Cloud (Backoffice)",
-                color = InkDark,
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
-            )
-            Text(
-                text = "Operasional kasir tetap berjalan 100% cepat secara lokal di perangkat, lalu data transaksi, menu, dan stok otomatis tersinkronisasi ke Web Backoffice.",
-                color = InkMuted,
-                fontSize = 13.sp,
-                lineHeight = 18.sp
-            )
-        }
-
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = SubtleGrayBg),

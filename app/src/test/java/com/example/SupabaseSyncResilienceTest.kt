@@ -1,13 +1,18 @@
 package com.example
 
 import com.example.data.remote.BahanBakuSyncDto
+import com.example.data.remote.KaryawanSyncDto
 import com.example.data.remote.KategoriSyncDto
+import com.example.data.remote.ProfileDto
+
 import com.example.data.remote.MenuSyncDto
+import com.example.data.remote.PengeluaranKasSyncDto
 import com.example.data.remote.ProfileReadDto
 import com.example.data.remote.ResepMenuSyncDto
 import com.example.data.remote.SupabaseManager
 import com.example.data.remote.SupabaseTimestampHelper
 import com.example.data.remote.TransaksiSyncDto
+import com.example.data.remote.WasteLogSyncDto
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -394,5 +399,180 @@ class SupabaseSyncResilienceTest {
         val emailElem = json.decodeFromString<JsonElement>("\"kasir@qilopos.app\"")
         val resolved = (emailElem as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
         assertEquals("kasir@qilopos.app", resolved)
+    }
+
+    @Test
+    fun profileSettingsAndKaryawan_decodeTransformAndSchemaAdaptCleanly() {
+        // Legacy/sparse profile keeps new nullable settings null so local values aren't overwritten
+        val sparseProfile = json.decodeFromString<ProfileReadDto>(
+            """{"id":"u-1","nama_toko":"Kedai Qilo","updated_at":1796081000000}"""
+        )
+        assertNull(sparseProfile.ownerPin)
+        assertNull(sparseProfile.themeMode)
+        assertNull(sparseProfile.pajakPersen)
+
+        // Full profile decodes all settings
+        val fullProfile = json.decodeFromString<ProfileReadDto>(
+            """
+            {
+              "id": "u-1",
+              "nama_toko": "Kedai Baru",
+              "nama_pemilik": "Budi",
+              "owner_pin": "654321",
+              "security_question": "Kota lahir?",
+              "security_answer": "Bandung",
+              "theme_mode": "DARK",
+              "pajak_persen": 10.0,
+              "service_charge_persen": 5.0,
+              "shift_use_modal_awal": false,
+              "updated_at": "2026-11-30T22:00:00Z"
+            }
+            """.trimIndent()
+        )
+        assertEquals("654321", fullProfile.ownerPin)
+        assertEquals("DARK", fullProfile.themeMode)
+        assertEquals(10.0, fullProfile.pajakPersen ?: 0.0, 1e-6)
+        assertEquals(false, fullProfile.shiftUseModalAwal)
+
+        // ProfileDto drops unsupported columns cleanly via adaptSchemaStateFromError
+        val rawProfile = json.encodeToJsonElement(
+            ProfileDto(
+                id = "u-1",
+                email = "owner@qilo.app",
+                namaToko = "Kedai Baru",
+                ownerPin = "654321",
+                updatedAt = 1796081000000L
+            )
+        ).jsonObject
+        val pExcluded = mutableSetOf<String>()
+        val pIso = mutableSetOf<String>()
+        val pInt = mutableSetOf<String>()
+        var pRow = SupabaseManager.transformRowForTable("profiles", rawProfile, pExcluded, pIso, pInt)
+        assertTrue(
+            SupabaseManager.adaptSchemaStateFromError(
+                "profiles",
+                pRow,
+                "Could not find the 'owner_pin' column of 'profiles' in the schema cache",
+                pExcluded,
+                pIso,
+                pInt
+            )
+        )
+        pRow = SupabaseManager.transformRowForTable("profiles", rawProfile, pExcluded, pIso, pInt)
+        assertNull(pRow["owner_pin"])
+        assertEquals("Kedai Baru", pRow["nama_toko"]?.jsonPrimitive?.content)
+
+        // KaryawanSyncDto decodes and transforms cleanly
+        val karyawanDto = json.decodeFromString<KaryawanSyncDto>(
+            """
+            {
+              "id": "kar-1",
+              "user_id": "u-1",
+              "local_id": 2,
+              "nama": "Siti",
+              "pin": "1234",
+              "is_active": true,
+              "updated_at": "2026-11-30T22:10:00Z"
+            }
+            """.trimIndent()
+        )
+        assertEquals("Siti", karyawanDto.nama)
+        assertEquals("1234", karyawanDto.pin)
+        assertTrue(karyawanDto.isActive)
+        assertTrue(karyawanDto.updatedAt > 1_700_000_000_000L)
+    }
+
+    @Test
+    fun wasteLogAndPengeluaranKas_decodeTransformAndAdaptCleanly() {
+        val wasteJson = """
+            {
+              "id": "waste-uuid-1",
+              "user_id": "u-1",
+              "local_id": 5,
+              "item_id": "3",
+              "nama_item": "Susu UHT",
+              "tipe_item": "Bahan Baku",
+              "jumlah": 150.0,
+              "satuan": "gram",
+              "estimasi_kerugian": 3000.0,
+              "keterangan": "Basi",
+              "nama_kasir": "Rina",
+              "tanggal": "2026-12-01T08:00:00Z"
+            }
+        """.trimIndent()
+        val wasteDto = json.decodeFromString<WasteLogSyncDto>(wasteJson)
+        assertEquals("waste-uuid-1", wasteDto.id)
+        assertEquals("Susu UHT", wasteDto.namaItem)
+        assertEquals("Bahan Baku", wasteDto.tipeItem)
+        assertEquals(3000L, wasteDto.estimasiKerugian)
+        assertEquals("Rina", wasteDto.namaKasir)
+        assertTrue(wasteDto.tanggal > 1_700_000_000_000L)
+
+        // Simulate Postgres item_id uuid rejection and tanggal timestamptz adaptation
+        val rawWaste = json.encodeToJsonElement(
+            WasteLogSyncDto(
+                id = "waste-uuid-2",
+                userId = "u-1",
+                localId = 5L,
+                itemId = "3",
+                namaItem = "Susu UHT",
+                tipeItem = "Bahan Baku",
+                jumlah = 150.0,
+                satuan = "gram",
+                estimasiKerugian = 3000L,
+                keterangan = "Basi",
+                namaKasir = "Rina",
+                tanggal = 1796081000000L
+            )
+        ).jsonObject
+        val wExcluded = mutableSetOf<String>()
+        val wIso = mutableSetOf<String>()
+        val wInt = mutableSetOf<String>()
+        var wRow = SupabaseManager.transformRowForTable("waste_log", rawWaste, wExcluded, wIso, wInt)
+        assertTrue(
+            SupabaseManager.adaptSchemaStateFromError(
+                "waste_log",
+                wRow,
+                """invalid input syntax for type uuid: "3"""",
+                wExcluded,
+                wIso,
+                wInt
+            )
+        )
+        assertTrue(
+            SupabaseManager.adaptSchemaStateFromError(
+                "waste_log",
+                wRow,
+                """timestamp out of range: "1796081000000"""",
+                wExcluded,
+                wIso,
+                wInt
+            )
+        )
+        wRow = SupabaseManager.transformRowForTable("waste_log", rawWaste, wExcluded, wIso, wInt)
+        assertNull(wRow["item_id"])
+        assertEquals(
+            SupabaseTimestampHelper.formatIsoUtc(1796081000000L),
+            wRow["tanggal"]?.jsonPrimitive?.content
+        )
+
+        val kasJson = """
+            {
+              "id": "kas-uuid-1",
+              "user_id": "u-1",
+              "local_id": 9,
+              "waktu": "2026-12-01T09:15:00Z",
+              "keterangan": "Beli Es Batu",
+              "nominal": 25000.0,
+              "metode_pembayaran": "Cash",
+              "updated_at": 1796082000000
+            }
+        """.trimIndent()
+        val kasDto = json.decodeFromString<PengeluaranKasSyncDto>(kasJson)
+        assertEquals("kas-uuid-1", kasDto.id)
+        assertEquals("Beli Es Batu", kasDto.keterangan)
+        assertEquals(25000L, kasDto.nominal)
+        assertEquals("Cash", kasDto.metodePembayaran)
+        assertTrue(kasDto.waktu > 1_700_000_000_000L)
     }
 }

@@ -275,7 +275,8 @@ interface MenuDao {
         }
         val finalStokMinimum = (stokMinimumBaru ?: existing.stokMinimumLangsung).coerceAtLeast(0.0)
 
-        updateStokDanHppDanMinimumProdukJadi(menuId, totalStokBaru, hppRataRataBaru, finalStokMinimum)
+        val now = System.currentTimeMillis()
+        updateStokDanHppDanMinimumProdukJadi(menuId, totalStokBaru, hppRataRataBaru, finalStokMinimum, now)
         insertLogStok(
             LogStok(
                 itemId = existing.id,
@@ -287,13 +288,14 @@ interface MenuDao {
                 stokSebelum = stokLama,
                 stokSesudah = totalStokBaru,
                 totalHargaBeli = (jumlahTambah * hargaBeliPerPcs).roundToLong(),
-                waktu = System.currentTimeMillis()
+                waktu = now
             )
         )
         return existing.copy(
             stokLangsung = totalStokBaru,
             hppLangsung = hppRataRataBaru,
-            stokMinimumLangsung = finalStokMinimum
+            stokMinimumLangsung = finalStokMinimum,
+            updatedAt = now
         )
     }
 

@@ -153,6 +153,39 @@ fun SwitchModeDialog(
 }
 
 @Composable
+fun OwnerPinVerifyDialog(
+    targetDescription: String,
+    expectedPinLength: Int = 6,
+    onVerifyOwnerPin: suspend (String) -> Boolean,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = CanvasWhite,
+            border = BorderStroke(1.dp, BorderLight),
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 420.dp)
+                .testTag("owner_pin_verify_dialog")
+        ) {
+            OwnerPinNumpadContent(
+                activeKaryawanNama = "",
+                lockedTargetLabel = targetDescription,
+                expectedPinLength = expectedPinLength.coerceIn(5, 6),
+                onVerifyOwnerPin = onVerifyOwnerPin,
+                onSwitchToAccountPicker = null,
+                onDismiss = onDismiss
+            )
+        }
+    }
+}
+
+@Composable
 private fun CreateOwnerPinPromptContent(
     initialStoreName: String,
     onCreateOwnerPin: (suspend (pin: String, namaToko: String, securityQuestion: String, securityAnswer: String) -> Boolean)?,

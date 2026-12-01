@@ -15,6 +15,9 @@ interface KaryawanDao {
     @Query("SELECT * FROM karyawan ORDER BY nama ASC")
     fun getAllKaryawan(): Flow<List<Karyawan>>
 
+    @Query("SELECT * FROM karyawan ORDER BY id ASC")
+    suspend fun getAllKaryawanOnce(): List<Karyawan>
+
     @Query("SELECT * FROM karyawan WHERE isActive = 1 ORDER BY nama ASC")
     fun getActiveKaryawan(): Flow<List<Karyawan>>
 

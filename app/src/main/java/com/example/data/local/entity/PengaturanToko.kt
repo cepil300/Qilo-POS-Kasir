@@ -36,7 +36,8 @@ data class PengaturanToko(
     val userEmail: String = "",
     val username: String = "",
     val autoSyncEnabled: Boolean = true,
-    val lastSyncTime: Long = 0L
+    val lastSyncTime: Long = 0L,
+    val updatedAt: Long = 0L
 )
 
 fun PengaturanToko.hasOwnerPin(): Boolean =

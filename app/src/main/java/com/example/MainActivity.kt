@@ -269,13 +269,7 @@ class MainActivity : FragmentActivity() {
                                     email = email,
                                     username = username
                                 )
-                                syncRes.onSuccess {
-                                    Toast.makeText(
-                                        context,
-                                        "Login berhasil & data toko tersinkronisasi.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }.onFailure { err ->
+                                syncRes.onFailure { err ->
                                     Toast.makeText(
                                         context,
                                         "Login berhasil. Sinkronisasi awal tertunda: ${err.message ?: "Periksa koneksi"}",

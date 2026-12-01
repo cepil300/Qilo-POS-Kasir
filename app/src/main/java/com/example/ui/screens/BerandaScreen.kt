@@ -71,10 +71,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,6 +89,8 @@ import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.CanvasWhite
+import com.example.ui.theme.DeltaNegativeOnFeatured
+import com.example.ui.theme.DeltaPositiveOnFeatured
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.InkDark
@@ -652,13 +658,34 @@ private fun RingkasanHariIniSection(
         )
     )
 
-    val penjualanBadge = uiState.penjualanDeltaPersen?.let { pct ->
-        val sign = if (pct >= 0) "+" else ""
-        "$sign$pct% dari kemarin"
+    val hasPenjualanHariIni = uiState.penjualanHariIni > 0L && uiState.jumlahTransaksiHariIni > 0
+    val penjualanBadge = if (hasPenjualanHariIni) {
+        uiState.penjualanDeltaPersen?.let { pct ->
+            val sign = if (pct >= 0) "+" else ""
+            val pctColor = if (pct >= 0) DeltaPositiveOnFeatured else DeltaNegativeOnFeatured
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = pctColor, fontWeight = FontWeight.Bold)) {
+                    append("$sign$pct%")
+                }
+                append(" dari kemarin")
+            }
+        }
+    } else {
+        null
     }
-    val labaBersihBadge = uiState.labaBersihDeltaPersen?.let { pct ->
-        val sign = if (pct >= 0) "+" else ""
-        "$sign$pct%"
+    val labaBersihBadge = if (hasPenjualanHariIni) {
+        uiState.labaBersihDeltaPersen?.let { pct ->
+            val sign = if (pct >= 0) "+" else ""
+            val pctColor = if (pct >= 0) DeltaPositiveOnFeatured else DeltaNegativeOnFeatured
+            buildAnnotatedString {
+                withStyle(SpanStyle(color = pctColor, fontWeight = FontWeight.Bold)) {
+                    append("$sign$pct%")
+                }
+                append(" dari kemarin")
+            }
+        }
+    } else {
+        null
     }
 
     val metrics = listOf(
@@ -668,7 +695,7 @@ private fun RingkasanHariIniSection(
             valueColor = Color.White,
             icon = Icons.AutoMirrored.Filled.TrendingUp,
             iconTint = Color.White.copy(alpha = 0.8f),
-            badgeText = penjualanBadge,
+            badgeAnnotatedText = penjualanBadge,
             isFeaturedTheme = true
         ),
         SummaryMetricUi(
@@ -677,7 +704,7 @@ private fun RingkasanHariIniSection(
             valueColor = if (uiState.labaBersihHariIni >= 0L) Color.White else Color(0xFFFFE4E6),
             icon = Icons.Outlined.Payments,
             iconTint = Color.White.copy(alpha = 0.8f),
-            badgeText = labaBersihBadge,
+            badgeAnnotatedText = labaBersihBadge,
             isFeaturedTheme = true
         ),
         SummaryMetricUi(
@@ -756,7 +783,8 @@ private data class SummaryMetricUi(
     val valueColor: Color,
     val icon: ImageVector?,
     val iconTint: Color,
-    val badgeText: String?,
+    val badgeText: String? = null,
+    val badgeAnnotatedText: AnnotatedString? = null,
     val isFeaturedTheme: Boolean = false
 )
 
@@ -821,7 +849,8 @@ private fun SummaryMetricCard(
                 overflow = TextOverflow.Ellipsis
             )
 
-            if (!metric.badgeText.isNullOrBlank()) {
+            val renderedBadge = metric.badgeAnnotatedText ?: metric.badgeText?.let { AnnotatedString(it) }
+            if (renderedBadge != null && renderedBadge.text.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = if (metric.isFeaturedTheme) {
@@ -831,7 +860,7 @@ private fun SummaryMetricCard(
                     }
                 ) {
                     Text(
-                        text = metric.badgeText,
+                        text = renderedBadge,
                         color = if (metric.isFeaturedTheme) Color.White else InkMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,

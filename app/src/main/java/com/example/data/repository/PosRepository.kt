@@ -22,6 +22,7 @@ import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuWithResep
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.ResepMenu
 import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.ShiftLiveSummary
@@ -32,12 +33,15 @@ import com.example.data.local.entity.effectiveTunai
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.remote.BahanBakuSyncDto
+import com.example.data.remote.KaryawanSyncDto
 import com.example.data.remote.KategoriSyncDto
 import com.example.data.remote.MenuSyncDto
+import com.example.data.remote.PengeluaranKasSyncDto
 import com.example.data.remote.ProfileReadDto
 import com.example.data.remote.ResepMenuSyncDto
 import com.example.data.remote.SupabaseManager
 import com.example.data.remote.TransaksiSyncDto
+import com.example.data.remote.WasteLogSyncDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -45,6 +49,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 class PosRepository(
     private val bahanBakuDao: BahanBakuDao,
@@ -58,17 +63,48 @@ class PosRepository(
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    private fun isAutoSyncEligible(pengaturan: PengaturanToko): Boolean {
+        return pengaturan.userId.isNotBlank() &&
+            !pengaturan.userId.startsWith("local-skip") &&
+            pengaturan.autoSyncEnabled &&
+            SupabaseManager.isConfigured()
+    }
+
+    private fun activeCashierName(pengaturan: PengaturanToko): String {
+        return if (pengaturan.activeRole == "KARYAWAN" && pengaturan.hasOwnerPin()) {
+            pengaturan.activeKaryawanNama.trim().ifBlank { "Karyawan" }
+        } else {
+            pengaturan.resolvedNamaPemilik()
+        }
+    }
+
     private fun triggerAutoSync() {
         syncScope.launch {
             runCatching {
                 val pengaturan = getPengaturanOnce()
-                if (pengaturan.userId.isNotBlank() &&
-                    !pengaturan.userId.startsWith("local-skip") &&
-                    pengaturan.autoSyncEnabled &&
-                    SupabaseManager.isConfigured()
-                ) {
+                if (isAutoSyncEligible(pengaturan)) {
                     SupabaseManager.syncAllData(this@PosRepository)
                 }
+            }
+        }
+    }
+
+    private fun triggerBahanStockSync(bahanList: List<BahanBaku>) {
+        if (bahanList.isEmpty()) return
+        syncScope.launch {
+            val pengaturan = getPengaturanOnce()
+            if (isAutoSyncEligible(pengaturan)) {
+                SupabaseManager.pushBahanStockRealtime(pengaturan.userId, bahanList)
+            }
+        }
+    }
+
+    private fun triggerMenuStockSync(menuList: List<Menu>) {
+        if (menuList.isEmpty()) return
+        syncScope.launch {
+            val pengaturan = getPengaturanOnce()
+            if (isAutoSyncEligible(pengaturan)) {
+                SupabaseManager.pushMenuStockRealtime(pengaturan.userId, menuList, this@PosRepository)
             }
         }
     }
@@ -97,7 +133,9 @@ class PosRepository(
             jumlahStokBaru = jumlahStok,
             totalHargaBeliBaru = totalHargaBeli,
             batasMinimum = batasMinimum
-        ).also { triggerAutoSync() }
+        ).also { savedBahan ->
+            triggerBahanStockSync(listOf(savedBahan))
+        }
     }
 
     suspend fun restockBahanById(
@@ -111,24 +149,39 @@ class PosRepository(
             jumlahTambah = jumlahTambah,
             totalHargaBeliBaru = totalHargaBeli,
             batasMinimum = batasMinimum
-        ).also { triggerAutoSync() }
+        ).also { updatedBahan ->
+            triggerBahanStockSync(listOf(updatedBahan))
+        }
     }
 
     suspend fun catatWasteBahan(
         bahanId: Long,
         jumlahRusak: Double,
         alasan: String
-    ): LogWaste = bahanBakuDao.catatWasteBahan(bahanId, jumlahRusak, alasan)
-        .also { triggerAutoSync() }
+    ): LogWaste {
+        val log = bahanBakuDao.catatWasteBahan(bahanId, jumlahRusak, alasan)
+        val updatedBahan = bahanBakuDao.getBahanById(bahanId)
+        val pengaturan = getPengaturanOnce()
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                updatedBahan?.let {
+                    SupabaseManager.pushBahanStockRealtime(pengaturan.userId, listOf(it))
+                }
+                SupabaseManager.pushWasteLogRealtime(
+                    userId = pengaturan.userId,
+                    logWaste = log,
+                    tipeItem = "Bahan Baku",
+                    namaKasir = activeCashierName(pengaturan)
+                )
+            }
+        }
+        return log
+    }
 
     suspend fun deleteBahan(bahan: BahanBaku) {
         val pengaturan = getPengaturanOnce()
         bahanBakuDao.deleteBahan(bahan)
-        if (pengaturan.userId.isNotBlank() &&
-            !pengaturan.userId.startsWith("local-skip") &&
-            pengaturan.autoSyncEnabled &&
-            SupabaseManager.isConfigured()
-        ) {
+        if (isAutoSyncEligible(pengaturan)) {
             syncScope.launch {
                 SupabaseManager.deleteRemoteBahan(pengaturan.userId, bahan.id, bahan.nama)
                 runCatching { SupabaseManager.syncAllData(this@PosRepository) }
@@ -137,8 +190,9 @@ class PosRepository(
     }
 
     suspend fun updateBahan(bahan: BahanBaku) {
-        bahanBakuDao.updateBahan(bahan.copy(updatedAt = System.currentTimeMillis()))
-        triggerAutoSync()
+        val updated = bahan.copy(updatedAt = System.currentTimeMillis())
+        bahanBakuDao.updateBahan(updated)
+        triggerBahanStockSync(listOf(updated))
     }
 
     // Kategori Menu
@@ -200,6 +254,16 @@ class PosRepository(
         pengaturanDao.upsertPengaturan(pengaturan.copy(id = 1))
     }
 
+    suspend fun saveUserPengaturan(pengaturan: PengaturanToko) {
+        val updated = pengaturan.copy(id = 1, updatedAt = System.currentTimeMillis())
+        savePengaturan(updated)
+        if (isAutoSyncEligible(updated)) {
+            syncScope.launch {
+                SupabaseManager.pushProfileRealtime(updated.userId, updated)
+            }
+        }
+    }
+
     suspend fun saveAuthSession(
         userId: String,
         email: String,
@@ -214,7 +278,8 @@ class PosRepository(
                 userId = userId.trim(),
                 userEmail = email.trim(),
                 username = if (cleanUsername.isNotBlank()) cleanUsername else current.username,
-                namaToko = if (cleanStore.isNotBlank()) cleanStore else current.namaToko
+                namaToko = if (cleanStore.isNotBlank()) cleanStore else current.namaToko,
+                updatedAt = if (cleanStore.isNotBlank()) System.currentTimeMillis() else current.updatedAt
             )
         )
     }
@@ -297,14 +362,40 @@ class PosRepository(
     val allKaryawan: Flow<List<Karyawan>> = karyawanDao.getAllKaryawan()
     val activeKaryawan: Flow<List<Karyawan>> = karyawanDao.getActiveKaryawan()
 
-    suspend fun insertKaryawan(karyawan: Karyawan): Long =
-        karyawanDao.insertKaryawan(karyawan)
+    suspend fun insertKaryawan(karyawan: Karyawan): Long {
+        val now = System.currentTimeMillis()
+        val id = karyawanDao.insertKaryawan(karyawan.copy(updatedAt = now))
+        val saved = karyawan.copy(id = id, updatedAt = now)
+        val pengaturan = getPengaturanOnce()
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                SupabaseManager.pushKaryawanRealtime(pengaturan.userId, saved)
+            }
+        }
+        return id
+    }
 
-    suspend fun updateKaryawan(karyawan: Karyawan) =
-        karyawanDao.updateKaryawan(karyawan)
+    suspend fun updateKaryawan(karyawan: Karyawan) {
+        val updated = karyawan.copy(updatedAt = System.currentTimeMillis())
+        karyawanDao.updateKaryawan(updated)
+        val pengaturan = getPengaturanOnce()
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                SupabaseManager.pushKaryawanRealtime(pengaturan.userId, updated)
+            }
+        }
+    }
 
-    suspend fun deleteKaryawan(karyawan: Karyawan) =
+    suspend fun deleteKaryawan(karyawan: Karyawan) {
+        val pengaturan = getPengaturanOnce()
         karyawanDao.deleteKaryawan(karyawan)
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                SupabaseManager.deleteRemoteKaryawan(pengaturan.userId, karyawan.id, karyawan.nama)
+                runCatching { SupabaseManager.syncAllData(this@PosRepository) }
+            }
+        }
+    }
 
     suspend fun getKaryawanByNama(nama: String): Karyawan? =
         karyawanDao.getKaryawanByNama(nama)
@@ -406,7 +497,7 @@ class PosRepository(
         val cleanNamaToko = namaToko.trim()
         val cleanQuestion = securityQuestion.trim()
         val cleanAnswer = securityAnswer.trim()
-        savePengaturan(
+        saveUserPengaturan(
             current.copy(
                 namaToko = if (cleanNamaToko.isNotBlank()) cleanNamaToko else current.namaToko,
                 ownerPin = newPin,
@@ -432,7 +523,7 @@ class PosRepository(
         if (current.securityQuestion.isBlank() || current.securityAnswer.isBlank()) return false
         if (!current.securityAnswer.trim().equals(answer.trim(), ignoreCase = true)) return false
         if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
-        savePengaturan(
+        saveUserPengaturan(
             current.copy(
                 ownerPin = newPin,
                 activeRole = "OWNER",
@@ -452,7 +543,7 @@ class PosRepository(
         val cleanQuestion = securityQuestion.trim()
         val cleanAnswer = securityAnswer.trim()
         if (cleanQuestion.isBlank() || cleanAnswer.isBlank()) return false
-        savePengaturan(
+        saveUserPengaturan(
             current.copy(
                 securityQuestion = cleanQuestion,
                 securityAnswer = cleanAnswer
@@ -465,7 +556,7 @@ class PosRepository(
         val current = getPengaturanOnce()
         if (!current.hasOwnerPin() || current.ownerPin != oldPin) return false
         if (newPin.length != 6 || !newPin.all { it.isDigit() }) return false
-        savePengaturan(current.copy(ownerPin = newPin))
+        saveUserPengaturan(current.copy(ownerPin = newPin))
         return true
     }
 
@@ -474,7 +565,7 @@ class PosRepository(
         if (cleanName.isBlank()) return false
         val current = getPengaturanOnce()
         val isOwnerActive = current.activeRole != "KARYAWAN" || !current.hasOwnerPin()
-        savePengaturan(
+        saveUserPengaturan(
             current.copy(
                 namaPemilik = cleanName,
                 activeKaryawanNama = if (isOwnerActive) cleanName else current.activeKaryawanNama
@@ -524,7 +615,9 @@ class PosRepository(
             jumlahTambah = jumlahTambah,
             hargaBeliPerPcs = hargaBeliPerPcs,
             stokMinimumBaru = stokMinimumBaru
-        ).also { triggerAutoSync() }
+        ).also { updatedMenu ->
+            triggerMenuStockSync(listOf(updatedMenu))
+        }
     }
 
     suspend fun updateProdukJadiStok(
@@ -539,17 +632,37 @@ class PosRepository(
         stokBaru = stokBaru,
         hppBaru = hppBaru,
         stokMinimumBaru = stokMinimumBaru
-    ).also { triggerAutoSync() }
+    ).also { updatedMenu ->
+        triggerMenuStockSync(listOf(updatedMenu))
+    }
 
     suspend fun catatWasteProdukJadi(
         menuId: Long,
         jumlahRusak: Double,
         alasan: String
-    ): LogWaste = menuDao.catatWasteProdukJadi(
-        menuId = menuId,
-        jumlahRusak = jumlahRusak,
-        alasan = alasan
-    ).also { triggerAutoSync() }
+    ): LogWaste {
+        val log = menuDao.catatWasteProdukJadi(
+            menuId = menuId,
+            jumlahRusak = jumlahRusak,
+            alasan = alasan
+        )
+        val updatedMenu = menuDao.getMenuById(menuId)
+        val pengaturan = getPengaturanOnce()
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                updatedMenu?.let {
+                    SupabaseManager.pushMenuStockRealtime(pengaturan.userId, listOf(it), this@PosRepository)
+                }
+                SupabaseManager.pushWasteLogRealtime(
+                    userId = pengaturan.userId,
+                    logWaste = log,
+                    tipeItem = "Produk Jadi",
+                    namaKasir = activeCashierName(pengaturan)
+                )
+            }
+        }
+        return log
+    }
 
     suspend fun deleteMenu(menu: Menu) {
         val pengaturan = getPengaturanOnce()
@@ -600,33 +713,75 @@ class PosRepository(
         pajakPersen: Double = 0.0,
         serviceChargePersen: Double = 0.0,
         nominalTunaiSplitInput: Long = 0L
-    ): TransaksiWithDetails = transaksiDao.prosesCheckout(
-        items = items,
-        tipeDiskon = tipeDiskon,
-        nilaiDiskon = nilaiDiskon,
-        metodePembayaran = metodePembayaran,
-        uangDiterimaInput = uangDiterimaInput,
-        namaPelanggan = namaPelanggan,
-        holdOrderId = holdOrderId,
-        namaKasir = namaKasir,
-        tipePesanan = tipePesanan,
-        nomorMeja = nomorMeja,
-        pajakPersen = pajakPersen,
-        serviceChargePersen = serviceChargePersen,
-        nominalTunaiSplitInput = nominalTunaiSplitInput
-    ).also { triggerAutoSync() }
+    ): TransaksiWithDetails {
+        val twd = transaksiDao.prosesCheckout(
+            items = items,
+            tipeDiskon = tipeDiskon,
+            nilaiDiskon = nilaiDiskon,
+            metodePembayaran = metodePembayaran,
+            uangDiterimaInput = uangDiterimaInput,
+            namaPelanggan = namaPelanggan,
+            holdOrderId = holdOrderId,
+            namaKasir = namaKasir,
+            tipePesanan = tipePesanan,
+            nomorMeja = nomorMeja,
+            pajakPersen = pajakPersen,
+            serviceChargePersen = serviceChargePersen,
+            nominalTunaiSplitInput = nominalTunaiSplitInput
+        )
+        pushAffectedStocksAndTransaksi(twd, includeStocks = true)
+        return twd
+    }
 
     suspend fun voidTransaksi(
         transaksiId: Long,
         alasan: String,
         voidOleh: String,
         kembalikanStok: Boolean
-    ): TransaksiWithDetails = transaksiDao.voidTransaksi(
-        transaksiId = transaksiId,
-        alasan = alasan,
-        voidOleh = voidOleh,
-        kembalikanStok = kembalikanStok
-    ).also { triggerAutoSync() }
+    ): TransaksiWithDetails {
+        val twd = transaksiDao.voidTransaksi(
+            transaksiId = transaksiId,
+            alasan = alasan,
+            voidOleh = voidOleh,
+            kembalikanStok = kembalikanStok
+        )
+        pushAffectedStocksAndTransaksi(twd, includeStocks = kembalikanStok)
+        return twd
+    }
+
+    private fun pushAffectedStocksAndTransaksi(
+        twd: TransaksiWithDetails,
+        includeStocks: Boolean
+    ) {
+        syncScope.launch {
+            runCatching {
+                val pengaturan = getPengaturanOnce()
+                if (!isAutoSyncEligible(pengaturan)) return@runCatching
+                val bahanIds = linkedSetOf<Long>()
+                val produkJadiMenuIds = linkedSetOf<Long>()
+                if (includeStocks) {
+                    twd.details.forEach { detail ->
+                        PotonganBahanItem.fromJson(detail.rincianPotongBahan).forEach { pot ->
+                            if (pot.bahanId > 0L) {
+                                bahanIds.add(pot.bahanId)
+                            } else if (pot.bahanId < 0L) {
+                                produkJadiMenuIds.add(-pot.bahanId)
+                            }
+                        }
+                    }
+                }
+                val updatedBahan = bahanIds.mapNotNull { bahanBakuDao.getBahanById(it) }
+                val updatedMenus = produkJadiMenuIds.mapNotNull { menuDao.getMenuById(it) }
+                SupabaseManager.pushCheckoutOrVoidRealtime(
+                    repository = this@PosRepository,
+                    userId = pengaturan.userId,
+                    transaksiWithDetails = twd,
+                    updatedBahan = updatedBahan,
+                    updatedProdukJadiMenus = updatedMenus
+                )
+            }
+        }
+    }
 
     suspend fun stockOpnameMassal(
         bahanEntries: List<OpnameBahanEntry>,
@@ -640,7 +795,19 @@ class PosRepository(
         } else 0
         val total = countBahan + countProduk
         if (total > 0) {
-            triggerAutoSync()
+            syncScope.launch {
+                val pengaturan = getPengaturanOnce()
+                if (isAutoSyncEligible(pengaturan)) {
+                    val updatedBahan = bahanEntries.mapNotNull { bahanBakuDao.getBahanById(it.bahanId) }
+                    val updatedMenus = produkEntries.mapNotNull { menuDao.getMenuById(it.menuId) }
+                    if (updatedBahan.isNotEmpty()) {
+                        SupabaseManager.pushBahanStockRealtime(pengaturan.userId, updatedBahan)
+                    }
+                    if (updatedMenus.isNotEmpty()) {
+                        SupabaseManager.pushMenuStockRealtime(pengaturan.userId, updatedMenus, this@PosRepository)
+                    }
+                }
+            }
         }
         return total
     }
@@ -757,20 +924,42 @@ class PosRepository(
     suspend fun deleteHoldOrder(holdOrder: HoldOrder) =
         transaksiDao.deleteHoldOrder(holdOrder)
 
-    suspend fun insertPengeluaranKas(pengeluaran: PengeluaranKas): Long =
-        transaksiDao.insertPengeluaranKas(pengeluaran)
+    suspend fun insertPengeluaranKas(pengeluaran: PengeluaranKas): Long {
+        val id = transaksiDao.insertPengeluaranKas(pengeluaran)
+        val saved = pengeluaran.copy(id = id)
+        val pengaturan = getPengaturanOnce()
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                SupabaseManager.pushPengeluaranKasRealtime(pengaturan.userId, saved)
+            }
+        }
+        return id
+    }
 
-    suspend fun deletePengeluaranKas(pengeluaran: PengeluaranKas) =
+    suspend fun deletePengeluaranKas(pengeluaran: PengeluaranKas) {
+        val pengaturan = getPengaturanOnce()
         transaksiDao.deletePengeluaranKas(pengeluaran)
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                SupabaseManager.deleteRemotePengeluaranKas(pengaturan.userId, pengeluaran)
+            }
+        }
+    }
 
     // Cloud Sync Data Helpers
     suspend fun getAllKategoriOnce(): List<Kategori> = kategoriDao.getAllKategoriOnce()
+
+    suspend fun getAllKaryawanOnce(): List<Karyawan> = karyawanDao.getAllKaryawanOnce()
 
     suspend fun getAllMenusOnce(): List<Menu> = menuDao.getAllMenusOnce()
 
     suspend fun getAllMenusWithResepOnce(): List<MenuWithResep> = menuDao.getAllMenusWithResepOnce()
 
     suspend fun getAllBahanOnce(): List<BahanBaku> = bahanBakuDao.getAllBahanOnce()
+
+    suspend fun getAllLogWasteOnce(): List<LogWaste> = bahanBakuDao.getAllLogWasteOnce()
+
+    suspend fun getAllPengeluaranKasOnce(): List<PengeluaranKas> = transaksiDao.getAllPengeluaranKasOnce()
 
     suspend fun getAllTransaksiWithDetailsOnce(): List<TransaksiWithDetails> =
         transaksiDao.getAllTransaksiWithDetailsOnce()
@@ -786,7 +975,10 @@ class PosRepository(
         remoteMenus: List<MenuSyncDto>,
         remoteBahan: List<BahanBakuSyncDto>,
         remoteKategori: List<KategoriSyncDto> = emptyList(),
-        remoteResep: List<ResepMenuSyncDto> = emptyList()
+        remoteResep: List<ResepMenuSyncDto> = emptyList(),
+        remoteKaryawan: List<KaryawanSyncDto> = emptyList(),
+        remoteWasteLogs: List<WasteLogSyncDto> = emptyList(),
+        remotePengeluaranKas: List<PengeluaranKasSyncDto> = emptyList()
     ) {
         val initialPengaturan = getPengaturanOnce()
         val lastSyncTime = initialPengaturan.lastSyncTime
@@ -795,17 +987,103 @@ class PosRepository(
             val isDefaultStoreName = initialPengaturan.namaToko.isBlank() ||
                 initialPengaturan.namaToko.equals("Qilo", ignoreCase = true)
             val remoteUser = remoteProfile.username.trim().lowercase()
-            val shouldUpdateStore = remoteProfile.namaToko.isNotBlank() && isDefaultStoreName
+            val isRemoteNewer = remoteProfile.updatedAt > 0L &&
+                (initialPengaturan.updatedAt == 0L || remoteProfile.updatedAt > initialPengaturan.updatedAt)
+            val shouldUpdateStore = remoteProfile.namaToko.isNotBlank() && (isDefaultStoreName || isRemoteNewer)
             val shouldUpdateUsername = remoteUser.isNotBlank() && initialPengaturan.username.isBlank()
-            if (shouldUpdateStore || shouldUpdateUsername) {
+            if (isRemoteNewer || shouldUpdateStore || shouldUpdateUsername) {
+                val resolvedNamaPemilik = remoteProfile.namaPemilik.trim()
+                    .takeIf { it.isNotBlank() && (isRemoteNewer || isDefaultStoreName) }
+                    ?: initialPengaturan.namaPemilik
+                val isOwnerActive = initialPengaturan.activeRole != "KARYAWAN" || !initialPengaturan.hasOwnerPin()
+                val resolvedOwnerPin = remoteProfile.ownerPin
+                    ?.trim()
+                    ?.takeIf { it.length in 5..6 && it.all { ch -> ch.isDigit() } && (isRemoteNewer || !initialPengaturan.hasOwnerPin()) }
+                    ?: initialPengaturan.ownerPin
+                val resolvedQuestion = remoteProfile.securityQuestion
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && (isRemoteNewer || initialPengaturan.securityQuestion.isBlank()) }
+                    ?: initialPengaturan.securityQuestion
+                val resolvedAnswer = remoteProfile.securityAnswer
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() && (isRemoteNewer || initialPengaturan.securityAnswer.isBlank()) }
+                    ?: initialPengaturan.securityAnswer
+                val combinedAlamat = buildString {
+                    val addr = remoteProfile.alamatToko?.trim().orEmpty()
+                    val telp = remoteProfile.noTelepon?.trim().orEmpty()
+                    if (addr.isNotBlank()) append(addr)
+                    if (telp.isNotBlank()) {
+                        if (isNotEmpty()) append(" • ")
+                        append(telp)
+                    }
+                }
+                val resolvedRemoteAlamat = remoteProfile.alamatDanTelepon.ifBlank { combinedAlamat }
+                val resolvedRemoteFooter = remoteProfile.footerStruk ?: remoteProfile.catatanStruk
+
                 savePengaturan(
                     initialPengaturan.copy(
                         namaToko = if (shouldUpdateStore) remoteProfile.namaToko.trim() else initialPengaturan.namaToko,
-                        alamatDanTelepon = if (shouldUpdateStore) remoteProfile.alamatDanTelepon.ifBlank { initialPengaturan.alamatDanTelepon } else initialPengaturan.alamatDanTelepon,
-                        namaPemilik = if (shouldUpdateStore) remoteProfile.namaPemilik.ifBlank { initialPengaturan.namaPemilik } else initialPengaturan.namaPemilik,
-                        username = if (shouldUpdateUsername) remoteUser else initialPengaturan.username
+                        alamatDanTelepon = if (isRemoteNewer || isDefaultStoreName) {
+                            resolvedRemoteAlamat.ifBlank { initialPengaturan.alamatDanTelepon }
+                        } else initialPengaturan.alamatDanTelepon,
+                        namaPemilik = resolvedNamaPemilik,
+                        activeKaryawanNama = if (isOwnerActive) resolvedNamaPemilik.ifBlank { "Pemilik" } else initialPengaturan.activeKaryawanNama,
+                        username = if (shouldUpdateUsername) remoteUser else initialPengaturan.username,
+                        headerTambahan = if (isRemoteNewer) remoteProfile.headerTambahan ?: initialPengaturan.headerTambahan else initialPengaturan.headerTambahan,
+                        footerStruk = if (isRemoteNewer) resolvedRemoteFooter ?: initialPengaturan.footerStruk else initialPengaturan.footerStruk,
+                        tampilkanLogo = if (isRemoteNewer) remoteProfile.tampilkanLogo ?: initialPengaturan.tampilkanLogo else initialPengaturan.tampilkanLogo,
+                        defaultPrinterName = if (isRemoteNewer) remoteProfile.defaultPrinterName ?: initialPengaturan.defaultPrinterName else initialPengaturan.defaultPrinterName,
+                        defaultPrinterAddress = if (isRemoteNewer) remoteProfile.defaultPrinterAddress ?: initialPengaturan.defaultPrinterAddress else initialPengaturan.defaultPrinterAddress,
+                        defaultKasirGrid = if (isRemoteNewer) remoteProfile.defaultKasirGrid ?: initialPengaturan.defaultKasirGrid else initialPengaturan.defaultKasirGrid,
+                        notifStokMenipis = if (isRemoteNewer) remoteProfile.notifStokMenipis ?: initialPengaturan.notifStokMenipis else initialPengaturan.notifStokMenipis,
+                        persenStokMenipis = if (isRemoteNewer) (remoteProfile.persenStokMenipis ?: initialPengaturan.persenStokMenipis).coerceIn(1, 99) else initialPengaturan.persenStokMenipis,
+                        themeMode = if (isRemoteNewer) remoteProfile.themeMode?.takeIf { it.isNotBlank() } ?: initialPengaturan.themeMode else initialPengaturan.themeMode,
+                        accentTheme = if (isRemoteNewer) remoteProfile.accentTheme?.takeIf { it.isNotBlank() } ?: initialPengaturan.accentTheme else initialPengaturan.accentTheme,
+                        ownerPin = resolvedOwnerPin,
+                        securityQuestion = resolvedQuestion,
+                        securityAnswer = resolvedAnswer,
+                        pajakPersen = if (isRemoteNewer) (remoteProfile.pajakPersen ?: initialPengaturan.pajakPersen).coerceIn(0.0, 100.0) else initialPengaturan.pajakPersen,
+                        serviceChargePersen = if (isRemoteNewer) (remoteProfile.serviceChargePersen ?: initialPengaturan.serviceChargePersen).coerceIn(0.0, 100.0) else initialPengaturan.serviceChargePersen,
+                        shiftUseModalAwal = if (isRemoteNewer) remoteProfile.shiftUseModalAwal ?: initialPengaturan.shiftUseModalAwal else initialPengaturan.shiftUseModalAwal,
+                        autoSyncEnabled = if (isRemoteNewer) remoteProfile.autoSyncEnabled ?: initialPengaturan.autoSyncEnabled else initialPengaturan.autoSyncEnabled,
+                        updatedAt = maxOf(initialPengaturan.updatedAt, remoteProfile.updatedAt)
                     )
                 )
+            }
+        }
+
+        if (remoteKaryawan.isNotEmpty()) {
+            val localKaryawan = karyawanDao.getAllKaryawanOnce()
+            val localById = localKaryawan.associateBy { it.id }
+            val localByName = localKaryawan.associateBy { it.nama.trim().lowercase() }
+
+            remoteKaryawan.forEach { remote ->
+                val cleanName = remote.nama.trim()
+                val cleanPin = remote.pin.filter { it.isDigit() }
+                if (cleanName.isBlank() || cleanPin.length !in 4..6) return@forEach
+                val matched = (if (remote.localId > 0L) localById[remote.localId] else null)
+                    ?: localByName[cleanName.lowercase()]
+                if (matched != null) {
+                    if (remote.updatedAt > matched.updatedAt || matched.updatedAt == 0L) {
+                        karyawanDao.updateKaryawan(
+                            matched.copy(
+                                nama = cleanName,
+                                pin = cleanPin,
+                                isActive = remote.isActive,
+                                updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                            )
+                        )
+                    }
+                } else {
+                    karyawanDao.insertKaryawan(
+                        Karyawan(
+                            nama = cleanName,
+                            pin = cleanPin,
+                            isActive = remote.isActive,
+                            updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        )
+                    )
+                }
             }
         }
 
@@ -981,6 +1259,84 @@ class PosRepository(
                 }
             }
         }
+
+        // 4. Catatan Waste (waste_log)
+        if (remoteWasteLogs.isNotEmpty()) {
+            val allBahanNow = bahanBakuDao.getAllBahanOnce()
+            val allMenusNow = menuDao.getAllMenusOnce()
+            val localWasteMutable = bahanBakuDao.getAllLogWasteOnce().toMutableList()
+
+            remoteWasteLogs.forEach { remote ->
+                val baseName = remote.namaItem.removeSuffix("(Produk Jadi)").trim()
+                if (baseName.isBlank() || remote.jumlah <= 0.0) return@forEach
+                val isProdukJadi = remote.tipeItem.contains("Produk", ignoreCase = true) ||
+                    remote.namaItem.contains("(Produk Jadi)", ignoreCase = true)
+                val localNamaBahan = if (isProdukJadi) "$baseName (Produk Jadi)" else baseName
+                val resolvedWaktu = remote.tanggal.takeIf { it > 0L } ?: System.currentTimeMillis()
+
+                val alreadyExists = localWasteMutable.any { local ->
+                    val localBaseName = local.namaBahan.removeSuffix("(Produk Jadi)").trim()
+                    abs(local.waktu - resolvedWaktu) <= 2000L &&
+                        localBaseName.equals(baseName, ignoreCase = true) &&
+                        abs(local.jumlahRusak - remote.jumlah) <= 1e-6 &&
+                        local.nilaiKerugianHpp == remote.estimasiKerugian
+                }
+                if (!alreadyExists) {
+                    val resolvedLocalItemId = if (isProdukJadi) {
+                        allMenusNow.firstOrNull { it.nama.trim().equals(baseName, ignoreCase = true) }?.id
+                            ?: remote.itemId.toLongOrNull()
+                            ?: 0L
+                    } else {
+                        allBahanNow.firstOrNull { it.nama.trim().equals(baseName, ignoreCase = true) }?.id
+                            ?: remote.itemId.toLongOrNull()
+                            ?: 0L
+                    }
+                    val newLog = LogWaste(
+                        bahanId = resolvedLocalItemId,
+                        namaBahan = localNamaBahan,
+                        satuan = remote.satuan.ifBlank { if (isProdukJadi) "pcs" else "gram" },
+                        jumlahRusak = remote.jumlah,
+                        nilaiKerugianHpp = remote.estimasiKerugian,
+                        alasan = remote.keterangan.ifBlank { "Rusak / Terbuang" },
+                        waktu = resolvedWaktu
+                    )
+                    val insertedId = bahanBakuDao.insertLogWaste(newLog)
+                    localWasteMutable.add(newLog.copy(id = insertedId))
+                }
+            }
+        }
+
+        // 5. Pengeluaran Kas Kecil (pengeluaran_kas)
+        if (remotePengeluaranKas.isNotEmpty()) {
+            val localPengeluaranMutable = transaksiDao.getAllPengeluaranKasOnce().toMutableList()
+            remotePengeluaranKas.forEach { remote ->
+                val cleanKet = remote.keterangan.trim()
+                if (cleanKet.isBlank() || remote.nominal <= 0L) return@forEach
+                val resolvedWaktu = (if (remote.waktu > 0L) remote.waktu else remote.tanggal)
+                    .takeIf { it > 0L } ?: System.currentTimeMillis()
+                val resolvedMetode = if (remote.metodePembayaran.equals("QRIS", ignoreCase = true)) {
+                    "QRIS"
+                } else {
+                    "Cash"
+                }
+                val alreadyExists = localPengeluaranMutable.any { local ->
+                    (remote.localId > 0L && local.id == remote.localId && abs(local.waktu - resolvedWaktu) <= 2000L) ||
+                        (abs(local.waktu - resolvedWaktu) <= 2000L &&
+                            local.nominal == remote.nominal &&
+                            local.keterangan.trim().equals(cleanKet, ignoreCase = true))
+                }
+                if (!alreadyExists) {
+                    val newKas = PengeluaranKas(
+                        waktu = resolvedWaktu,
+                        keterangan = cleanKet,
+                        nominal = remote.nominal,
+                        metodePembayaran = resolvedMetode
+                    )
+                    val insertedId = transaksiDao.insertPengeluaranKas(newKas)
+                    localPengeluaranMutable.add(newKas.copy(id = insertedId))
+                }
+            }
+        }
     }
 
     suspend fun importPulledCloudDataIfEmpty(
@@ -989,17 +1345,55 @@ class PosRepository(
         remoteBahan: List<BahanBakuSyncDto>,
         remoteTransaksi: List<TransaksiSyncDto>,
         remoteKategori: List<KategoriSyncDto> = emptyList(),
-        remoteResep: List<ResepMenuSyncDto> = emptyList()
+        remoteResep: List<ResepMenuSyncDto> = emptyList(),
+        remoteKaryawan: List<KaryawanSyncDto> = emptyList(),
+        remoteWasteLogs: List<WasteLogSyncDto> = emptyList(),
+        remotePengeluaranKas: List<PengeluaranKasSyncDto> = emptyList()
     ) {
         if (remoteProfile != null) {
             val current = getPengaturanOnce()
             val remoteUser = remoteProfile.username.trim().lowercase()
+            val resolvedNamaPemilik = remoteProfile.namaPemilik.trim().ifBlank { current.namaPemilik }
+            val resolvedOwnerPin = remoteProfile.ownerPin
+                ?.trim()
+                ?.takeIf { it.length in 5..6 && it.all { ch -> ch.isDigit() } }
+                ?: current.ownerPin
+            val combinedAlamat = buildString {
+                val addr = remoteProfile.alamatToko?.trim().orEmpty()
+                val telp = remoteProfile.noTelepon?.trim().orEmpty()
+                if (addr.isNotBlank()) append(addr)
+                if (telp.isNotBlank()) {
+                    if (isNotEmpty()) append(" • ")
+                    append(telp)
+                }
+            }
+            val resolvedRemoteAlamat = remoteProfile.alamatDanTelepon.ifBlank { combinedAlamat }
+            val resolvedRemoteFooter = remoteProfile.footerStruk ?: remoteProfile.catatanStruk
             savePengaturan(
                 current.copy(
                     namaToko = remoteProfile.namaToko.trim().ifBlank { current.namaToko },
-                    alamatDanTelepon = remoteProfile.alamatDanTelepon.ifBlank { current.alamatDanTelepon },
-                    namaPemilik = remoteProfile.namaPemilik.ifBlank { current.namaPemilik },
-                    username = remoteUser.ifBlank { current.username }
+                    alamatDanTelepon = resolvedRemoteAlamat.ifBlank { current.alamatDanTelepon },
+                    namaPemilik = resolvedNamaPemilik,
+                    activeKaryawanNama = if (current.activeRole != "KARYAWAN") resolvedNamaPemilik.ifBlank { "Pemilik" } else current.activeKaryawanNama,
+                    username = remoteUser.ifBlank { current.username },
+                    headerTambahan = remoteProfile.headerTambahan ?: current.headerTambahan,
+                    footerStruk = resolvedRemoteFooter ?: current.footerStruk,
+                    tampilkanLogo = remoteProfile.tampilkanLogo ?: current.tampilkanLogo,
+                    defaultPrinterName = remoteProfile.defaultPrinterName ?: current.defaultPrinterName,
+                    defaultPrinterAddress = remoteProfile.defaultPrinterAddress ?: current.defaultPrinterAddress,
+                    defaultKasirGrid = remoteProfile.defaultKasirGrid ?: current.defaultKasirGrid,
+                    notifStokMenipis = remoteProfile.notifStokMenipis ?: current.notifStokMenipis,
+                    persenStokMenipis = (remoteProfile.persenStokMenipis ?: current.persenStokMenipis).coerceIn(1, 99),
+                    themeMode = remoteProfile.themeMode?.takeIf { it.isNotBlank() } ?: current.themeMode,
+                    accentTheme = remoteProfile.accentTheme?.takeIf { it.isNotBlank() } ?: current.accentTheme,
+                    ownerPin = resolvedOwnerPin,
+                    securityQuestion = remoteProfile.securityQuestion?.trim()?.ifBlank { current.securityQuestion } ?: current.securityQuestion,
+                    securityAnswer = remoteProfile.securityAnswer?.trim()?.ifBlank { current.securityAnswer } ?: current.securityAnswer,
+                    pajakPersen = (remoteProfile.pajakPersen ?: current.pajakPersen).coerceIn(0.0, 100.0),
+                    serviceChargePersen = (remoteProfile.serviceChargePersen ?: current.serviceChargePersen).coerceIn(0.0, 100.0),
+                    shiftUseModalAwal = remoteProfile.shiftUseModalAwal ?: current.shiftUseModalAwal,
+                    autoSyncEnabled = remoteProfile.autoSyncEnabled ?: current.autoSyncEnabled,
+                    updatedAt = maxOf(current.updatedAt, remoteProfile.updatedAt)
                 )
             )
         }
@@ -1021,7 +1415,10 @@ class PosRepository(
             remoteMenus = remoteMenus,
             remoteBahan = remoteBahan,
             remoteKategori = remoteKategori,
-            remoteResep = remoteResep
+            remoteResep = remoteResep,
+            remoteKaryawan = remoteKaryawan,
+            remoteWasteLogs = remoteWasteLogs,
+            remotePengeluaranKas = remotePengeluaranKas
         )
 
         remoteTransaksi.forEach { remote ->
