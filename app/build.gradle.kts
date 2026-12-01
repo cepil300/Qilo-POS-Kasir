@@ -3,6 +3,7 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
@@ -18,6 +19,9 @@ android {
     targetSdk = 36
     versionCode = 3
     versionName = "1.0.2"
+
+    buildConfigField("String", "SUPABASE_URL", "\"https://rlroqjbuhqgiifszoutz.supabase.co\"")
+    buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJscm9xamJ1aHFnaWlmc3pvdXR6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwODE3OTgsImV4cCI6MjExMTY1Nzc5OH0.6DBM0D25-3onaILhnossbEwHL73hPha-2xjX9VA5GWs\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -123,6 +127,11 @@ dependencies {
   // implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.kotlinx.serialization.json)
+  implementation(platform(libs.supabase.bom))
+  implementation(libs.supabase.gotrue)
+  implementation(libs.supabase.postgrest)
+  implementation(libs.ktor.client.android)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

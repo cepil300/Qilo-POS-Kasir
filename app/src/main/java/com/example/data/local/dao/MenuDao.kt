@@ -36,6 +36,12 @@ interface MenuDao {
     @Query("SELECT * FROM menu WHERE id = :menuId")
     suspend fun getMenuWithResepById(menuId: Long): MenuWithResep?
 
+    @Query("SELECT * FROM menu ORDER BY id ASC")
+    suspend fun getAllMenusOnce(): List<Menu>
+
+    @Query("SELECT * FROM menu WHERE LOWER(TRIM(nama)) = LOWER(TRIM(:nama)) LIMIT 1")
+    suspend fun getMenuByNamaIgnoreCase(nama: String): Menu?
+
     @Query("SELECT * FROM menu WHERE id = :menuId")
     suspend fun getMenuById(menuId: Long): Menu?
 
@@ -56,16 +62,17 @@ interface MenuDao {
     @Delete
     suspend fun deleteMenu(menu: Menu)
 
-    @Query("UPDATE menu SET stokLangsung = :stokBaru, hppLangsung = :hppBaru, stokMinimumLangsung = :stokMinimumBaru WHERE id = :menuId")
+    @Query("UPDATE menu SET stokLangsung = :stokBaru, hppLangsung = :hppBaru, stokMinimumLangsung = :stokMinimumBaru, updatedAt = :updatedAt WHERE id = :menuId")
     suspend fun updateStokDanHppDanMinimumProdukJadi(
         menuId: Long,
         stokBaru: Double,
         hppBaru: Long,
-        stokMinimumBaru: Double
+        stokMinimumBaru: Double,
+        updatedAt: Long = System.currentTimeMillis()
     )
 
-    @Query("UPDATE menu SET stokLangsung = :stokBaru WHERE id = :menuId")
-    suspend fun updateStokLangsung(menuId: Long, stokBaru: Double)
+    @Query("UPDATE menu SET stokLangsung = :stokBaru, updatedAt = :updatedAt WHERE id = :menuId")
+    suspend fun updateStokLangsung(menuId: Long, stokBaru: Double, updatedAt: Long = System.currentTimeMillis())
 
     @Transaction
     suspend fun updateProdukJadiStok(
@@ -89,7 +96,8 @@ interface MenuDao {
             nama = cleanNama,
             stokLangsung = stokBaru,
             hppLangsung = hppBaru,
-            stokMinimumLangsung = stokMinimumBaru
+            stokMinimumLangsung = stokMinimumBaru,
+            updatedAt = System.currentTimeMillis()
         )
         updateMenu(updated)
         return updated
@@ -158,7 +166,8 @@ interface MenuDao {
                     isProdukJadi = isProdukJadi,
                     stokLangsung = cleanStok,
                     stokMinimumLangsung = cleanMinStok,
-                    hppLangsung = cleanHpp
+                    hppLangsung = cleanHpp,
+                    updatedAt = now
                 )
             )
             if (isProdukJadi && cleanStok > 0.0) {
@@ -190,7 +199,8 @@ interface MenuDao {
                     isProdukJadi = isProdukJadi,
                     stokLangsung = cleanStok,
                     stokMinimumLangsung = cleanMinStok,
-                    hppLangsung = cleanHpp
+                    hppLangsung = cleanHpp,
+                    updatedAt = now
                 )
             )
             deleteResepMenuByMenuId(menuId)

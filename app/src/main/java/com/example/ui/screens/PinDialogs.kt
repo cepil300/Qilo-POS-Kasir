@@ -159,26 +159,12 @@ private fun CreateOwnerPinPromptContent(
     onOpenKaryawanSettings: (() -> Unit)?,
     onDismiss: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var storeNameInput by remember {
-        mutableStateOf(if (initialStoreName == "Qilo" || initialStoreName == "KOPI KASIR") "" else initialStoreName)
-    }
-    var pinInput by remember { mutableStateOf("") }
-    var confirmPinInput by remember { mutableStateOf("") }
-    var securityQuestionInput by remember { mutableStateOf("") }
-    var securityAnswerInput by remember { mutableStateOf("") }
-    var showPinText by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-    var isSaving by remember { mutableStateOf(false) }
-
-    val transformation = if (showPinText) VisualTransformation.None else PasswordVisualTransformation()
-
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -200,25 +186,15 @@ private fun CreateOwnerPinPromptContent(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Buat PIN Pemilik Dahulu",
+                    text = "PIN Pemilik Belum Diatur",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = InkDark
                 )
                 Text(
-                    text = "Wajib dibuat sebelum mengaktifkan Mode Karyawan.",
+                    text = "Buat PIN Pemilik 6 digit di menu Pengaturan terlebih dahulu.",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkMuted
-                )
-            }
-            IconButton(
-                onClick = { showPinText = !showPinText },
-                modifier = Modifier.size(44.dp)
-            ) {
-                Icon(
-                    imageVector = if (showPinText) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    contentDescription = if (showPinText) "Sembunyikan PIN" else "Tampilkan PIN",
-                    tint = InkMuted
                 )
             }
         }
@@ -231,125 +207,16 @@ private fun CreateOwnerPinPromptContent(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "Belum ada PIN Pemilik. Lengkapi Nama Toko, 6 digit PIN Pemilik, dan pertanyaan Lupa PIN.",
+                text = "Untuk mengaktifkan Mode Karyawan dan mengunci akses menu tertentu, silakan buat PIN Pemilik 6 digit di menu Pengaturan → Manajemen Karyawan & PIN → Nama & PIN Pemilik.",
                 style = MaterialTheme.typography.bodySmall,
                 color = InkDark,
                 modifier = Modifier.padding(12.dp)
             )
         }
 
-        if (onCreateOwnerPin != null) {
-            OutlinedTextField(
-                value = storeNameInput,
-                onValueChange = {
-                    storeNameInput = it
-                    errorMessage = null
-                },
-                label = { Text("Nama Toko (Ditampilkan di Beranda)") },
-                placeholder = { Text("Misal: Kedai Kopi Nusantara") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("dialog_store_name_input")
-            )
-
-            OutlinedTextField(
-                value = pinInput,
-                onValueChange = {
-                    pinInput = it.filter { ch -> ch.isDigit() }.take(6)
-                    errorMessage = null
-                },
-                label = { Text("Buat PIN Pemilik (6 Digit)") },
-                singleLine = true,
-                visualTransformation = transformation,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("dialog_create_owner_pin_input")
-            )
-
-            OutlinedTextField(
-                value = confirmPinInput,
-                onValueChange = {
-                    confirmPinInput = it.filter { ch -> ch.isDigit() }.take(6)
-                    errorMessage = null
-                },
-                label = { Text("Konfirmasi PIN Pemilik") },
-                singleLine = true,
-                visualTransformation = transformation,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("dialog_confirm_owner_pin_input")
-            )
-
-            OutlinedTextField(
-                value = securityQuestionInput,
-                onValueChange = {
-                    securityQuestionInput = it
-                    errorMessage = null
-                },
-                label = { Text("Pertanyaan Lupa PIN (Buat Sendiri)") },
-                placeholder = { Text("Misal: Nama ibu kandung? / Hewan peliharaan?") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("dialog_security_question_input")
-            )
-
-            OutlinedTextField(
-                value = securityAnswerInput,
-                onValueChange = {
-                    securityAnswerInput = it
-                    errorMessage = null
-                },
-                label = { Text("Jawaban Pertanyaan Lupa PIN") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("dialog_security_answer_input")
-            )
-
-            if (errorMessage != null) {
-                Text(
-                    text = errorMessage!!,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TerracottaRed,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
+        if (onOpenKaryawanSettings != null) {
             Button(
-                onClick = {
-                    when {
-                        storeNameInput.isBlank() -> errorMessage = "Nama toko wajib diisi."
-                        pinInput.length != 6 -> errorMessage = "PIN Pemilik harus tepat 6 digit angka."
-                        pinInput != confirmPinInput -> errorMessage = "Konfirmasi PIN tidak cocok."
-                        securityQuestionInput.isBlank() -> errorMessage = "Pertanyaan keamanan wajib diisi."
-                        securityAnswerInput.isBlank() -> errorMessage = "Jawaban keamanan wajib diisi."
-                        else -> {
-                            isSaving = true
-                            scope.launch {
-                                val ok = onCreateOwnerPin(
-                                    pinInput,
-                                    storeNameInput.trim(),
-                                    securityQuestionInput.trim(),
-                                    securityAnswerInput.trim()
-                                )
-                                isSaving = false
-                                if (!ok) {
-                                    errorMessage = "Gagal menyimpan PIN Pemilik."
-                                }
-                            }
-                        }
-                    }
-                },
-                enabled = !isSaving &&
-                    storeNameInput.isNotBlank() &&
-                    pinInput.length == 6 &&
-                    confirmPinInput.length == 6 &&
-                    securityQuestionInput.isNotBlank() &&
-                    securityAnswerInput.isNotBlank(),
+                onClick = onOpenKaryawanSettings,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EmeraldPrimary,
                     contentColor = Color.White
@@ -358,50 +225,29 @@ private fun CreateOwnerPinPromptContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .testTag("dialog_save_owner_pin_button")
+                    .testTag("open_karyawan_settings_button")
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Save,
+                    imageVector = Icons.Outlined.Settings,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Simpan PIN Pemilik", fontWeight = FontWeight.Bold)
+                Text("Buat PIN di Pengaturan", fontWeight = FontWeight.Bold)
             }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            horizontalArrangement = Arrangement.End
         ) {
-            if (onOpenKaryawanSettings != null) {
-                TextButton(
-                    onClick = onOpenKaryawanSettings,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("open_karyawan_settings_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = EmeraldPrimary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Buka Pengaturan", fontWeight = FontWeight.SemiBold, color = EmeraldPrimary)
-                }
-            } else {
-                Spacer(modifier = Modifier.width(1.dp))
-            }
-
             TextButton(
                 onClick = onDismiss,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("switch_mode_close_button")
             ) {
-                Text("Batal", fontWeight = FontWeight.SemiBold, color = InkMuted)
+                Text("Tutup", fontWeight = FontWeight.SemiBold, color = InkMuted)
             }
         }
     }

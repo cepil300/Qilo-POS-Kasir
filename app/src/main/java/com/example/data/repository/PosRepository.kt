@@ -24,13 +24,24 @@ import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.ShiftLiveSummary
+import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.effectiveQris
 import com.example.data.local.entity.effectiveTunai
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.data.remote.BahanBakuSyncDto
+import com.example.data.remote.MenuSyncDto
+import com.example.data.remote.ProfileDto
+import com.example.data.remote.SupabaseManager
+import com.example.data.remote.TransaksiSyncDto
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PosRepository(
     private val bahanBakuDao: BahanBakuDao,
@@ -42,6 +53,22 @@ class PosRepository(
     private val shiftDao: ShiftDao,
     private val resetAllDatabaseAction: suspend () -> Unit = {}
 ) {
+    private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun triggerAutoSync() {
+        syncScope.launch {
+            runCatching {
+                val pengaturan = getPengaturanOnce()
+                if (pengaturan.userId.isNotBlank() &&
+                    pengaturan.autoSyncEnabled &&
+                    SupabaseManager.isConfigured()
+                ) {
+                    SupabaseManager.syncAllData(this@PosRepository)
+                }
+            }
+        }
+    }
+
     // Bahan Baku
     val allBahan: Flow<List<BahanBaku>> = bahanBakuDao.getAllBahan()
     val allLogWaste: Flow<List<LogWaste>> = bahanBakuDao.getAllLogWaste()
@@ -66,7 +93,7 @@ class PosRepository(
             jumlahStokBaru = jumlahStok,
             totalHargaBeliBaru = totalHargaBeli,
             batasMinimum = batasMinimum
-        )
+        ).also { triggerAutoSync() }
     }
 
     suspend fun restockBahanById(
@@ -80,7 +107,7 @@ class PosRepository(
             jumlahTambah = jumlahTambah,
             totalHargaBeliBaru = totalHargaBeli,
             batasMinimum = batasMinimum
-        )
+        ).also { triggerAutoSync() }
     }
 
     suspend fun catatWasteBahan(
@@ -88,10 +115,17 @@ class PosRepository(
         jumlahRusak: Double,
         alasan: String
     ): LogWaste = bahanBakuDao.catatWasteBahan(bahanId, jumlahRusak, alasan)
+        .also { triggerAutoSync() }
 
-    suspend fun deleteBahan(bahan: BahanBaku) = bahanBakuDao.deleteBahan(bahan)
+    suspend fun deleteBahan(bahan: BahanBaku) {
+        bahanBakuDao.deleteBahan(bahan)
+        triggerAutoSync()
+    }
 
-    suspend fun updateBahan(bahan: BahanBaku) = bahanBakuDao.updateBahan(bahan)
+    suspend fun updateBahan(bahan: BahanBaku) {
+        bahanBakuDao.updateBahan(bahan.copy(updatedAt = System.currentTimeMillis()))
+        triggerAutoSync()
+    }
 
     // Kategori Menu
     val allKategori: Flow<List<Kategori>> = kategoriDao.getAllKategori()
@@ -118,6 +152,75 @@ class PosRepository(
 
     suspend fun savePengaturan(pengaturan: PengaturanToko) {
         pengaturanDao.upsertPengaturan(pengaturan.copy(id = 1))
+    }
+
+    suspend fun saveAuthSession(
+        userId: String,
+        email: String,
+        namaToko: String? = null
+    ) {
+        val current = getPengaturanOnce()
+        val cleanStore = namaToko?.trim().orEmpty()
+        savePengaturan(
+            current.copy(
+                userId = userId.trim(),
+                userEmail = email.trim(),
+                namaToko = if (cleanStore.isNotBlank()) cleanStore else current.namaToko
+            )
+        )
+    }
+
+    suspend fun updateLastSyncTime(timeMillis: Long) {
+        val current = getPengaturanOnce()
+        savePengaturan(current.copy(lastSyncTime = timeMillis))
+    }
+
+    suspend fun syncCloudNow(): Result<Long> = withContext(syncScope.coroutineContext) {
+        SupabaseManager.syncAllData(this@PosRepository)
+    }
+
+    suspend fun pullCloudOnLoginIfEmpty(userId: String): Result<Long> =
+        withContext(syncScope.coroutineContext) {
+            val menus = menuDao.getAllMenusOnce()
+            val transaksi = transaksiDao.getAllTransaksiWithDetailsOnce()
+            val isEffectivelyEmpty = transaksi.isEmpty() &&
+                (menus.isEmpty() || menus.all { it.nama.startsWith("Dummy ", ignoreCase = true) })
+            if (isEffectivelyEmpty) {
+                SupabaseManager.pullAllDataOnFreshLogin(this@PosRepository, userId)
+            } else {
+                SupabaseManager.syncAllData(this@PosRepository, userIdOverride = userId)
+            }
+        }
+
+    suspend fun completeCloudLogin(
+        userId: String,
+        email: String
+    ): Result<Long> = withContext(syncScope.coroutineContext) {
+        val syncResult = pullCloudOnLoginIfEmpty(userId)
+        saveAuthSession(userId = userId, email = email)
+        syncResult
+    }
+
+    suspend fun completeCloudRegister(
+        userId: String,
+        email: String,
+        namaToko: String
+    ) = withContext(syncScope.coroutineContext) {
+        saveAuthSession(userId = userId, email = email, namaToko = namaToko)
+        triggerAutoSync()
+    }
+
+    suspend fun logoutCloudAccount(): Result<Unit> {
+        val signOutResult = SupabaseManager.logout()
+        val current = getPengaturanOnce()
+        savePengaturan(
+            current.copy(
+                userId = "",
+                userEmail = "",
+                lastSyncTime = 0L
+            )
+        )
+        return signOutResult
     }
 
     // Karyawan & Mode Akses
@@ -326,7 +429,7 @@ class PosRepository(
         stokLangsung = stokLangsung,
         stokMinimumLangsung = stokMinimumLangsung,
         hppLangsung = hppLangsung
-    )
+    ).also { triggerAutoSync() }
 
     suspend fun restockProdukJadi(
         menuId: Long,
@@ -339,7 +442,7 @@ class PosRepository(
             jumlahTambah = jumlahTambah,
             hargaBeliPerPcs = hargaBeliPerPcs,
             stokMinimumBaru = stokMinimumBaru
-        )
+        ).also { triggerAutoSync() }
     }
 
     suspend fun updateProdukJadiStok(
@@ -354,7 +457,7 @@ class PosRepository(
         stokBaru = stokBaru,
         hppBaru = hppBaru,
         stokMinimumBaru = stokMinimumBaru
-    )
+    ).also { triggerAutoSync() }
 
     suspend fun catatWasteProdukJadi(
         menuId: Long,
@@ -364,9 +467,12 @@ class PosRepository(
         menuId = menuId,
         jumlahRusak = jumlahRusak,
         alasan = alasan
-    )
+    ).also { triggerAutoSync() }
 
-    suspend fun deleteMenu(menu: Menu) = menuDao.deleteMenu(menu)
+    suspend fun deleteMenu(menu: Menu) {
+        menuDao.deleteMenu(menu)
+        triggerAutoSync()
+    }
 
     suspend fun saveAddOnWithResep(
         addOnId: Long?,
@@ -416,7 +522,7 @@ class PosRepository(
         pajakPersen = pajakPersen,
         serviceChargePersen = serviceChargePersen,
         nominalTunaiSplitInput = nominalTunaiSplitInput
-    )
+    ).also { triggerAutoSync() }
 
     suspend fun voidTransaksi(
         transaksiId: Long,
@@ -428,7 +534,7 @@ class PosRepository(
         alasan = alasan,
         voidOleh = voidOleh,
         kembalikanStok = kembalikanStok
-    )
+    ).also { triggerAutoSync() }
 
     suspend fun stockOpnameMassal(
         bahanEntries: List<OpnameBahanEntry>,
@@ -440,7 +546,11 @@ class PosRepository(
         val countProduk = if (produkEntries.isNotEmpty()) {
             menuDao.stockOpnameMassalProdukJadi(produkEntries)
         } else 0
-        return countBahan + countProduk
+        val total = countBahan + countProduk
+        if (total > 0) {
+            triggerAutoSync()
+        }
+        return total
     }
 
     // Shift Kasir
@@ -560,6 +670,200 @@ class PosRepository(
 
     suspend fun deletePengeluaranKas(pengeluaran: PengeluaranKas) =
         transaksiDao.deletePengeluaranKas(pengeluaran)
+
+    // Cloud Sync Data Helpers
+    suspend fun getAllMenusOnce(): List<Menu> = menuDao.getAllMenusOnce()
+
+    suspend fun getAllBahanOnce(): List<BahanBaku> = bahanBakuDao.getAllBahanOnce()
+
+    suspend fun getAllTransaksiWithDetailsOnce(): List<TransaksiWithDetails> =
+        transaksiDao.getAllTransaksiWithDetailsOnce()
+
+    suspend fun markTransaksiSynced(ids: List<Long>) {
+        if (ids.isNotEmpty()) {
+            transaksiDao.markTransaksiSynced(ids)
+        }
+    }
+
+    suspend fun mergePulledCloudUpdates(
+        remoteProfile: ProfileDto?,
+        remoteMenus: List<MenuSyncDto>,
+        remoteBahan: List<BahanBakuSyncDto>
+    ) {
+        if (remoteProfile != null && remoteProfile.namaToko.isNotBlank()) {
+            val current = getPengaturanOnce()
+            val isDefaultStoreName = current.namaToko.isBlank() ||
+                current.namaToko.equals("Qilo", ignoreCase = true)
+            if (isDefaultStoreName) {
+                savePengaturan(
+                    current.copy(
+                        namaToko = remoteProfile.namaToko.trim(),
+                        alamatDanTelepon = remoteProfile.alamatDanTelepon.ifBlank { current.alamatDanTelepon },
+                        namaPemilik = remoteProfile.namaPemilik.ifBlank { current.namaPemilik }
+                    )
+                )
+            }
+        }
+
+        val existingCategories = kategoriDao.getAllKategoriOnce().map { it.nama.trim().lowercase() }.toMutableSet()
+        val localMenus = menuDao.getAllMenusOnce()
+        val localMenuById = localMenus.associateBy { it.id }
+        val localMenuByName = localMenus.associateBy { it.nama.trim().lowercase() }
+
+        remoteMenus.forEach { remote ->
+            val cleanName = remote.nama.trim()
+            if (cleanName.isBlank()) return@forEach
+            val cleanKategori = remote.kategori.trim().ifBlank { "Kopi" }
+            if (!existingCategories.contains(cleanKategori.lowercase())) {
+                kategoriDao.addKategori(cleanKategori)
+                existingCategories.add(cleanKategori.lowercase())
+            }
+            val matched = (if (remote.localId > 0L) localMenuById[remote.localId] else null)
+                ?: localMenuByName[cleanName.lowercase()]
+            if (matched != null) {
+                if (remote.updatedAt > matched.updatedAt || matched.updatedAt == 0L) {
+                    menuDao.updateMenu(
+                        matched.copy(
+                            nama = cleanName,
+                            kategori = cleanKategori,
+                            hargaJual = remote.hargaJual,
+                            isActive = remote.isActive,
+                            hasAddOn = remote.hasAddOn,
+                            isProdukJadi = remote.isProdukJadi,
+                            stokLangsung = remote.stokLangsung,
+                            stokMinimumLangsung = remote.stokMinimumLangsung,
+                            hppLangsung = remote.hppLangsung,
+                            updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        )
+                    )
+                }
+            } else {
+                menuDao.insertMenu(
+                    Menu(
+                        nama = cleanName,
+                        kategori = cleanKategori,
+                        hargaJual = remote.hargaJual,
+                        isActive = remote.isActive,
+                        hasAddOn = remote.hasAddOn,
+                        isProdukJadi = remote.isProdukJadi,
+                        stokLangsung = remote.stokLangsung,
+                        stokMinimumLangsung = remote.stokMinimumLangsung,
+                        hppLangsung = remote.hppLangsung,
+                        updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+
+        val localBahan = bahanBakuDao.getAllBahanOnce()
+        val localBahanById = localBahan.associateBy { it.id }
+        val localBahanByName = localBahan.associateBy { it.nama.trim().lowercase() }
+
+        remoteBahan.forEach { remote ->
+            val cleanName = remote.nama.trim()
+            if (cleanName.isBlank()) return@forEach
+            val matched = (if (remote.localId > 0L) localBahanById[remote.localId] else null)
+                ?: localBahanByName[cleanName.lowercase()]
+            if (matched != null) {
+                if (remote.updatedAt > matched.updatedAt) {
+                    bahanBakuDao.updateBahan(
+                        matched.copy(
+                            nama = cleanName,
+                            satuan = remote.satuan.ifBlank { matched.satuan },
+                            stok = remote.stok,
+                            hargaModalPerSatuan = remote.hargaModalPerSatuan,
+                            batasMinimum = remote.batasMinimum,
+                            updatedAt = remote.updatedAt
+                        )
+                    )
+                }
+            } else {
+                bahanBakuDao.insertBahan(
+                    BahanBaku(
+                        nama = cleanName,
+                        satuan = remote.satuan.ifBlank { "gram" },
+                        stok = remote.stok,
+                        hargaModalPerSatuan = remote.hargaModalPerSatuan,
+                        batasMinimum = remote.batasMinimum,
+                        updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun importPulledCloudDataIfEmpty(
+        remoteProfile: ProfileDto?,
+        remoteMenus: List<MenuSyncDto>,
+        remoteBahan: List<BahanBakuSyncDto>,
+        remoteTransaksi: List<TransaksiSyncDto>
+    ) {
+        if (remoteProfile != null) {
+            val current = getPengaturanOnce()
+            savePengaturan(
+                current.copy(
+                    namaToko = remoteProfile.namaToko.trim().ifBlank { current.namaToko },
+                    alamatDanTelepon = remoteProfile.alamatDanTelepon.ifBlank { current.alamatDanTelepon },
+                    namaPemilik = remoteProfile.namaPemilik.ifBlank { current.namaPemilik }
+                )
+            )
+        }
+
+        // Bersihkan item dummy bawaan bila cloud sudah memiliki data asli milik toko
+        if (remoteMenus.isNotEmpty()) {
+            menuDao.getAllMenusOnce()
+                .filter { it.nama.startsWith("Dummy ", ignoreCase = true) }
+                .forEach { menuDao.deleteMenu(it) }
+        }
+        if (remoteBahan.isNotEmpty()) {
+            bahanBakuDao.getAllBahanOnce()
+                .filter { it.nama.startsWith("Dummy ", ignoreCase = true) }
+                .forEach { bahanBakuDao.deleteBahan(it) }
+        }
+
+        mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = remoteMenus,
+            remoteBahan = remoteBahan
+        )
+
+        remoteTransaksi.forEach { remote ->
+            if (remote.nomorStruk.isBlank()) return@forEach
+            val existing = transaksiDao.getTransaksiByNomorStruk(remote.nomorStruk)
+            if (existing == null) {
+                transaksiDao.insertTransaksi(
+                    Transaksi(
+                        nomorStruk = remote.nomorStruk,
+                        waktuTransaksi = remote.waktuTransaksi,
+                        subtotal = remote.subtotal,
+                        tipeDiskon = remote.tipeDiskon,
+                        nilaiDiskon = remote.nilaiDiskon,
+                        diskonRupiah = remote.diskonRupiah,
+                        totalBayar = remote.totalBayar,
+                        totalHpp = remote.totalHpp,
+                        metodePembayaran = remote.metodePembayaran,
+                        uangDiterima = remote.uangDiterima,
+                        kembalian = remote.kembalian,
+                        namaPelanggan = remote.namaPelanggan,
+                        namaKasir = remote.namaKasir,
+                        tipePesanan = remote.tipePesanan,
+                        nomorMeja = remote.nomorMeja,
+                        pajakPersen = remote.pajakPersen,
+                        pajakRupiah = remote.pajakRupiah,
+                        serviceChargePersen = remote.serviceChargePersen,
+                        serviceChargeRupiah = remote.serviceChargeRupiah,
+                        nominalTunai = remote.nominalTunai,
+                        nominalQris = remote.nominalQris,
+                        isVoid = remote.isVoid,
+                        alasanVoid = remote.alasanVoid,
+                        waktuVoid = remote.waktuVoid,
+                        voidOleh = remote.voidOleh,
+                        isSynced = true
+                    )
+                )
+            }
+        }
+    }
 
     // Reset Data
     suspend fun clearAllTransaksiData() {

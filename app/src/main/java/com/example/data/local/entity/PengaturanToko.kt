@@ -31,7 +31,11 @@ data class PengaturanToko(
     val pajakPersen: Double = 0.0,
     val serviceChargePersen: Double = 0.0,
     val shiftUseModalAwal: Boolean = true,
-    val namaPemilik: String = "Pemilik"
+    val namaPemilik: String = "Pemilik",
+    val userId: String = "",
+    val userEmail: String = "",
+    val autoSyncEnabled: Boolean = true,
+    val lastSyncTime: Long = 0L
 )
 
 fun PengaturanToko.hasOwnerPin(): Boolean =

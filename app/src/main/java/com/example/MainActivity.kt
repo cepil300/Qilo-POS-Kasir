@@ -109,6 +109,7 @@ import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
 import com.example.ui.screens.AccountSelectionScreen
 import com.example.ui.screens.AppUpdatePromptOverlay
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BahanScreen
 import com.example.ui.screens.BerandaScreen
 import com.example.ui.screens.HistoriScreen
@@ -200,7 +201,8 @@ class MainActivity : FragmentActivity() {
 
         setContent {
             val context = LocalContext.current
-            val pengaturan by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = PengaturanToko())
+            val pengaturanOrNull by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = null)
+            val pengaturan = pengaturanOrNull ?: PengaturanToko()
             val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
             val updateDialogState by AppUpdateCoordinator.state.collectAsStateWithLifecycle()
             val themeMode = AppThemeMode.fromCode(pengaturan.themeMode)
@@ -214,6 +216,7 @@ class MainActivity : FragmentActivity() {
             var showSplash by rememberSaveable { mutableStateOf(true) }
             var isSessionUnlocked by rememberSaveable { mutableStateOf(false) }
             var isBerandaStatusBarVisible by remember { mutableStateOf(false) }
+            val isAuthenticatedCloud = pengaturan.userId.isNotBlank()
 
             LaunchedEffect(Unit) {
                 if (showSplash) {
@@ -222,15 +225,22 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            val useDarkBars = !showSplash && isSessionUnlocked && (isDark || isBerandaStatusBarVisible)
-            LaunchedEffect(useDarkBars, isDark, showSplash, isSessionUnlocked) {
+            LaunchedEffect(pengaturanOrNull != null, pengaturan.hasOwnerPin()) {
+                if (pengaturanOrNull != null && !pengaturan.hasOwnerPin()) {
+                    isSessionUnlocked = true
+                }
+            }
+
+            val effectivelyUnlocked = isSessionUnlocked || !pengaturan.hasOwnerPin()
+            val useDarkBars = !showSplash && isAuthenticatedCloud && effectivelyUnlocked && (isDark || isBerandaStatusBarVisible)
+            LaunchedEffect(useDarkBars, isDark, showSplash, isSessionUnlocked, isAuthenticatedCloud, pengaturan.hasOwnerPin()) {
                 enableEdgeToEdge(
                     statusBarStyle = if (useDarkBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                     },
-                    navigationBarStyle = if (isDark && !showSplash && isSessionUnlocked) {
+                    navigationBarStyle = if (isDark && !showSplash && isAuthenticatedCloud && effectivelyUnlocked) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -239,7 +249,48 @@ class MainActivity : FragmentActivity() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                if (!isSessionUnlocked) {
+                if (pengaturanOrNull != null && !isAuthenticatedCloud) {
+                    KopiKasirTheme(
+                        darkTheme = false,
+                        accentTheme = accentTheme
+                    ) {
+                        AuthScreen(
+                            onLoginSuccess = { uid, email ->
+                                val syncRes = repository.completeCloudLogin(
+                                    userId = uid,
+                                    email = email
+                                )
+                                syncRes.onSuccess {
+                                    Toast.makeText(
+                                        context,
+                                        "Login berhasil & data toko tersinkronisasi.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        "Login berhasil. Sinkronisasi awal tertunda: ${err.message ?: "Periksa koneksi"}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                isSessionUnlocked = true
+                            },
+                            onRegisterSuccess = { uid, email, namaToko ->
+                                repository.completeCloudRegister(
+                                    userId = uid,
+                                    email = email,
+                                    namaToko = namaToko
+                                )
+                                Toast.makeText(
+                                    context,
+                                    "Akun toko '$namaToko' berhasil dibuat!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                isSessionUnlocked = true
+                            }
+                        )
+                    }
+                } else if (pengaturanOrNull != null && pengaturan.hasOwnerPin() && !isSessionUnlocked) {
                     KopiKasirTheme(
                         darkTheme = false,
                         accentTheme = accentTheme
@@ -296,7 +347,7 @@ class MainActivity : FragmentActivity() {
                             }
                         )
                     }
-                } else {
+                } else if (pengaturanOrNull != null) {
                     KopiKasirTheme(
                         darkTheme = isDark,
                         accentTheme = accentTheme
@@ -308,6 +359,10 @@ class MainActivity : FragmentActivity() {
                                 isBerandaStatusBarVisible = false
                                 isSessionUnlocked = false
                             },
+                            onCloudLoggedOut = {
+                                isBerandaStatusBarVisible = false
+                                isSessionUnlocked = false
+                            },
                             onBerandaStatusBarActive = { active ->
                                 isBerandaStatusBarVisible = active
                             }
@@ -316,7 +371,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 AnimatedVisibility(
-                    visible = showSplash,
+                    visible = showSplash || pengaturanOrNull == null,
                     exit = fadeOut(animationSpec = tween(durationMillis = 320))
                 ) {
                     Box(
@@ -379,6 +434,7 @@ fun KopiKasirPosApp(
     factory: PosViewModelFactory,
     repository: PosRepository,
     onLockToAccountPicker: () -> Unit = {},
+    onCloudLoggedOut: () -> Unit = {},
     onBerandaStatusBarActive: (Boolean) -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(PosNavTab.BERANDA) }
@@ -520,6 +576,11 @@ fun KopiKasirPosApp(
                         showSettingsScreen = false
                         pengaturanViewModel.openPage(null)
                         onLockToAccountPicker()
+                    },
+                    onCloudLoggedOut = {
+                        showSettingsScreen = false
+                        pengaturanViewModel.openPage(null)
+                        onCloudLoggedOut()
                     },
                     modifier = Modifier
                         .fillMaxSize()
@@ -809,6 +870,11 @@ fun KopiKasirPosApp(
                                 pengaturanViewModel.openPage(null)
                                 onLockToAccountPicker()
                             },
+                            onCloudLoggedOut = {
+                                showSettingsScreen = false
+                                pengaturanViewModel.openPage(null)
+                                onCloudLoggedOut()
+                            },
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
@@ -904,7 +970,11 @@ fun KopiKasirPosApp(
                 pendingUnlockedTab = null
                 pendingOpenSettings = false
                 showSettingsScreen = true
-                pengaturanViewModel.openPage(PengaturanPage.KARYAWAN_PIN)
+                if (!pengaturan.hasOwnerPin()) {
+                    pengaturanViewModel.openOwnerPinSettings()
+                } else {
+                    pengaturanViewModel.openPage(PengaturanPage.KARYAWAN_PIN)
+                }
             },
             onSwitchToAccountPicker = {
                 showSwitchModeDialog = false
@@ -1179,12 +1249,14 @@ private fun SettingsFullPage(
     pengaturanViewModel: PengaturanViewModel,
     onBack: () -> Unit,
     onLogout: () -> Unit,
+    onCloudLoggedOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     PengaturanScreen(
         viewModel = pengaturanViewModel,
         onNavigateBack = onBack,
         onLogout = onLogout,
+        onCloudLoggedOut = onCloudLoggedOut,
         modifier = modifier
     )
 }

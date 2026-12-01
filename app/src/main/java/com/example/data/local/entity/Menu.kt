@@ -19,7 +19,8 @@ data class Menu(
     val isProdukJadi: Boolean = false,
     val stokLangsung: Double = 0.0,
     val stokMinimumLangsung: Double = 5.0,
-    val hppLangsung: Long = 0L
+    val hppLangsung: Long = 0L,
+    val updatedAt: Long = System.currentTimeMillis()
 )
 
 @Entity(

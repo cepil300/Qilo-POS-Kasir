@@ -36,7 +36,8 @@ data class Transaksi(
     val isVoid: Boolean = false,
     val alasanVoid: String = "",
     val waktuVoid: Long = 0L,
-    val voidOleh: String = ""
+    val voidOleh: String = "",
+    val isSynced: Boolean = false
 )
 
 fun Transaksi.effectiveTunai(): Long = when {

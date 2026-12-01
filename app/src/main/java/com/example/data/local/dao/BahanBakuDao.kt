@@ -25,6 +25,9 @@ interface BahanBakuDao {
     @Query("SELECT * FROM bahan_baku ORDER BY nama ASC")
     fun getAllBahan(): Flow<List<BahanBaku>>
 
+    @Query("SELECT * FROM bahan_baku ORDER BY id ASC")
+    suspend fun getAllBahanOnce(): List<BahanBaku>
+
     @Query("SELECT * FROM bahan_baku WHERE id = :id")
     suspend fun getBahanById(id: Long): BahanBaku?
 

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
@@ -67,10 +68,12 @@ import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AlternateEmail
 import androidx.compose.material.icons.outlined.Backup
@@ -78,6 +81,7 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.History
@@ -193,6 +197,7 @@ fun PengaturanScreen(
     viewModel: PengaturanViewModel,
     onNavigateBack: () -> Unit,
     onLogout: () -> Unit = {},
+    onCloudLoggedOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -262,8 +267,11 @@ fun PengaturanScreen(
                             uiState = uiState,
                             selectedPage = null,
                             onSelectPage = { page -> viewModel.openPage(page) },
+                            onOpenOwnerPinSettings = { viewModel.openOwnerPinSettings() },
                             onVerifyResetPin = viewModel::verifyOwnerPin,
                             onShowFeedback = viewModel::showFeedback,
+                            onSyncCloudNow = viewModel::syncCloudNow,
+                            onLogoutCloudAccount = { viewModel.logoutCloudAccount(onCloudLoggedOut) },
                             onLogout = onLogout,
                             modifier = Modifier
                                 .weight(1f)
@@ -280,7 +288,8 @@ fun PengaturanScreen(
                                 page = activePage,
                                 uiState = uiState,
                                 viewModel = viewModel,
-                                isPortrait = true
+                                isPortrait = true,
+                                onCloudLoggedOut = onCloudLoggedOut
                             )
                         }
                     }
@@ -298,8 +307,11 @@ fun PengaturanScreen(
                             uiState = uiState,
                             selectedPage = activePage,
                             onSelectPage = { page -> viewModel.openPage(page) },
+                            onOpenOwnerPinSettings = { viewModel.openOwnerPinSettings() },
                             onVerifyResetPin = viewModel::verifyOwnerPin,
                             onShowFeedback = viewModel::showFeedback,
+                            onSyncCloudNow = viewModel::syncCloudNow,
+                            onLogoutCloudAccount = { viewModel.logoutCloudAccount(onCloudLoggedOut) },
                             onLogout = onLogout,
                             modifier = Modifier
                                 .weight(0.38f)
@@ -316,7 +328,8 @@ fun PengaturanScreen(
                                 page = activePage,
                                 uiState = uiState,
                                 viewModel = viewModel,
-                                isPortrait = false
+                                isPortrait = false,
+                                onCloudLoggedOut = onCloudLoggedOut
                             )
                         }
                     }
@@ -371,13 +384,17 @@ private fun SettingsOverviewList(
     uiState: PengaturanUiState,
     selectedPage: PengaturanPage?,
     onSelectPage: (PengaturanPage) -> Unit,
+    onOpenOwnerPinSettings: () -> Unit,
     onVerifyResetPin: (String) -> Boolean,
     onShowFeedback: (String) -> Unit,
+    onSyncCloudNow: () -> Unit,
+    onLogoutCloudAccount: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var showExitConfirmDialog by remember { mutableStateOf(false) }
+    var showCloudLogoutDialog by remember { mutableStateOf(false) }
     var showResetPinDialog by remember { mutableStateOf(false) }
     var resetPinInput by remember { mutableStateOf("") }
     var resetPinError by remember { mutableStateOf<String?>(null) }
@@ -388,12 +405,130 @@ private fun SettingsOverviewList(
     } else {
         "Belum pernah backup"
     }
+    val lastCloudSyncSubtitle = if (p.lastSyncTime > 0L) {
+        "Sinkron terakhir: ${CurrencyFormatter.formatDateTime(p.lastSyncTime)}"
+    } else {
+        "Belum pernah disinkronkan"
+    }
 
     LazyColumn(
         modifier = modifier.background(SubtleGrayBg),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
+        // Section: AKUN & SINKRONISASI CLOUD (BACKOFFICE)
+        item {
+            SettingsSectionGroup(title = "AKUN & SINKRONISASI CLOUD (BACKOFFICE)") {
+                SettingsRowItem(
+                    icon = Icons.Outlined.CloudSync,
+                    title = "Akun & Sinkronisasi Cloud",
+                    subtitle = "${p.userEmail.ifBlank { "Belum masuk akun" }} • $lastCloudSyncSubtitle",
+                    isSelected = selectedPage == PengaturanPage.CLOUD_SYNC,
+                    onClick = { onSelectPage(PengaturanPage.CLOUD_SYNC) },
+                    testTag = "settings_row_cloud_sync"
+                )
+                SettingsRowDivider()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = p.userEmail.ifBlank { "Belum login akun toko" },
+                                color = InkDark,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = lastCloudSyncSubtitle,
+                                color = InkMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (p.autoSyncEnabled) MintContainer else SubtleGrayBg
+                        ) {
+                            Text(
+                                text = if (p.autoSyncEnabled) "Auto-Sync Aktif" else "Manual",
+                                color = if (p.autoSyncEnabled) EmeraldDeep else InkMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onSyncCloudNow,
+                            enabled = !uiState.isSyncingCloud && p.userId.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = EmeraldPrimary,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_cloud_sync_now_button")
+                        ) {
+                            if (uiState.isSyncingCloud) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Menyinkronkan...", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Sync,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Sinkronkan Sekarang", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        Button(
+                            onClick = { showCloudLogoutDialog = true },
+                            enabled = !uiState.isLoggingOutCloud && p.userId.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TerracottaRed,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_cloud_logout_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Logout Akun", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
         // Section: TOKO
         item {
             SettingsSectionGroup(title = "TOKO") {
@@ -613,38 +748,40 @@ private fun SettingsOverviewList(
             }
         }
 
-        // Bottom Button: Logout (langsung ke menu login)
-        item {
-            Surface(
-                onClick = onLogout,
-                shape = RoundedCornerShape(14.dp),
-                color = CanvasWhite,
-                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("settings_row_logout")
-            ) {
-                Row(
+        // Bottom Button: Kunci / Pilih Akun (hanya tampil jika PIN Pemilik sudah dibuat)
+        if (p.hasOwnerPin()) {
+            item {
+                Surface(
+                    onClick = onLogout,
+                    shape = RoundedCornerShape(14.dp),
+                    color = CanvasWhite,
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                        .heightIn(min = 52.dp)
+                        .testTag("settings_row_logout")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = null,
-                        tint = EmeraldPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Logout",
-                        color = EmeraldPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 14.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            tint = EmeraldPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Kunci / Pilih Akun",
+                            color = EmeraldPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 15.sp
+                        )
+                    }
                 }
             }
         }
@@ -699,7 +836,7 @@ private fun SettingsOverviewList(
                     Button(
                         onClick = {
                             showResetPinDialog = false
-                            onSelectPage(PengaturanPage.KARYAWAN_PIN)
+                            onOpenOwnerPinSettings()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                     ) {
@@ -825,6 +962,34 @@ private fun SettingsOverviewList(
             }
         )
     }
+
+    if (showCloudLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showCloudLogoutDialog = false },
+            containerColor = CanvasWhite,
+            title = { Text("Logout Akun Toko?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Anda akan keluar dari akun ${p.userEmail}. Data lokal tetap tersimpan, dan Anda perlu masuk ulang untuk melanjutkan sinkronisasi cloud.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showCloudLogoutDialog = false
+                        onLogoutCloudAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                    modifier = Modifier.testTag("confirm_cloud_logout_button")
+                ) {
+                    Text("Logout Akun", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCloudLogoutDialog = false }) {
+                    Text("Batal", color = InkMuted)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -939,9 +1104,15 @@ private fun PengaturanDetailHost(
     page: PengaturanPage,
     uiState: PengaturanUiState,
     viewModel: PengaturanViewModel,
-    isPortrait: Boolean
+    isPortrait: Boolean,
+    onCloudLoggedOut: () -> Unit
 ) {
     when (page) {
+        PengaturanPage.CLOUD_SYNC -> CloudSyncPanel(
+            uiState = uiState,
+            viewModel = viewModel,
+            onCloudLoggedOut = onCloudLoggedOut
+        )
         PengaturanPage.PROFIL_TOKO -> ProfilTokoPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.KARYAWAN_PIN -> KaryawanPinPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.MODE_SHIFT -> ModeShiftPanel(uiState = uiState, viewModel = viewModel)
@@ -955,6 +1126,225 @@ private fun PengaturanDetailHost(
         PengaturanPage.PERANGKAT -> DevicePrinterPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.RESET_DATA -> ResetDataPanel(uiState = uiState, viewModel = viewModel)
         PengaturanPage.TENTANG_APLIKASI -> TentangAplikasiPanel(uiState = uiState, viewModel = viewModel)
+    }
+}
+
+@Composable
+private fun CloudSyncPanel(
+    uiState: PengaturanUiState,
+    viewModel: PengaturanViewModel,
+    onCloudLoggedOut: () -> Unit
+) {
+    val p = uiState.pengaturan
+    var showConfirmLogout by remember { mutableStateOf(false) }
+    val lastSyncDisplay = if (p.lastSyncTime > 0L) {
+        CurrencyFormatter.formatDateTime(p.lastSyncTime)
+    } else {
+        "Belum pernah disinkronkan"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CanvasWhite)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Akun & Sinkronisasi Cloud (Backoffice)",
+                color = InkDark,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp
+            )
+            Text(
+                text = "Operasional kasir tetap berjalan 100% cepat secara lokal di perangkat, lalu data transaksi, menu, dan stok otomatis tersinkronisasi ke Web Backoffice.",
+                color = InkMuted,
+                fontSize = 13.sp,
+                lineHeight = 18.sp
+            )
+        }
+
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = SubtleGrayBg),
+            border = BorderStroke(1.dp, BorderLight),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MintContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.AccountCircle,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Email Akun Terdaftar",
+                            color = InkMuted,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = p.userEmail.ifBlank { "Belum masuk akun" },
+                            color = InkDark,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = BorderLight)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Sinkronisasi Terakhir",
+                        color = InkMuted,
+                        fontSize = 13.sp
+                    )
+                    Text(
+                        text = lastSyncDisplay,
+                        color = InkDark,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    )
+                }
+
+                HorizontalDivider(color = BorderLight)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Sinkronisasi Otomatis",
+                            color = InkDark,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            text = "Kirim data otomatis setelah checkout, ubah menu, atau ubah stok bahan.",
+                            color = InkMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = p.autoSyncEnabled,
+                        onCheckedChange = viewModel::setAutoSyncEnabled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = EmeraldPrimary
+                        ),
+                        modifier = Modifier.testTag("cloud_auto_sync_switch")
+                    )
+                }
+            }
+        }
+
+        Button(
+            onClick = viewModel::syncCloudNow,
+            enabled = !uiState.isSyncingCloud && p.userId.isNotBlank(),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = EmeraldPrimary,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("detail_cloud_sync_now_button")
+        ) {
+            if (uiState.isSyncingCloud) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Menyinkronkan Data...", fontWeight = FontWeight.Bold)
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.CloudSync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Sinkronkan Sekarang", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        Button(
+            onClick = { showConfirmLogout = true },
+            enabled = !uiState.isLoggingOutCloud && p.userId.isNotBlank(),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = TerracottaRed,
+                contentColor = Color.White
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("detail_cloud_logout_button")
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Logout,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Logout Akun", fontWeight = FontWeight.Bold)
+        }
+    }
+
+    if (showConfirmLogout) {
+        AlertDialog(
+            onDismissRequest = { showConfirmLogout = false },
+            containerColor = CanvasWhite,
+            title = { Text("Logout Akun Toko?", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Anda akan keluar dari sesi akun ${p.userEmail}. Data transaksi di perangkat tetap aman dan akan kembali disinkronkan saat login ulang.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showConfirmLogout = false
+                        viewModel.logoutCloudAccount(onCloudLoggedOut)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                    modifier = Modifier.testTag("detail_confirm_cloud_logout_button")
+                ) {
+                    Text("Logout Akun", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmLogout = false }) {
+                    Text("Batal", color = InkMuted)
+                }
+            }
+        )
     }
 }
 
@@ -3520,6 +3910,22 @@ private fun KaryawanPinSubMenu(
             color = InkMuted
         )
 
+        if (!hasOwnerPin) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = AmberWarningContainer.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "PIN Pemilik belum dibuat. Ketuk \"Nama & PIN Pemilik\" di bawah untuk membuat PIN 6 digit sebelum menggunakan Mode Karyawan atau kunci akun.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkDark,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
         SettingsSectionGroup(title = "PILIHAN PENGATURAN PIN") {
             SettingsRowItem(
                 icon = Icons.Outlined.AdminPanelSettings,
@@ -3546,6 +3952,7 @@ private fun KaryawanPinSubMenu(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OwnerPinSubPanel(
     uiState: PengaturanUiState,
@@ -3556,11 +3963,6 @@ private fun OwnerPinSubPanel(
     var oldPinInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
-    var namaTokoInput by remember(uiState.pengaturan.namaToko) {
-        mutableStateOf(
-            if (uiState.pengaturan.namaToko == "Qilo" || uiState.pengaturan.namaToko == "KOPI KASIR") "" else uiState.pengaturan.namaToko
-        )
-    }
     var securityQuestionInput by remember(uiState.pengaturan.securityQuestion) {
         mutableStateOf(uiState.pengaturan.securityQuestion)
     }
@@ -3739,7 +4141,7 @@ private fun OwnerPinSubPanel(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "PIN Pemilik belum dibuat. Lengkapi Nama Toko, PIN Pemilik 6 digit, serta pertanyaan Lupa PIN.",
+                            text = "PIN Pemilik belum dibuat. Masukkan 6 digit PIN Pemilik untuk mengaktifkan penguncian akun dan Mode Karyawan.",
                             style = MaterialTheme.typography.labelMedium,
                             color = InkDark,
                             fontWeight = FontWeight.Medium,
@@ -3765,19 +4167,6 @@ private fun OwnerPinSubPanel(
                     VisualTransformation.None
                 } else {
                     PasswordVisualTransformation()
-                }
-
-                if (!hasOwnerPin) {
-                    OutlinedTextField(
-                        value = namaTokoInput,
-                        onValueChange = { namaTokoInput = it },
-                        label = { Text("Nama Toko (Ditampilkan di Beranda)") },
-                        placeholder = { Text("Misal: Kedai Kopi Nusantara") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("owner_register_store_name_input")
-                    )
                 }
 
                 if (hasOwnerPin) {
@@ -3819,10 +4208,42 @@ private fun OwnerPinSubPanel(
                 )
 
                 if (!hasOwnerPin) {
+                    val questionSuggestions = listOf(
+                        "Siapa nama ibu kandung Anda?",
+                        "Apa nama hewan peliharaan pertama Anda?",
+                        "Di kota mana Anda lahir?"
+                    )
+                    Text(
+                        text = "Pertanyaan Keamanan Lupa PIN (Opsional)",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EspressoDark
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        questionSuggestions.forEach { suggestion ->
+                            val selected = securityQuestionInput == suggestion
+                            Surface(
+                                onClick = { securityQuestionInput = suggestion },
+                                shape = RoundedCornerShape(50),
+                                color = if (selected) MintContainer else SubtleGrayBg,
+                                border = BorderStroke(1.dp, if (selected) EmeraldPrimary else BorderLight)
+                            ) {
+                                Text(
+                                    text = suggestion,
+                                    fontSize = 11.sp,
+                                    color = if (selected) EmeraldDeep else InkDark,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = securityQuestionInput,
                         onValueChange = { securityQuestionInput = it },
-                        label = { Text("Pertanyaan Lupa PIN (Buat Sendiri)") },
+                        label = { Text("Pertanyaan Lupa PIN (Opsional)") },
                         placeholder = { Text("Misal: Nama ibu kandung? / Nama hewan peliharaan?") },
                         singleLine = true,
                         modifier = Modifier
@@ -3853,7 +4274,6 @@ private fun OwnerPinSubPanel(
                             viewModel.createOwnerPin(
                                 newPin = newPinInput,
                                 confirmPin = confirmPinInput,
-                                namaToko = namaTokoInput,
                                 securityQuestion = securityQuestionInput,
                                 securityAnswer = securityAnswerInput
                             ) {
@@ -3867,11 +4287,10 @@ private fun OwnerPinSubPanel(
                     enabled = if (hasOwnerPin) {
                         oldPinInput.length == currentOwnerPinLength && newPinInput.length == 6 && confirmPinInput.length == 6
                     } else {
-                        namaTokoInput.isNotBlank() &&
-                            newPinInput.length == 6 &&
+                        newPinInput.length == 6 &&
                             confirmPinInput.length == 6 &&
-                            securityQuestionInput.isNotBlank() &&
-                            securityAnswerInput.isNotBlank()
+                            ((securityQuestionInput.isBlank() && securityAnswerInput.isBlank()) ||
+                                (securityQuestionInput.isNotBlank() && securityAnswerInput.isNotBlank()))
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                     modifier = Modifier

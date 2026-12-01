@@ -36,6 +36,7 @@ import java.io.File
 import java.io.FileOutputStream
 
 enum class PengaturanPage(val title: String) {
+    CLOUD_SYNC("Akun & Sinkronisasi Cloud"),
     PROFIL_TOKO("Profil Toko"),
     KARYAWAN_PIN("Manajemen Karyawan & PIN"),
     MODE_SHIFT("Mode Shift Kasir"),
@@ -72,6 +73,8 @@ data class PengaturanUiState(
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
     val isCheckingUpdate: Boolean = false,
+    val isSyncingCloud: Boolean = false,
+    val isLoggingOutCloud: Boolean = false,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -90,6 +93,8 @@ private data class PengaturanDraft(
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
     val isCheckingUpdate: Boolean = false,
+    val isSyncingCloud: Boolean = false,
+    val isLoggingOutCloud: Boolean = false,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -121,6 +126,8 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             isRestoring = draft.isRestoring,
             isResetting = draft.isResetting,
             isCheckingUpdate = draft.isCheckingUpdate,
+            isSyncingCloud = draft.isSyncingCloud,
+            isLoggingOutCloud = draft.isLoggingOutCloud,
             shouldRecreateApp = draft.shouldRecreateApp,
             feedbackMessage = draft.feedbackMessage
         )
@@ -136,6 +143,15 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun openKaryawanPinSubPage(subPage: KaryawanPinSubPage?) {
         draftState.update { it.copy(karyawanPinSubPage = subPage) }
+    }
+
+    fun openOwnerPinSettings() {
+        draftState.update {
+            it.copy(
+                activePage = PengaturanPage.KARYAWAN_PIN,
+                karyawanPinSubPage = KaryawanPinSubPage.OWNER_PIN
+            )
+        }
     }
 
     fun clearFeedback() {
@@ -175,6 +191,53 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                     )
                 }
             }
+        }
+    }
+
+    // --- Akun & Sinkronisasi Cloud (Supabase Backoffice) ---
+    fun setAutoSyncEnabled(enabled: Boolean) {
+        updatePengaturanField({ it.copy(autoSyncEnabled = enabled) }, saveImmediately = true)
+    }
+
+    fun syncCloudNow() {
+        if (draftState.value.isSyncingCloud) return
+        viewModelScope.launch {
+            draftState.update { it.copy(isSyncingCloud = true) }
+            val result = repository.syncCloudNow()
+            result.onSuccess {
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        isSyncingCloud = false,
+                        feedbackMessage = "Sinkronisasi cloud berhasil diselesaikan."
+                    )
+                }
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isSyncingCloud = false,
+                        feedbackMessage = err.message ?: "Gagal menyinkronkan data ke cloud."
+                    )
+                }
+            }
+        }
+    }
+
+    fun logoutCloudAccount(onLoggedOut: () -> Unit) {
+        if (draftState.value.isLoggingOutCloud) return
+        viewModelScope.launch {
+            autoSaveJob?.cancel()
+            draftState.update { it.copy(isLoggingOutCloud = true) }
+            repository.logoutCloudAccount()
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    activePage = null,
+                    karyawanPinSubPage = null,
+                    isLoggingOutCloud = false
+                )
+            }
+            onLoggedOut()
         }
     }
 
@@ -267,6 +330,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
         if (cleanQuestion.isNotBlank() && cleanAnswer.isBlank()) {
             draftState.update { it.copy(feedbackMessage = "Jawaban pertanyaan keamanan wajib diisi.") }
+            return
+        }
+        if (cleanQuestion.isBlank() && cleanAnswer.isNotBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Pertanyaan keamanan wajib diisi jika jawaban diisi.") }
             return
         }
 

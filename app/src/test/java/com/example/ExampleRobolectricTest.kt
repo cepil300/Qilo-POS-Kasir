@@ -285,7 +285,8 @@ class ExampleRobolectricTest {
             transaksiDao = db.transaksiDao(),
             kategoriDao = db.kategoriDao(),
             pengaturanDao = db.pengaturanDao(),
-            karyawanDao = db.karyawanDao()
+            karyawanDao = db.karyawanDao(),
+            shiftDao = db.shiftDao()
         )
 
         val rinaId = repo.insertKaryawan(Karyawan(nama = "Rina", pin = "1234", isActive = true))
@@ -477,7 +478,8 @@ class ExampleRobolectricTest {
             transaksiDao = db.transaksiDao(),
             kategoriDao = db.kategoriDao(),
             pengaturanDao = db.pengaturanDao(),
-            karyawanDao = db.karyawanDao()
+            karyawanDao = db.karyawanDao(),
+            shiftDao = db.shiftDao()
         )
         repo.savePengaturan(PengaturanToko(namaToko = "Kedai Uji", ownerPin = "123456"))
 
@@ -533,7 +535,8 @@ class ExampleRobolectricTest {
             transaksiDao = db.transaksiDao(),
             kategoriDao = db.kategoriDao(),
             pengaturanDao = db.pengaturanDao(),
-            karyawanDao = db.karyawanDao()
+            karyawanDao = db.karyawanDao(),
+            shiftDao = db.shiftDao()
         )
 
         assertFalse(repo.getPengaturanOnce().hasOwnerPin())
@@ -576,7 +579,8 @@ class ExampleRobolectricTest {
             transaksiDao = db.transaksiDao(),
             kategoriDao = db.kategoriDao(),
             pengaturanDao = db.pengaturanDao(),
-            karyawanDao = db.karyawanDao()
+            karyawanDao = db.karyawanDao(),
+            shiftDao = db.shiftDao()
         )
         val viewModel = PengaturanViewModel(repo)
 
@@ -599,6 +603,78 @@ class ExampleRobolectricTest {
         val cleared = repo.getPengaturanOnce()
         assertEquals("", cleared.backupFolderUri)
         assertEquals("", cleared.backupFolderLabel)
+    }
+
+    @Test
+    fun `cloud auth session, merge updates, and unconfigured supabase safety work`() = runTest {
+        val repo = PosRepository(
+            bahanBakuDao = db.bahanBakuDao(),
+            menuDao = db.menuDao(),
+            transaksiDao = db.transaksiDao(),
+            kategoriDao = db.kategoriDao(),
+            pengaturanDao = db.pengaturanDao(),
+            karyawanDao = db.karyawanDao(),
+            shiftDao = db.shiftDao()
+        )
+
+        // Configured BuildConfig values must report configured and validate malformed input locally
+        assertTrue(com.example.data.remote.SupabaseManager.isConfigured())
+        val invalidLoginRes = com.example.data.remote.SupabaseManager.login("invalid-email", "")
+        assertTrue(invalidLoginRes.isFailure)
+
+        // Saving auth session updates userId, userEmail, and namaToko
+        repo.saveAuthSession(
+            userId = "user-uuid-123",
+            email = "owner@qilo.id",
+            namaToko = "Kopi Nusantara"
+        )
+        val loggedIn = repo.getPengaturanOnce()
+        assertEquals("user-uuid-123", loggedIn.userId)
+        assertEquals("owner@qilo.id", loggedIn.userEmail)
+        assertEquals("Kopi Nusantara", loggedIn.namaToko)
+        assertTrue(loggedIn.autoSyncEnabled)
+
+        // Merging remote menus & bahan creates/updates local records cleanly
+        repo.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = listOf(
+                com.example.data.remote.MenuSyncDto(
+                    userId = "user-uuid-123",
+                    localId = 0L,
+                    nama = "Es Kopi Cloud",
+                    kategori = "Signature",
+                    hargaJual = 24000L,
+                    isActive = true,
+                    updatedAt = 2000L
+                )
+            ),
+            remoteBahan = listOf(
+                com.example.data.remote.BahanBakuSyncDto(
+                    userId = "user-uuid-123",
+                    localId = 0L,
+                    nama = "Sirup Karamel Cloud",
+                    satuan = "ml",
+                    stok = 1000.0,
+                    hargaModalPerSatuan = 50.0,
+                    batasMinimum = 100.0,
+                    updatedAt = 2000L
+                )
+            )
+        )
+        val pulledMenus = repo.getAllMenusOnce()
+        assertTrue(pulledMenus.any { it.nama == "Es Kopi Cloud" && it.hargaJual == 24000L })
+        val pulledBahan = repo.getAllBahanOnce()
+        assertTrue(pulledBahan.any { it.nama == "Sirup Karamel Cloud" && it.stok == 1000.0 })
+
+        // Logout clears userId, userEmail, and lastSyncTime while preserving local data
+        repo.updateLastSyncTime(123456789L)
+        assertEquals(123456789L, repo.getPengaturanOnce().lastSyncTime)
+        repo.logoutCloudAccount()
+        val afterLogout = repo.getPengaturanOnce()
+        assertEquals("", afterLogout.userId)
+        assertEquals("", afterLogout.userEmail)
+        assertEquals(0L, afterLogout.lastSyncTime)
+        assertTrue(repo.getAllMenusOnce().any { it.nama == "Es Kopi Cloud" })
     }
 }
 

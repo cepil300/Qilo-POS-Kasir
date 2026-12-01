@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -459,6 +459,17 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        private val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN userId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN userEmail TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN autoSyncEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN lastSyncTime INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE menu ADD COLUMN updatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN isSynced INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -484,7 +495,8 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_15_16,
                         MIGRATION_16_17,
                         MIGRATION_17_18,
-                        MIGRATION_18_19
+                        MIGRATION_18_19,
+                        MIGRATION_19_20
                     )
                     .fallbackToDestructiveMigration(true)
                     .addCallback(SeedDatabaseCallback())

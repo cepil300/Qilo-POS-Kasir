@@ -40,6 +40,19 @@ interface TransaksiDao {
     fun getAllTransaksiWithDetails(): Flow<List<TransaksiWithDetails>>
 
     @Transaction
+    @Query("SELECT * FROM transaksi ORDER BY waktuTransaksi DESC")
+    suspend fun getAllTransaksiWithDetailsOnce(): List<TransaksiWithDetails>
+
+    @Query("SELECT * FROM transaksi WHERE isSynced = 0 ORDER BY waktuTransaksi ASC")
+    suspend fun getUnsyncedTransaksiOnce(): List<Transaksi>
+
+    @Query("SELECT * FROM transaksi WHERE nomorStruk = :nomorStruk LIMIT 1")
+    suspend fun getTransaksiByNomorStruk(nomorStruk: String): Transaksi?
+
+    @Query("UPDATE transaksi SET isSynced = 1 WHERE id IN (:ids)")
+    suspend fun markTransaksiSynced(ids: List<Long>)
+
+    @Transaction
     @Query("SELECT * FROM transaksi WHERE waktuTransaksi >= :startTime AND waktuTransaksi <= :endTime ORDER BY waktuTransaksi DESC")
     fun getTransaksiByPeriod(startTime: Long, endTime: Long): Flow<List<TransaksiWithDetails>>
 
@@ -86,8 +99,8 @@ interface TransaksiDao {
     @Query("SELECT * FROM menu WHERE id = :menuId")
     suspend fun findMenuById(menuId: Long): Menu?
 
-    @Query("UPDATE menu SET stokLangsung = :stokBaru WHERE id = :menuId")
-    suspend fun updateStokMenuLangsung(menuId: Long, stokBaru: Double)
+    @Query("UPDATE menu SET stokLangsung = :stokBaru, updatedAt = :updatedAt WHERE id = :menuId")
+    suspend fun updateStokMenuLangsung(menuId: Long, stokBaru: Double, updatedAt: Long = System.currentTimeMillis())
 
     @Query("SELECT * FROM bahan_baku WHERE id = :bahanId")
     suspend fun findBahanById(bahanId: Long): BahanBaku?
@@ -108,7 +121,7 @@ interface TransaksiDao {
     @Query("SELECT * FROM pengeluaran_kas WHERE waktu >= :sinceMillis ORDER BY waktu DESC")
     suspend fun getPengeluaranSinceOnce(sinceMillis: Long): List<PengeluaranKas>
 
-    @Query("UPDATE transaksi SET isVoid = 1, alasanVoid = :alasan, waktuVoid = :waktu, voidOleh = :voidOleh WHERE id = :id")
+    @Query("UPDATE transaksi SET isVoid = 1, alasanVoid = :alasan, waktuVoid = :waktu, voidOleh = :voidOleh, isSynced = 0 WHERE id = :id")
     suspend fun markTransaksiVoid(id: Long, alasan: String, waktu: Long, voidOleh: String)
 
     @Transaction
