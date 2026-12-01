@@ -1,3 +1,7 @@
+## v1.0.8 (2026-12-01)
+
+- Memperbarui README.md
+
 ## v1.0.7 (2026-12-01)
 
 - Menghapus license section
