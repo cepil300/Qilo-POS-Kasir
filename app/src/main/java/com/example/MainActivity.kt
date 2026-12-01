@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.widget.Toast
@@ -106,6 +107,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -171,6 +173,19 @@ enum class PosNavTab(
 class MainActivity : FragmentActivity() {
 
     private var wasInBackground = false
+    private val pendingDeepLinkIntent = MutableStateFlow<Intent?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        try {
+            setIntent(intent)
+            if (SupabaseManager.isPasswordRecoveryDeepLink(intent)) {
+                pendingDeepLinkIntent.value = Intent(intent)
+            }
+        } catch (e: Exception) {
+            StartupCrashLogger.logException(applicationContext, "OnNewIntent", e)
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -206,6 +221,14 @@ class MainActivity : FragmentActivity() {
         } catch (_: Exception) {
         }
         super.onCreate(savedInstanceState)
+
+        try {
+            if (SupabaseManager.isPasswordRecoveryDeepLink(intent)) {
+                pendingDeepLinkIntent.value = Intent(intent)
+            }
+        } catch (e: Exception) {
+            StartupCrashLogger.logException(applicationContext, "OnCreateDeepLink", e)
+        }
 
         try {
             enableEdgeToEdge(
@@ -264,6 +287,22 @@ class MainActivity : FragmentActivity() {
             var isBerandaStatusBarVisible by remember { mutableStateOf(false) }
             val isAuthenticatedCloud = pengaturan.userId.isNotBlank()
             var didStartupCloudSync by rememberSaveable(pengaturan.userId) { mutableStateOf(false) }
+            val incomingDeepLink by pendingDeepLinkIntent.collectAsStateWithLifecycle()
+            val passwordRecoveryState by SupabaseManager.passwordRecoveryState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(incomingDeepLink) {
+                incomingDeepLink?.let { linkIntent ->
+                    pendingDeepLinkIntent.value = null
+                    intent?.data = null
+                    try {
+                        SupabaseManager.handleDeepLink(linkIntent, context)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        StartupCrashLogger.logException(context, "HandleDeepLink", e)
+                    }
+                }
+            }
 
             // Jalankan inisialisasi Supabase & cek update setelah UI Compose siap (bukan blocking di Main Thread)
             LaunchedEffect(Unit) {
@@ -355,6 +394,12 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            LaunchedEffect(passwordRecoveryState.isActive) {
+                if (passwordRecoveryState.isActive && showSplash) {
+                    showSplash = false
+                }
+            }
+
             LaunchedEffect(pengaturanOrNull != null, pengaturan.hasOwnerPin()) {
                 if (pengaturanOrNull != null && !pengaturan.hasOwnerPin()) {
                     isSessionUnlocked = true
@@ -362,15 +407,15 @@ class MainActivity : FragmentActivity() {
             }
 
             val effectivelyUnlocked = isSessionUnlocked || !pengaturan.hasOwnerPin()
-            val useDarkBars = !showSplash && isAuthenticatedCloud && effectivelyUnlocked && (isDark || isBerandaStatusBarVisible)
-            LaunchedEffect(useDarkBars, isDark, showSplash, isSessionUnlocked, isAuthenticatedCloud, pengaturan.hasOwnerPin()) {
+            val useDarkBars = !showSplash && isAuthenticatedCloud && !passwordRecoveryState.isActive && effectivelyUnlocked && (isDark || isBerandaStatusBarVisible)
+            LaunchedEffect(useDarkBars, isDark, showSplash, isSessionUnlocked, isAuthenticatedCloud, passwordRecoveryState.isActive, pengaturan.hasOwnerPin()) {
                 enableEdgeToEdge(
                     statusBarStyle = if (useDarkBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                     },
-                    navigationBarStyle = if (isDark && !showSplash && isAuthenticatedCloud && effectivelyUnlocked) {
+                    navigationBarStyle = if (isDark && !showSplash && isAuthenticatedCloud && !passwordRecoveryState.isActive && effectivelyUnlocked) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -379,7 +424,7 @@ class MainActivity : FragmentActivity() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                if (pengaturanOrNull != null && !isAuthenticatedCloud) {
+                if (pengaturanOrNull != null && (!isAuthenticatedCloud || passwordRecoveryState.isActive)) {
                     KopiKasirTheme(
                         darkTheme = false,
                         accentTheme = accentTheme
@@ -422,6 +467,45 @@ class MainActivity : FragmentActivity() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 isSessionUnlocked = true
+                            },
+                            passwordRecoveryState = passwordRecoveryState,
+                            onDismissPasswordRecovery = {
+                                SupabaseManager.dismissPasswordRecovery()
+                            },
+                            onPasswordResetCompleteLogin = { uid, email, username ->
+                                val syncRes = repository.completeCloudLogin(
+                                    userId = uid,
+                                    email = email,
+                                    username = username
+                                )
+                                syncRes.onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        "Password diperbarui. Sinkronisasi awal tertunda: ${err.message ?: "Periksa koneksi"}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                                SupabaseManager.dismissPasswordRecovery()
+                                Toast.makeText(
+                                    context,
+                                    "Password berhasil diperbarui!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                isSessionUnlocked = true
+                            },
+                            onPasswordResetGoToLogin = { _ ->
+                                if (isAuthenticatedCloud) {
+                                    repository.logoutCloudAccount()
+                                } else {
+                                    SupabaseManager.logout()
+                                }
+                                SupabaseManager.dismissPasswordRecovery()
+                                Toast.makeText(
+                                    context,
+                                    "Password berhasil diperbarui. Silakan masuk dengan password baru.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                isSessionUnlocked = false
                             }
                         )
                     }

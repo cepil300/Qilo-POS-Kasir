@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockReset
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Storefront
@@ -78,6 +79,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.remote.AuthResultData
+import com.example.data.remote.PasswordRecoveryState
 import com.example.data.remote.SupabaseManager
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -105,6 +108,10 @@ fun AuthScreen(
     onLoginSuccess: suspend (userId: String, email: String, username: String) -> Unit,
     onRegisterSuccess: suspend (userId: String, email: String, namaToko: String, username: String) -> Unit,
     onSkipLogin: suspend () -> Unit = {},
+    passwordRecoveryState: PasswordRecoveryState = PasswordRecoveryState(),
+    onDismissPasswordRecovery: () -> Unit = {},
+    onPasswordResetCompleteLogin: suspend (userId: String, email: String, username: String) -> Unit = onLoginSuccess,
+    onPasswordResetGoToLogin: suspend (email: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AuthTab.LOGIN) }
@@ -393,6 +400,36 @@ fun AuthScreen(
         ForgotPasswordDialog(
             initialIdentifier = if (selectedTab == AuthTab.LOGIN) loginIdentifier else email,
             onDismiss = { showForgotPasswordDialog = false }
+        )
+    }
+
+    if (passwordRecoveryState.isActive) {
+        ResetNewPasswordDialog(
+            recoveryState = passwordRecoveryState,
+            onDismiss = onDismissPasswordRecovery,
+            onRequestNewLink = {
+                onDismissPasswordRecovery()
+                if (passwordRecoveryState.email.isNotBlank()) {
+                    loginIdentifier = passwordRecoveryState.email
+                }
+                showForgotPasswordDialog = true
+            },
+            onPasswordUpdated = { authData ->
+                selectedTab = AuthTab.LOGIN
+                if (authData.email.isNotBlank()) {
+                    loginIdentifier = authData.email
+                } else if (passwordRecoveryState.email.isNotBlank()) {
+                    loginIdentifier = passwordRecoveryState.email
+                }
+                password = ""
+                errorMessage = null
+            },
+            onEnterAppWithSession = { authData ->
+                onPasswordResetCompleteLogin(authData.userId, authData.email, authData.username)
+            },
+            onBackToLogin = { resolvedEmail ->
+                onPasswordResetGoToLogin(resolvedEmail)
+            }
         )
     }
 }
@@ -913,3 +950,438 @@ private fun ForgotPasswordDialog(
         }
     )
 }
+
+@Composable
+private fun ResetNewPasswordDialog(
+    recoveryState: PasswordRecoveryState,
+    onDismiss: () -> Unit,
+    onRequestNewLink: () -> Unit,
+    onPasswordUpdated: (AuthResultData) -> Unit,
+    onEnterAppWithSession: suspend (AuthResultData) -> Unit,
+    onBackToLogin: suspend (email: String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+
+    var newPassword by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var showNewPassword by rememberSaveable { mutableStateOf(false) }
+    var showConfirmPassword by rememberSaveable { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+    var isProceeding by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var updatedAuthResult by remember { mutableStateOf<AuthResultData?>(null) }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = Color.White,
+        unfocusedContainerColor = SubtleGrayBg,
+        disabledContainerColor = SubtleGrayBg,
+        focusedTextColor = InkDark,
+        unfocusedTextColor = InkDark,
+        focusedBorderColor = EmeraldPrimary,
+        unfocusedBorderColor = BorderLight,
+        cursorColor = EmeraldPrimary
+    )
+
+    fun submitNewPassword() {
+        if (isSaving || isProceeding) return
+        focusManager.clearFocus()
+        if (newPassword.length < 6) {
+            errorMessage = "Password baru minimal 6 karakter."
+            return
+        }
+        if (newPassword != confirmPassword) {
+            errorMessage = "Konfirmasi password baru tidak cocok."
+            return
+        }
+        errorMessage = null
+        isSaving = true
+        scope.launch {
+            val res = SupabaseManager.updateUserPassword(newPassword, context)
+            res.onSuccess { authData ->
+                updatedAuthResult = authData
+                onPasswordUpdated(authData)
+            }.onFailure { err ->
+                errorMessage = err.message ?: "Gagal memperbarui password."
+            }
+            isSaving = false
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!recoveryState.isVerifyingLink && !isSaving && !isProceeding) {
+                onDismiss()
+            }
+        },
+        containerColor = CanvasWhite,
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MintContainer,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (updatedAuthResult != null) Icons.Filled.CheckCircle else Icons.Filled.LockReset,
+                        contentDescription = null,
+                        tint = EmeraldPrimary,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = if (updatedAuthResult != null) "Password Diperbarui" else "Buat Password Baru",
+                fontWeight = FontWeight.Bold,
+                color = InkDark,
+                textAlign = TextAlign.Center
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when {
+                    recoveryState.isVerifyingLink -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                color = EmeraldPrimary,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Text(
+                                text = "Memverifikasi tautan reset password...",
+                                fontSize = 13.sp,
+                                color = InkMuted,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    !recoveryState.isSessionReady -> {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = TerracottaContainer,
+                            border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = TerracottaRed,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = recoveryState.errorMessage
+                                        ?: "Tautan reset password tidak valid atau sudah kedaluwarsa.",
+                                    color = TerracottaRed,
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
+
+                    updatedAuthResult != null -> {
+                        val successData = updatedAuthResult!!
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MintContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = EmeraldDeep,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = buildString {
+                                        append("Password baru berhasil disimpan.")
+                                        if (successData.email.isNotBlank()) {
+                                            append(" Akun ${successData.email} siap digunakan.")
+                                        }
+                                    },
+                                    color = EmeraldDeep,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    lineHeight = 18.sp
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        Text(
+                            text = "Masukkan password baru Anda (minimal 6 karakter) untuk mengamankan akun Qilo.",
+                            fontSize = 13.sp,
+                            color = InkMuted,
+                            lineHeight = 18.sp
+                        )
+
+                        if (recoveryState.email.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MintContainer,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Akun: ${recoveryState.email}",
+                                    color = EmeraldDeep,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = {
+                                newPassword = it
+                                errorMessage = null
+                            },
+                            enabled = !isSaving,
+                            singleLine = true,
+                            label = { Text("Password Baru") },
+                            placeholder = { Text("Minimal 6 karakter") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showNewPassword = !showNewPassword },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showNewPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showNewPassword) "Sembunyikan password" else "Tampilkan password",
+                                        tint = InkMuted
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showNewPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Next
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reset_new_password_input")
+                        )
+
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = {
+                                confirmPassword = it
+                                errorMessage = null
+                            },
+                            enabled = !isSaving,
+                            singleLine = true,
+                            label = { Text("Konfirmasi Password Baru") },
+                            placeholder = { Text("Ulangi password baru") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary
+                                )
+                            },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = { showConfirmPassword = !showConfirmPassword },
+                                    modifier = Modifier.size(48.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (showConfirmPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = if (showConfirmPassword) "Sembunyikan konfirmasi password" else "Tampilkan konfirmasi password",
+                                        tint = InkMuted
+                                    )
+                                }
+                            },
+                            visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = { submitNewPassword() }
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("reset_confirm_password_input")
+                        )
+
+                        if (!errorMessage.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = TerracottaContainer,
+                                border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = errorMessage!!,
+                                    color = TerracottaRed,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            when {
+                recoveryState.isVerifyingLink -> Unit
+                !recoveryState.isSessionReady -> {
+                    Button(
+                        onClick = onRequestNewLink,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("reset_request_new_link_button")
+                    ) {
+                        Text("Minta Tautan Baru", fontWeight = FontWeight.Bold)
+                    }
+                }
+                updatedAuthResult != null -> {
+                    val successData = updatedAuthResult!!
+                    Button(
+                        onClick = {
+                            if (isProceeding) return@Button
+                            isProceeding = true
+                            scope.launch {
+                                try {
+                                    if (successData.userId.isNotBlank()) {
+                                        onEnterAppWithSession(successData)
+                                    } else {
+                                        onBackToLogin(successData.email)
+                                    }
+                                } finally {
+                                    isProceeding = false
+                                }
+                            }
+                        },
+                        enabled = !isProceeding,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("reset_continue_to_app_button")
+                    ) {
+                        if (isProceeding) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Memasuki Aplikasi...")
+                        } else {
+                            Text(
+                                text = if (successData.userId.isNotBlank()) "Masuk ke Aplikasi" else "Login Sekarang",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                else -> {
+                    Button(
+                        onClick = ::submitNewPassword,
+                        enabled = !isSaving,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = EmeraldPrimary,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.testTag("reset_save_password_button")
+                    ) {
+                        if (isSaving) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Menyimpan...")
+                        } else {
+                            Text("Simpan Password Baru", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            when {
+                recoveryState.isVerifyingLink -> Unit
+                updatedAuthResult != null -> {
+                    val resolvedEmail = updatedAuthResult?.email.orEmpty().ifBlank { recoveryState.email }
+                    TextButton(
+                        onClick = {
+                            if (isProceeding) return@TextButton
+                            isProceeding = true
+                            scope.launch {
+                                try {
+                                    onBackToLogin(resolvedEmail)
+                                } finally {
+                                    isProceeding = false
+                                }
+                            }
+                        },
+                        enabled = !isProceeding,
+                        modifier = Modifier.testTag("reset_back_to_login_button")
+                    ) {
+                        Text("Login Ulang", color = InkMuted, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                else -> {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isSaving
+                    ) {
+                        Text(
+                            text = if (recoveryState.isSessionReady) "Batal" else "Tutup",
+                            color = InkMuted,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+    )
+}
+

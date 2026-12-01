@@ -1,6 +1,8 @@
 package com.example.data.remote
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import com.example.BuildConfig
 import com.example.data.local.entity.AddOn
 import com.example.data.local.entity.AddOnWithResep
@@ -25,8 +27,12 @@ import com.example.data.repository.PosRepository
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.gotrue.Auth
+import io.github.jan.supabase.gotrue.OtpType
 import io.github.jan.supabase.gotrue.auth
+import io.github.jan.supabase.gotrue.handleDeeplinks
 import io.github.jan.supabase.gotrue.providers.builtin.Email
+import io.github.jan.supabase.gotrue.SessionStatus
+import io.github.jan.supabase.gotrue.user.UserSession
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
@@ -39,18 +45,23 @@ import io.github.jan.supabase.realtime.postgresChangeFlow
 import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.serializer.KotlinXSerializer
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -74,6 +85,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLDecoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -572,10 +584,24 @@ data class HoldOrderSyncDto(
     fun resolvedWaktuHold(): Long = if (waktuHold > 0L) waktuHold else waktuSimpan
 }
 
+data class PasswordRecoveryState(
+    val isActive: Boolean = false,
+    val isVerifyingLink: Boolean = false,
+    val isSessionReady: Boolean = false,
+    val email: String = "",
+    val errorMessage: String? = null
+)
+
 object SupabaseManager {
 
     private const val PLACEHOLDER_URL = "MASUKKAN_SUPABASE_URL_ANDA"
     private const val PLACEHOLDER_KEY = "MASUKKAN_SUPABASE_ANON_KEY_ANDA"
+    const val PASSWORD_RESET_REDIRECT_URL = "qilopos://reset-password"
+    private const val DEEP_LINK_SCHEME = "qilopos"
+    private const val DEEP_LINK_RESET_HOST = "reset-password"
+
+    private val _passwordRecoveryState = MutableStateFlow(PasswordRecoveryState())
+    val passwordRecoveryState: StateFlow<PasswordRecoveryState> = _passwordRecoveryState.asStateFlow()
 
     private val syncMutex = Mutex()
     private val jsonFormat = Json {
@@ -610,7 +636,10 @@ object SupabaseManager {
                     supabaseKey = BuildConfig.SUPABASE_ANON_KEY.trim()
                 ) {
                     defaultSerializer = KotlinXSerializer(jsonFormat)
-                    install(Auth)
+                    install(Auth) {
+                        scheme = DEEP_LINK_SCHEME
+                        host = DEEP_LINK_RESET_HOST
+                    }
                     install(Postgrest)
                     install(Realtime)
                 }
@@ -650,8 +679,22 @@ object SupabaseManager {
             }
             try {
                 // Sentuh sessionStatus & currentSessionOrNull secara aman agar pemulihan sesi awal tidak crash
-                supabase.auth.sessionStatus.value
-                supabase.auth.currentSessionOrNull()
+                val status = supabase.auth.sessionStatus.value
+                val session = supabase.auth.currentSessionOrNull()
+                if (!_passwordRecoveryState.value.isActive &&
+                    status is SessionStatus.Authenticated &&
+                    status.session.type.equals("recovery", ignoreCase = true)
+                ) {
+                    val recoveryEmail = supabase.auth.currentUserOrNull()?.email.orEmpty()
+                        .ifBlank { session?.user?.email.orEmpty() }
+                    _passwordRecoveryState.value = PasswordRecoveryState(
+                        isActive = true,
+                        isVerifyingLink = false,
+                        isSessionReady = true,
+                        email = recoveryEmail,
+                        errorMessage = null
+                    )
+                }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -1436,9 +1479,232 @@ object SupabaseManager {
                         "Username '$cleanIdentifier' tidak ditemukan. Masukkan alamat email akun Anda."
                     )
             }
-            supabase.auth.resetPasswordForEmail(email = resolvedEmail)
+            supabase.auth.resetPasswordForEmail(
+                email = resolvedEmail,
+                redirectUrl = PASSWORD_RESET_REDIRECT_URL
+            )
             resolvedEmail
         }.mapFailureFriendly("Gagal mengirim email reset password")
+    }
+
+    suspend fun resetPasswordForEmail(
+        email: String,
+        context: Context? = null
+    ): Result<String> = sendPasswordResetEmail(email, context)
+
+    fun isPasswordRecoveryDeepLink(intent: Intent?): Boolean {
+        val uri = intent?.data ?: return false
+        return uri.scheme.equals(DEEP_LINK_SCHEME, ignoreCase = true) &&
+            uri.host.equals(DEEP_LINK_RESET_HOST, ignoreCase = true)
+    }
+
+    fun dismissPasswordRecovery() {
+        _passwordRecoveryState.value = PasswordRecoveryState()
+    }
+
+    private fun parseUrlParams(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        val result = linkedMapOf<String, String>()
+        for (pair in raw.split("&")) {
+            if (pair.isBlank()) continue
+            val idx = pair.indexOf('=')
+            val key = if (idx >= 0) pair.substring(0, idx) else pair
+            val value = if (idx >= 0) pair.substring(idx + 1) else ""
+            val decodedKey = runCatching { URLDecoder.decode(key, "UTF-8") }.getOrDefault(key)
+            val decodedVal = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+            if (decodedKey.isNotBlank()) {
+                result[decodedKey] = decodedVal
+            }
+        }
+        return result
+    }
+
+    private fun friendlyDeepLinkError(errorCode: String?, errorDescription: String?): String {
+        val combined = "${errorCode.orEmpty()} ${errorDescription.orEmpty()}".trim()
+        return when {
+            combined.contains("expired", ignoreCase = true) ||
+                combined.contains("otp_expired", ignoreCase = true) ->
+                "Tautan reset password sudah kedaluwarsa. Silakan minta tautan reset password baru."
+            combined.contains("access_denied", ignoreCase = true) ->
+                "Akses reset password ditolak atau tautan sudah digunakan. Silakan minta tautan baru."
+            !errorDescription.isNullOrBlank() ->
+                "Tautan reset password tidak valid: ${errorDescription.trim().take(240)}"
+            else ->
+                "Tautan reset password tidak valid atau sudah kedaluwarsa."
+        }
+    }
+
+    suspend fun handleDeepLink(
+        intent: Intent?,
+        context: Context? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!isPasswordRecoveryDeepLink(intent)) {
+            return@withContext Result.success(Unit)
+        }
+        val uri: Uri = intent?.data ?: return@withContext Result.success(Unit)
+        val fragmentParams = parseUrlParams(uri.fragment)
+        val queryError = uri.getQueryParameter("error") ?: fragmentParams["error"]
+        val queryErrorCode = uri.getQueryParameter("error_code") ?: fragmentParams["error_code"]
+        val queryErrorDesc = uri.getQueryParameter("error_description") ?: fragmentParams["error_description"]
+
+        if (!queryError.isNullOrBlank() || !queryErrorCode.isNullOrBlank() || !queryErrorDesc.isNullOrBlank()) {
+            val friendlyMsg = friendlyDeepLinkError(queryErrorCode ?: queryError, queryErrorDesc)
+            _passwordRecoveryState.value = PasswordRecoveryState(
+                isActive = true,
+                isVerifyingLink = false,
+                isSessionReady = false,
+                errorMessage = friendlyMsg
+            )
+            return@withContext Result.failure(IllegalStateException(friendlyMsg))
+        }
+
+        _passwordRecoveryState.value = PasswordRecoveryState(
+            isActive = true,
+            isVerifyingLink = true,
+            isSessionReady = false,
+            email = _passwordRecoveryState.value.email,
+            errorMessage = null
+        )
+
+        val result = runCatchingCancellable {
+            val supabase = requireClient()
+            runCatchingCancellable { supabase.auth.awaitInitialization() }
+
+            val deferredSession = CompletableDeferred<UserSession?>()
+            runCatchingCancellable {
+                supabase.handleDeeplinks(intent) { session ->
+                    deferredSession.complete(session)
+                }
+            }
+
+            withTimeoutOrNull(1800L) {
+                if (deferredSession.isCompleted) return@withTimeoutOrNull deferredSession.await()
+                repeat(18) {
+                    if (deferredSession.isCompleted) return@withTimeoutOrNull deferredSession.await()
+                    if (supabase.auth.currentSessionOrNull() != null) {
+                        return@withTimeoutOrNull supabase.auth.currentSessionOrNull()
+                    }
+                    delay(100L)
+                }
+                null
+            }
+
+            if (supabase.auth.currentSessionOrNull() == null) {
+                val tokenHash = uri.getQueryParameter("token_hash") ?: fragmentParams["token_hash"]
+                val typeParam = uri.getQueryParameter("type") ?: fragmentParams["type"]
+                val codeParam = uri.getQueryParameter("code") ?: fragmentParams["code"]
+                val accessToken = fragmentParams["access_token"] ?: uri.getQueryParameter("access_token")
+                val refreshToken = fragmentParams["refresh_token"] ?: uri.getQueryParameter("refresh_token")
+
+                when {
+                    !tokenHash.isNullOrBlank() &&
+                        (typeParam.isNullOrBlank() || typeParam.equals("recovery", ignoreCase = true)) -> {
+                        supabase.auth.verifyEmailOtp(
+                            type = OtpType.Email.RECOVERY,
+                            tokenHash = tokenHash
+                        )
+                    }
+                    !codeParam.isNullOrBlank() -> {
+                        supabase.auth.exchangeCodeForSession(codeParam)
+                    }
+                    !accessToken.isNullOrBlank() -> {
+                        supabase.auth.importAuthToken(
+                            accessToken = accessToken,
+                            refreshToken = refreshToken.orEmpty(),
+                            retrieveUser = true
+                        )
+                    }
+                }
+            }
+
+            val activeSession = supabase.auth.currentSessionOrNull()
+                ?: throw IllegalStateException(
+                    "Tautan reset password tidak valid atau sudah kedaluwarsa. Silakan minta tautan baru."
+                )
+
+            val recoveryEmail = supabase.auth.currentUserOrNull()?.email?.trim().orEmpty()
+                .ifBlank { activeSession.user?.email?.trim().orEmpty() }
+
+            _passwordRecoveryState.value = PasswordRecoveryState(
+                isActive = true,
+                isVerifyingLink = false,
+                isSessionReady = true,
+                email = recoveryEmail,
+                errorMessage = null
+            )
+            Unit
+        }.mapFailureFriendly("Gagal memverifikasi tautan reset password")
+
+        result.onFailure { err ->
+            com.example.util.StartupCrashLogger.logException(context, "HandleDeepLink", err)
+            _passwordRecoveryState.value = PasswordRecoveryState(
+                isActive = true,
+                isVerifyingLink = false,
+                isSessionReady = false,
+                email = _passwordRecoveryState.value.email,
+                errorMessage = err.message ?: "Tautan reset password tidak valid atau sudah kedaluwarsa."
+            )
+        }
+        result
+    }
+
+    suspend fun updateUserPassword(
+        newPassword: String,
+        context: Context? = null
+    ): Result<AuthResultData> = withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+            require(newPassword.length >= 6) { "Password baru minimal 6 karakter." }
+            val supabase = requireClient()
+            if (supabase.auth.currentSessionOrNull() == null) {
+                throw IllegalStateException(
+                    "Sesi reset password tidak ditemukan atau sudah kedaluwarsa. Silakan minta tautan baru."
+                )
+            }
+
+            val updatedUser = supabase.auth.updateUser {
+                password = newPassword
+            }
+
+            val currentUser = supabase.auth.currentUserOrNull()
+                ?: supabase.auth.currentSessionOrNull()?.user
+            val uid = updatedUser.id.ifBlank { currentUser?.id.orEmpty() }
+            val resolvedEmail = updatedUser.email?.trim().orEmpty()
+                .ifBlank { currentUser?.email?.trim().orEmpty() }
+                .ifBlank { _passwordRecoveryState.value.email.trim() }
+            val metadataUsername = (updatedUser.userMetadata ?: currentUser?.userMetadata)
+                ?.get("username")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.trim()
+                .orEmpty()
+                .lowercase()
+
+            val profileUsername = if (metadataUsername.isBlank() && uid.isNotBlank()) {
+                runCatchingCancellable {
+                    supabase.postgrest.from("profiles")
+                        .select { filter { eq("id", uid) } }
+                        .decodeList<ProfileReadDto>()
+                        .firstOrNull()
+                        ?.username
+                        ?.trim()
+                        ?.lowercase()
+                        .orEmpty()
+                }.getOrDefault("")
+            } else {
+                ""
+            }
+
+            val resolvedUsername = metadataUsername.ifBlank { profileUsername }
+            if (resolvedUsername.isNotBlank() && resolvedEmail.isNotBlank()) {
+                cacheUsernameEmail(context, resolvedUsername, resolvedEmail)
+            }
+
+            AuthResultData(
+                userId = uid,
+                email = resolvedEmail,
+                username = resolvedUsername
+            )
+        }.mapFailureFriendly("Gagal memperbarui password")
     }
 
     suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
