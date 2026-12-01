@@ -1,3 +1,9 @@
+## v1.0.7 (2026-12-01)
+
+- Menghapus license section
+- Create README.md untuk Qilo POS application
+- Fitur baru: Menambahkan data access methods untuk offline sync
+
 ## v1.0.6 (2026-12-01)
 
 - Sistem rilis: Meningkatkan catatan perubahan generation dan memperbaiki memperbarui helper
