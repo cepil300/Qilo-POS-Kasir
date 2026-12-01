@@ -2,6 +2,9 @@ package com.example.ui.screens
 
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -31,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,7 +45,10 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Payment
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,6 +58,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,9 +70,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -85,21 +92,18 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
-import com.example.ui.theme.CardSurfaceLight
+import com.example.ui.theme.BorderLight
+import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.EspressoDark
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MintContainer
-import com.example.ui.theme.OutlineWarm
-import com.example.ui.theme.SageGreen
-import com.example.ui.theme.SageGreenContainer
+import com.example.ui.theme.NeutralChipSurface
 import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
-import com.example.ui.theme.TextSecondaryMocha
-import com.example.ui.theme.WarmCreamBg
-import com.example.ui.theme.WarmCreamSurface
 import com.example.ui.viewmodel.CartItem
 import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
@@ -119,8 +123,9 @@ fun PaymentScreen(
         viewModel.closePaymentScreen()
     }
 
+    val totalQty = uiState.cartItems.sumOf { it.qty }
     val orderInfoParts = buildList {
-        add("${uiState.cartItems.sumOf { it.qty }} item")
+        add("$totalQty item")
         add(
             if (uiState.tipePesanan == OrderType.DINE_IN && uiState.nomorMejaInput.isNotBlank()) {
                 "${uiState.tipePesanan.label} (Meja ${uiState.nomorMejaInput})"
@@ -153,14 +158,13 @@ fun PaymentScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(WarmCreamBg)
+            .background(SubtleGrayBg)
     ) {
         val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
         val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
         val isImeVisible = imeBottom > 0
 
         if (isPortrait) {
-            // MODE PORTRAIT PAYMENT SCREEN
             val showStickyBottomBar = !isImeVisible || maxHeight >= 650.dp
             Column(
                 modifier = Modifier
@@ -168,8 +172,8 @@ fun PaymentScreen(
                     .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
                 Surface(
-                    color = CardSurfaceLight,
-                    contentColor = EspressoDark,
+                    color = CanvasWhite,
+                    contentColor = InkDark,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
@@ -186,14 +190,15 @@ fun PaymentScreen(
                             ) {
                                 OutlinedButton(
                                     onClick = viewModel::closePaymentScreen,
-                                    border = BorderStroke(1.dp, OutlineWarm),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = WarmCreamSurface,
-                                        contentColor = EspressoDark
+                                        containerColor = SubtleGrayBg,
+                                        contentColor = InkDark
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                     modifier = Modifier
-                                        .height(42.dp)
+                                        .height(44.dp)
                                         .testTag("back_to_order_button")
                                 ) {
                                     Icon(
@@ -202,7 +207,11 @@ fun PaymentScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Ubah", style = MaterialTheme.typography.labelLarge)
+                                    Text(
+                                        text = "Ubah",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
 
                                 Column(modifier = Modifier.weight(1f)) {
@@ -210,59 +219,27 @@ fun PaymentScreen(
                                         text = "Pembayaran Pesanan",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = EspressoDark,
+                                        color = InkDark,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = orderInfoParts.joinToString(" • "),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondaryMocha,
+                                        color = InkMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
 
-                            Surface(
-                                color = SageGreenContainer,
-                                shape = MaterialTheme.shapes.medium,
-                                border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.25f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                        Text(
-                                            text = "TOTAL TAGIHAN",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = EmeraldDeep
-                                        )
-                                        Text(
-                                            text = breakdownParts.joinToString(" • "),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondaryMocha,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Text(
-                                        text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 22.sp,
-                                        color = SageGreen
-                                    )
-                                }
-                            }
+                            TotalTagihanHeroCard(
+                                totalBayar = uiState.totalBayar,
+                                breakdownText = breakdownParts.joinToString(" • "),
+                                isCompact = true
+                            )
                         }
-                        HorizontalDivider(color = OutlineWarm)
+                        HorizontalDivider(color = BorderLight)
                     }
                 }
 
@@ -274,9 +251,9 @@ fun PaymentScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Surface(
-                        color = CardSurfaceLight,
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, OutlineWarm),
+                        color = CanvasWhite,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -288,25 +265,44 @@ fun PaymentScreen(
                     }
 
                     Surface(
-                        color = CardSurfaceLight,
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, OutlineWarm),
+                        color = CanvasWhite,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             PaymentOrderCustomerSection(uiState = uiState, viewModel = viewModel)
 
-                            HorizontalDivider(color = OutlineWarm, modifier = Modifier.padding(vertical = 4.dp))
+                            HorizontalDivider(color = BorderLight, modifier = Modifier.padding(vertical = 2.dp))
 
-                            Text(
-                                text = "Rincian Pesanan (${uiState.cartItems.sumOf { it.qty }} item)",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = EspressoDark
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Rincian Pesanan",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark
+                                )
+                                Surface(
+                                    color = MintContainer,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = "$totalQty item",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldDeep,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
 
                             uiState.cartItems.forEach { item ->
                                 PaymentOrderSummaryRow(item = item)
@@ -317,14 +313,14 @@ fun PaymentScreen(
 
                 if (showStickyBottomBar) {
                     Surface(
-                        color = CardSurfaceLight,
-                        tonalElevation = 4.dp,
+                        color = CanvasWhite,
+                        tonalElevation = 2.dp,
                         shadowElevation = 6.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(color = OutlineWarm)
-                            Box(modifier = Modifier.padding(12.dp)) {
+                            HorizontalDivider(color = BorderLight)
+                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                 ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
                             }
                         }
@@ -332,209 +328,285 @@ fun PaymentScreen(
                 }
             }
         } else {
-            // MODE LANDSCAPE PAYMENT SCREEN
-            Surface(
+            // MODE LANDSCAPE: Split-Pane Pembayaran Qilo POS
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.safeDrawing),
-                color = WarmCreamBg
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .background(SubtleGrayBg)
             ) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar + Ringkasan Total Tagihan di Bagian Atas
-                    Surface(
-                        color = Color.White,
-                        contentColor = EspressoDark,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column {
+                Surface(
+                    color = CanvasWhite,
+                    contentColor = InkDark,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                OutlinedButton(
+                                    onClick = viewModel::closePaymentScreen,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = SubtleGrayBg,
+                                        contentColor = InkDark
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                    modifier = Modifier
+                                        .height(46.dp)
+                                        .testTag("back_to_order_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "Kembali ke Pesanan",
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Ubah Pesanan", fontWeight = FontWeight.SemiBold)
+                                }
+
+                                Column(modifier = Modifier.padding(end = 12.dp)) {
+                                    Text(
+                                        text = "Pembayaran Pesanan",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkDark
+                                    )
+                                    Text(
+                                        text = orderInfoParts.joinToString(" • "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            TotalTagihanHeroCard(
+                                totalBayar = uiState.totalBayar,
+                                breakdownText = breakdownParts.joinToString(" • "),
+                                isCompact = false
+                            )
+                        }
+                        HorizontalDivider(color = BorderLight)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Kolom Kiri (42%): Rincian Pesanan & Info Pelanggan
+                    Surface(
+                        modifier = Modifier
+                            .weight(0.42f)
+                            .fillMaxHeight(),
+                        color = CanvasWhite,
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 2.dp
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(MintContainer.copy(alpha = 0.65f), CanvasWhite)
+                                        )
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 12.dp)
                             ) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    OutlinedButton(
-                                        onClick = viewModel::closePaymentScreen,
-                                        border = BorderStroke(1.dp, OutlineWarm),
-                                        colors = ButtonDefaults.outlinedButtonColors(
-                                            containerColor = WarmCreamSurface,
-                                            contentColor = EspressoDark
-                                        ),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                        modifier = Modifier
-                                            .height(46.dp)
-                                            .testTag("back_to_order_button")
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                            contentDescription = "Kembali ke Pesanan",
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Ubah Pesanan", fontWeight = FontWeight.SemiBold)
-                                    }
-
-                                    Column(modifier = Modifier.padding(end = 12.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(EmeraldPrimary),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.ReceiptLong,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                         Text(
-                                            text = "Pembayaran Pesanan",
-                                            style = MaterialTheme.typography.titleLarge,
+                                            text = "Rincian Pesanan",
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = EspressoDark
+                                            color = InkDark
                                         )
+                                    }
+                                    Surface(
+                                        color = MintContainer,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
                                         Text(
-                                            text = orderInfoParts.joinToString(" • "),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondaryMocha,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            text = "$totalQty item",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EmeraldDeep,
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                                         )
                                     }
                                 }
+                            }
 
-                                // Ringkasan Total Tagihan di Bagian Atas
-                                Surface(
-                                    color = SageGreenContainer,
-                                    shape = MaterialTheme.shapes.medium,
-                                    border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.25f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(20.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                            HorizontalDivider(color = BorderLight)
+
+                            LazyColumn(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .background(SubtleGrayBg.copy(alpha = 0.55f)),
+                                contentPadding = PaddingValues(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(uiState.cartItems, key = { it.lineId }) { item ->
+                                    PaymentOrderSummaryRow(item = item)
+                                }
+
+                                item(key = "customer_section") {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = "Subtotal: ${CurrencyFormatter.formatRupiah(uiState.subtotal)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = EspressoDark
-                                            )
-                                            Text(
-                                                text = "Diskon: -${CurrencyFormatter.formatRupiah(uiState.diskonRupiah)} • Service: ${CurrencyFormatter.formatRupiah(uiState.serviceChargeRupiah)} • Pajak: ${CurrencyFormatter.formatRupiah(uiState.pajakRupiah)}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (uiState.diskonRupiah > 0L) TerracottaRed else TextSecondaryMocha
-                                            )
-                                        }
-                                        Column(horizontalAlignment = Alignment.End) {
-                                            Text(
-                                                text = "TOTAL TAGIHAN",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = EmeraldDeep
-                                            )
-                                            Text(
-                                                text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
-                                                fontFamily = JetBrainsMonoFamily,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 24.sp,
-                                                color = SageGreen
-                                            )
+                                        HorizontalDivider(
+                                            color = BorderLight,
+                                            modifier = Modifier.padding(vertical = 4.dp)
+                                        )
+                                        Surface(
+                                            color = CanvasWhite,
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                        ) {
+                                            Box(modifier = Modifier.padding(12.dp)) {
+                                                PaymentOrderCustomerSection(uiState = uiState, viewModel = viewModel)
+                                            }
                                         }
                                     }
                                 }
                             }
-                            HorizontalDivider(color = OutlineWarm)
                         }
                     }
 
-                    // Area Utama Full-Screen 2 Kolom
-                    Row(
+                    // Kolom Kanan (58%): Metode Pembayaran & Konfirmasi
+                    Surface(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            .weight(0.58f)
+                            .fillMaxHeight(),
+                        color = CanvasWhite,
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shadowElevation = 2.dp
                     ) {
-                        // Kolom Kiri (42%): Ringkasan Daftar Item & Info Pelanggan
-                        Surface(
-                            modifier = Modifier
-                                .weight(0.42f)
-                                .fillMaxHeight(),
-                            color = CardSurfaceLight,
-                            shape = MaterialTheme.shapes.large,
-                            border = BorderStroke(1.dp, OutlineWarm)
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Column(
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                PaymentMethodAndCashControls(uiState = uiState, viewModel = viewModel)
+                            }
+
+                            if (!isImeVisible || this@BoxWithConstraints.maxHeight >= 520.dp) {
+                                HorizontalDivider(color = BorderLight)
+
+                                Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(SubtleGrayBg)
-                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                        .padding(14.dp)
                                 ) {
-                                    Text(
-                                        text = "Rincian Pesanan",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = EspressoDark
-                                    )
-                                }
-
-                                HorizontalDivider(color = OutlineWarm)
-
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth(),
-                                    contentPadding = PaddingValues(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    items(uiState.cartItems, key = { it.lineId }) { item ->
-                                        PaymentOrderSummaryRow(item = item)
-                                    }
-
-                                    item(key = "customer_section") {
-                                        Column(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            HorizontalDivider(
-                                                color = OutlineWarm,
-                                                modifier = Modifier.padding(vertical = 4.dp)
-                                            )
-                                            PaymentOrderCustomerSection(uiState = uiState, viewModel = viewModel)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // Kolom Kanan (58%): Metode Pembayaran, Uang Diterima, Kembalian, & Konfirmasi Bayar
-                        Surface(
-                            modifier = Modifier
-                                .weight(0.58f)
-                                .fillMaxHeight(),
-                            color = CardSurfaceLight,
-                            shape = MaterialTheme.shapes.large,
-                            border = BorderStroke(1.dp, OutlineWarm)
-                        ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                                ) {
-                                    PaymentMethodAndCashControls(uiState = uiState, viewModel = viewModel)
-                                }
-
-                                if (!isImeVisible || this@BoxWithConstraints.maxHeight >= 520.dp) {
-                                    HorizontalDivider(color = OutlineWarm)
-
-                                    Box(modifier = Modifier.padding(16.dp)) {
-                                        ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
-                                    }
+                                    ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TotalTagihanHeroCard(
+    totalBayar: Long,
+    breakdownText: String,
+    isCompact: Boolean
+) {
+    Surface(
+        color = MintContainer.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.5.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+        modifier = if (isCompact) Modifier.fillMaxWidth() else Modifier
+    ) {
+        Row(
+            modifier = Modifier
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            MintContainer.copy(alpha = 0.9f),
+                            CanvasWhite.copy(alpha = 0.85f)
+                        )
+                    )
+                )
+                .padding(horizontal = if (isCompact) 14.dp else 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = if (isCompact) Modifier.weight(1f) else Modifier,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "TOTAL TAGIHAN",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = EmeraldDeep,
+                    letterSpacing = 0.5.sp
+                )
+                Text(
+                    text = breakdownText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkMuted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = CurrencyFormatter.formatRupiah(totalBayar),
+                fontFamily = JetBrainsMonoFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (isCompact) 22.sp else 24.sp,
+                color = EmeraldPrimary
+            )
         }
     }
 }
@@ -546,164 +618,108 @@ private fun PaymentOrderCustomerSection(
     viewModel: KasirViewModel
 ) {
     val focusManager = LocalFocusManager.current
-    val namaPelangganFocusRequester = remember { FocusRequester() }
     val customerInputsBringIntoView = remember { BringIntoViewRequester() }
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-    var isMejaFocused by remember { mutableStateOf(false) }
     var isNamaFocused by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isMejaFocused, isNamaFocused, imeBottom) {
-        if ((isMejaFocused || isNamaFocused) && imeBottom > 0) {
+    LaunchedEffect(isNamaFocused, imeBottom) {
+        if (isNamaFocused && imeBottom > 0) {
             customerInputsBringIntoView.bringIntoView()
             delay(60L)
             customerInputsBringIntoView.bringIntoView()
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Tipe Pesanan",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = EspressoDark
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            OrderType.entries.forEach { orderType ->
-                val selected = uiState.tipePesanan == orderType
-                Surface(
-                    onClick = { viewModel.onTipePesananChange(orderType) },
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) MintContainer else WarmCreamSurface,
-                    border = BorderStroke(
-                        width = if (selected) 1.5.dp else 1.dp,
-                        color = if (selected) EmeraldPrimary else OutlineWarm
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 42.dp)
-                        .testTag("payment_order_type_${orderType.name}")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = orderType.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (selected) EmeraldDeep else EspressoDark,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        if (uiState.tipePesanan == OrderType.DINE_IN) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bringIntoViewRequester(customerInputsBringIntoView)
-                    .padding(bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(
-                    value = uiState.nomorMejaInput,
-                    onValueChange = viewModel::onNomorMejaChange,
-                    label = { Text("No. Meja (Opsional)") },
-                    placeholder = { Text("05") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(
-                        onNext = { namaPelangganFocusRequester.requestFocus() }
-                    ),
-                    modifier = Modifier
-                        .weight(0.38f)
-                        .onFocusChanged { isMejaFocused = it.isFocused }
-                        .testTag("payment_table_number_input")
-                )
-                OutlinedTextField(
-                    value = uiState.namaPelangganAktif,
-                    onValueChange = viewModel::onNamaPelangganChange,
-                    label = { Text("Nama Pelanggan") },
-                    placeholder = { Text("Andi") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(
-                        onDone = { focusManager.clearFocus() }
-                    ),
-                    modifier = Modifier
-                        .weight(0.62f)
-                        .focusRequester(namaPelangganFocusRequester)
-                        .onFocusChanged { isNamaFocused = it.isFocused }
-                        .testTag("payment_customer_name_input")
-                )
-            }
-        } else {
-            OutlinedTextField(
-                value = uiState.namaPelangganAktif,
-                onValueChange = viewModel::onNamaPelangganChange,
-                label = { Text("Nama Pelanggan / Catatan (Opsional)") },
-                placeholder = { Text("Misal: Andi / Ojol") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = { focusManager.clearFocus() }
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .bringIntoViewRequester(customerInputsBringIntoView)
-                    .onFocusChanged { isNamaFocused = it.isFocused }
-                    .testTag("payment_customer_name_input")
+    OutlinedTextField(
+        value = uiState.namaPelangganAktif,
+        onValueChange = viewModel::onNamaPelangganChange,
+        label = { Text("Nama Pelanggan / Catatan (Opsional)") },
+        placeholder = { Text("Misal: Andi / Ojol") },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Filled.Person,
+                contentDescription = null,
+                tint = EmeraldDeep,
+                modifier = Modifier.size(18.dp)
             )
-        }
-    }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = SubtleGrayBg,
+            unfocusedContainerColor = SubtleGrayBg,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedBorderColor = EmeraldPrimary
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(
+            onDone = { focusManager.clearFocus() }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(customerInputsBringIntoView)
+            .onFocusChanged { isNamaFocused = it.isFocused }
+            .testTag("payment_customer_name_input")
+    )
 }
 
 @Composable
 private fun PaymentOrderSummaryRow(item: CartItem) {
     Surface(
-        shape = MaterialTheme.shapes.small,
-        color = SubtleGrayBg,
-        border = BorderStroke(1.dp, OutlineWarm)
+        shape = RoundedCornerShape(14.dp),
+        color = CanvasWhite,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.Top
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Surface(
+                color = MintContainer,
+                shape = RoundedCornerShape(8.dp)
+            ) {
                 Text(
-                    text = "${item.qty}x ${item.menuWithResep.menu.nama}",
+                    text = "${item.qty}x",
+                    fontFamily = JetBrainsMonoFamily,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = EmeraldDeep,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = item.menuWithResep.menu.nama,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = EspressoDark
+                    color = InkDark
                 )
                 if (item.addOnsSummary.isNotBlank()) {
                     Text(
                         text = "+ ${item.addOnsSummary}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = SageGreen
+                        color = EmeraldDeep,
+                        fontWeight = FontWeight.Medium
                     )
                 }
                 if (item.catatan.isNotBlank()) {
                     Text(
                         text = "Catatan: ${item.catatan}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha
+                        color = InkMuted
                     )
                 }
                 Text(
                     text = "@ ${CurrencyFormatter.formatRupiah(item.unitPrice)}",
                     fontFamily = JetBrainsMonoFamily,
                     fontSize = 11.sp,
-                    color = TextSecondaryMocha
+                    color = InkMuted
                 )
             }
             Text(
@@ -711,7 +727,7 @@ private fun PaymentOrderSummaryRow(item: CartItem) {
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
                 fontSize = 14.sp,
-                color = EspressoDark
+                color = EmeraldPrimary
             )
         }
     }
@@ -722,12 +738,31 @@ private fun PaymentMethodAndCashControls(
     uiState: KasirUiState,
     viewModel: KasirViewModel
 ) {
-    Text(
-        text = "Pilih Metode Pembayaran",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        color = EspressoDark
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MintContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Payment,
+                contentDescription = null,
+                tint = EmeraldDeep,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Text(
+            text = "Pilih Metode Pembayaran",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = InkDark
+        )
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -745,36 +780,47 @@ private fun PaymentMethodAndCashControls(
                 PaymentMethod.QRIS -> Icons.Filled.QrCode2
                 PaymentMethod.SPLIT -> Icons.Filled.AccountBalanceWallet
             }
-            OutlinedButton(
+            val bgColor by animateColorAsState(
+                targetValue = if (selected) MintContainer else SubtleGrayBg,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "pm_bg"
+            )
+            Surface(
                 onClick = { viewModel.onMetodePembayaranChange(method) },
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (selected) SageGreenContainer else CardSurfaceLight,
-                    contentColor = if (selected) EmeraldDeep else EspressoDark
-                ),
+                color = bgColor,
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(
-                    width = if (selected) 2.dp else 1.dp,
-                    color = if (selected) SageGreen else OutlineWarm
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
                 ),
-                shape = MaterialTheme.shapes.medium,
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .height(52.dp)
+                    .height(54.dp)
                     .testTag("payment_method_${method.name}")
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = method.label,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = buttonLabel,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = method.label,
+                        tint = if (selected) EmeraldDeep else InkMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = buttonLabel,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) EmeraldDeep else InkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -787,13 +833,28 @@ private fun PaymentMethodAndCashControls(
                 onValueChange = viewModel::onUangDiterimaChange,
                 label = { Text("Uang Tunai Diterima (Rp)") },
                 placeholder = { Text("Masukkan nominal uang diterima") },
-                prefix = { Text("Rp ", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
+                prefix = {
+                    Text(
+                        text = "Rp ",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary
+                    )
+                },
                 textStyle = TextStyle(
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
+                    fontSize = 20.sp,
+                    color = InkDark
                 ),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = SubtleGrayBg,
+                    unfocusedContainerColor = SubtleGrayBg,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedBorderColor = EmeraldPrimary
+                ),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done
@@ -810,7 +871,8 @@ private fun PaymentMethodAndCashControls(
                 Text(
                     text = "Pilihan Nominal Cepat",
                     style = MaterialTheme.typography.labelLarge,
-                    color = TextSecondaryMocha
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkMuted
                 )
                 val row1 = listOf(
                     "Uang Pas" to uiState.totalBayar,
@@ -828,21 +890,34 @@ private fun PaymentMethodAndCashControls(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         rowItems.forEach { (label, amount) ->
+                            val isExactCash = label == "Uang Pas"
+                            val isSelected = uiState.uangDiterimaParsed == amount && amount > 0L
                             Surface(
+                                onClick = { viewModel.setQuickCash(amount) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
-                                    .clickable { viewModel.setQuickCash(amount) },
+                                    .height(48.dp),
                                 shape = RoundedCornerShape(12.dp),
-                                color = WarmCreamSurface,
-                                border = BorderStroke(1.dp, OutlineWarm)
+                                color = when {
+                                    isSelected -> MintContainer
+                                    isExactCash -> MintContainer.copy(alpha = 0.55f)
+                                    else -> NeutralChipSurface
+                                },
+                                border = BorderStroke(
+                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                    color = when {
+                                        isSelected -> EmeraldPrimary
+                                        isExactCash -> EmeraldPrimary.copy(alpha = 0.4f)
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                )
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = label,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
-                                        color = EspressoDark,
+                                        color = if (isSelected || isExactCash) EmeraldDeep else InkDark,
                                         maxLines = 1
                                     )
                                 }
@@ -854,11 +929,11 @@ private fun PaymentMethodAndCashControls(
 
             val kurang = (uiState.totalBayar - uiState.uangDiterimaParsed).coerceAtLeast(0L)
             Surface(
-                color = if (kurang > 0L) TerracottaContainer else SageGreenContainer,
-                shape = MaterialTheme.shapes.medium,
+                color = if (kurang > 0L) TerracottaContainer else MintContainer,
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (kurang > 0L) TerracottaRed.copy(alpha = 0.4f) else SageGreen.copy(alpha = 0.4f)
+                    if (kurang > 0L) TerracottaRed.copy(alpha = 0.4f) else EmeraldPrimary.copy(alpha = 0.45f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -869,18 +944,29 @@ private fun PaymentMethodAndCashControls(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (kurang > 0L) "Uang Masih Kurang" else "Kembalian",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (kurang > 0L) TerracottaRed else SageGreen
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (kurang > 0L) Icons.Filled.WarningAmber else Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = if (kurang > 0L) TerracottaRed else EmeraldDeep,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Text(
+                            text = if (kurang > 0L) "Uang Masih Kurang" else "Kembalian",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (kurang > 0L) TerracottaRed else EmeraldDeep
+                        )
+                    }
                     Text(
                         text = CurrencyFormatter.formatRupiah(if (kurang > 0L) kurang else uiState.kembalian),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 22.sp,
-                        color = if (kurang > 0L) TerracottaRed else SageGreen
+                        color = if (kurang > 0L) TerracottaRed else EmeraldPrimary
                     )
                 }
             }
@@ -888,33 +974,52 @@ private fun PaymentMethodAndCashControls(
 
         PaymentMethod.QRIS -> {
             Surface(
-                color = SageGreenContainer,
-                shape = MaterialTheme.shapes.medium,
-                border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.4f)),
+                color = MintContainer.copy(alpha = 0.72f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "Pembayaran Non-Tunai (QRIS / Transfer)",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = SageGreen
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldPrimary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.QrCode2,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = "Pembayaran Non-Tunai (QRIS / Transfer)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = EmeraldDeep
+                        )
+                    }
                     Text(
                         text = "Nominal terisi otomatis sesuai total tagihan. Pastikan pembayaran pelanggan telah berhasil masuk sebelum menekan tombol konfirmasi.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = EspressoDark
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkDark
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 24.sp,
-                        color = SageGreen
+                        color = EmeraldPrimary
                     )
                 }
             }
@@ -933,13 +1038,28 @@ private fun PaymentMethodAndCashControls(
                 onValueChange = viewModel::onNominalTunaiSplitChange,
                 label = { Text("Nominal Dibayar Tunai (Rp)") },
                 placeholder = { Text("Masukkan porsi tunai") },
-                prefix = { Text("Rp ", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
+                prefix = {
+                    Text(
+                        text = "Rp ",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary
+                    )
+                },
                 textStyle = TextStyle(
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp
+                    fontSize = 20.sp,
+                    color = InkDark
                 ),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = SubtleGrayBg,
+                    unfocusedContainerColor = SubtleGrayBg,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    focusedBorderColor = EmeraldPrimary
+                ),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Number,
                     imeAction = ImeAction.Done
@@ -973,11 +1093,15 @@ private fun PaymentMethodAndCashControls(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     quickSplits.forEach { (label, amount) ->
+                        val isSelected = uiState.nominalTunaiSplitParsed == amount
                         Surface(
                             onClick = { viewModel.onNominalTunaiSplitChange(amount.toString()) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = WarmCreamSurface,
-                            border = BorderStroke(1.dp, OutlineWarm),
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) MintContainer else NeutralChipSurface,
+                            border = BorderStroke(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 44.dp)
@@ -990,7 +1114,7 @@ private fun PaymentMethodAndCashControls(
                                     text = label,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = EspressoDark,
+                                    color = if (isSelected) EmeraldDeep else InkDark,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1001,11 +1125,11 @@ private fun PaymentMethodAndCashControls(
             }
 
             Surface(
-                color = if (isSplitValid) SageGreenContainer else TerracottaContainer,
-                shape = MaterialTheme.shapes.medium,
+                color = if (isSplitValid) MintContainer else TerracottaContainer,
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(
                     1.dp,
-                    if (isSplitValid) SageGreen.copy(alpha = 0.4f) else TerracottaRed.copy(alpha = 0.4f)
+                    if (isSplitValid) EmeraldPrimary.copy(alpha = 0.45f) else TerracottaRed.copy(alpha = 0.4f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1023,17 +1147,17 @@ private fun PaymentMethodAndCashControls(
                         Text(
                             text = "Bayar Tunai",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = EspressoDark
+                            color = InkDark
                         )
                         Text(
                             text = CurrencyFormatter.formatRupiah(uiState.nominalTunaiSplitParsed),
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 15.sp,
-                            color = EspressoDark
+                            color = InkDark
                         )
                     }
-                    HorizontalDivider(color = OutlineWarm)
+                    HorizontalDivider(color = BorderLight)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1050,7 +1174,7 @@ private fun PaymentMethodAndCashControls(
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 21.sp,
-                            color = if (isSplitValid) SageGreen else TerracottaRed
+                            color = if (isSplitValid) EmeraldPrimary else TerracottaRed
                         )
                     }
                     if (!isSplitValid) {
@@ -1100,9 +1224,9 @@ private fun StoreQrisPreviewCard(
     if (qrisBitmap != null) {
         Surface(
             onClick = { showZoomDialog = true },
-            color = Color.White,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, OutlineWarm),
+            color = CanvasWhite,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("payment_qris_image")
@@ -1112,7 +1236,7 @@ private fun StoreQrisPreviewCard(
                     .fillMaxWidth()
                     .padding(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1123,7 +1247,7 @@ private fun StoreQrisPreviewCard(
                         text = "QRIS Toko",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = EspressoDark
+                        color = InkDark
                     )
                     Surface(
                         color = MintContainer,
@@ -1150,20 +1274,29 @@ private fun StoreQrisPreviewCard(
                     }
                 }
 
-                Image(
-                    bitmap = qrisBitmap,
-                    contentDescription = "Kode QRIS Toko",
-                    contentScale = ContentScale.Fit,
+                // Latar putih tetap dipertahankan khusus untuk keterbacaan barcode QRIS
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 240.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .padding(10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = qrisBitmap,
+                        contentDescription = "Kode QRIS Toko",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 180.dp, max = 230.dp)
+                    )
+                }
 
                 Text(
                     text = "Scan untuk bayar ${CurrencyFormatter.formatRupiah(amountToShow)} • Ketuk untuk memperbesar",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondaryMocha,
+                    color = InkMuted,
                     textAlign = TextAlign.Center
                 )
             }
@@ -1171,7 +1304,7 @@ private fun StoreQrisPreviewCard(
     } else {
         Surface(
             color = AmberWarningContainer.copy(alpha = 0.65f),
-            shape = MaterialTheme.shapes.medium,
+            shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.4f)),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -1189,7 +1322,7 @@ private fun StoreQrisPreviewCard(
                 Text(
                     text = "QRIS toko belum diunggah. Tambahkan gambar QRIS di Pengaturan > Pajak, Service & QRIS agar pelanggan bisa langsung scan.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = EspressoDark
+                    color = InkDark
                 )
             }
         }
@@ -1201,8 +1334,8 @@ private fun StoreQrisPreviewCard(
             properties = DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Surface(
-                color = Color.White,
-                shape = RoundedCornerShape(20.dp),
+                color = CanvasWhite,
+                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
                     .padding(12.dp)
@@ -1224,14 +1357,14 @@ private fun StoreQrisPreviewCard(
                                 text = "Scan QRIS Pembayaran",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = EspressoDark
+                                color = InkDark
                             )
                             Text(
                                 text = CurrencyFormatter.formatRupiah(amountToShow),
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 18.sp,
-                                color = SageGreen
+                                color = EmeraldPrimary
                             )
                         }
                         IconButton(
@@ -1243,26 +1376,35 @@ private fun StoreQrisPreviewCard(
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "Tutup QRIS",
-                                tint = EspressoDark
+                                tint = InkDark
                             )
                         }
                     }
 
-                    HorizontalDivider(color = OutlineWarm)
+                    HorizontalDivider(color = BorderLight)
 
-                    Image(
-                        bitmap = qrisBitmap,
-                        contentDescription = "QRIS Toko Diperbesar",
-                        contentScale = ContentScale.Fit,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 260.dp, max = 420.dp)
-                    )
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White)
+                            .padding(12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = qrisBitmap,
+                            contentDescription = "QRIS Toko Diperbesar",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 260.dp, max = 420.dp)
+                        )
+                    }
 
                     Button(
                         onClick = { showZoomDialog = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -1284,14 +1426,15 @@ private fun ConfirmPaymentButton(
         onClick = onClick,
         enabled = uiState.canCheckout,
         colors = ButtonDefaults.buttonColors(
-            containerColor = SageGreen,
-            disabledContainerColor = WarmCreamSurface,
-            disabledContentColor = TextSecondaryMocha
+            containerColor = EmeraldPrimary,
+            contentColor = Color.White,
+            disabledContainerColor = EmeraldPrimary.copy(alpha = 0.45f),
+            disabledContentColor = Color.White.copy(alpha = 0.85f)
         ),
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(14.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(54.dp)
             .testTag("confirm_payment_button")
     ) {
         Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -1309,4 +1452,3 @@ private fun ConfirmPaymentButton(
         )
     }
 }
-

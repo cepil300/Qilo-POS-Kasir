@@ -3,6 +3,7 @@
     <cache-path name="exports_cache" path="exports/" />
     <cache-path name="receipts_cache" path="receipts/" />
     <cache-path name="apk_cache" path="/" />
+    <external-cache-path name="apk_external_cache" path="/" />
     <files-path name="exports_files" path="exports/" />
     <files-path name="backups_files" path="backups/" />
     <external-files-path name="apk_updates" path="Download/" />

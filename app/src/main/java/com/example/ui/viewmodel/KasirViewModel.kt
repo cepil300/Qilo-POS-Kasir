@@ -103,6 +103,7 @@ data class KasirUiState(
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
     val pengaturanToko: PengaturanToko = PengaturanToko(),
     val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
+    val isHoldListDialogOpen: Boolean = false,
     val feedbackMessage: String? = null
 ) {
     val subtotal: Long
@@ -187,6 +188,7 @@ private data class KasirDraftState(
     val isPaymentScreenOpen: Boolean = false,
     val isProcessingCheckout: Boolean = false,
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
+    val isHoldListDialogOpen: Boolean = false,
     val feedbackMessage: String? = null
 )
 
@@ -295,6 +297,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             lastCompletedTransaksi = draft.lastCompletedTransaksi,
             pengaturanToko = pengaturanToko,
             shiftSummary = shiftSummary,
+            isHoldListDialogOpen = draft.isHoldListDialogOpen,
             feedbackMessage = draft.feedbackMessage
         )
     }.stateIn(
@@ -317,6 +320,14 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun dismissReceiptDialog() {
         draftState.update { it.copy(lastCompletedTransaksi = null) }
+    }
+
+    fun openHoldListDialog() {
+        draftState.update { it.copy(isHoldListDialogOpen = true) }
+    }
+
+    fun dismissHoldListDialog() {
+        draftState.update { it.copy(isHoldListDialogOpen = false) }
     }
 
     fun openPaymentScreen() {

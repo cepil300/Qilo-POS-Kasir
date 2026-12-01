@@ -1,5 +1,16 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,7 +38,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -40,13 +53,19 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.ShoppingCartCheckout
+import androidx.compose.material.icons.filled.TableRestaurant
+import androidx.compose.material.icons.filled.TakeoutDining
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
@@ -57,14 +76,11 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
@@ -72,6 +88,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +102,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -103,21 +124,20 @@ import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.MenuWithResep
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
+import com.example.ui.theme.BorderLight
 import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.CaramelAccent
 import com.example.ui.theme.CaramelContainer
-import com.example.ui.theme.CardSurfaceLight
 import com.example.ui.theme.EmeraldDeep
-import com.example.ui.theme.EspressoDark
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.OutlineWarm
-import com.example.ui.theme.SageGreen
-import com.example.ui.theme.SageGreenContainer
+import com.example.ui.theme.MintContainer
+import com.example.ui.theme.NeutralChipSurface
 import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
-import com.example.ui.theme.TextSecondaryMocha
-import com.example.ui.theme.WarmCreamSurface
 import com.example.ui.viewmodel.CartItem
 import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
@@ -137,7 +157,6 @@ fun KasirScreen(
     var selectedMenuForAddOn by remember { mutableStateOf<MenuWithResep?>(null) }
     var editingCartItem by remember { mutableStateOf<CartItem?>(null) }
     var showHoldInputDialog by remember { mutableStateOf(false) }
-    var showHoldListDialog by remember { mutableStateOf(false) }
     var showCartSheet by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(uiState.pengaturanToko.defaultKasirGrid) }
 
@@ -164,189 +183,61 @@ fun KasirScreen(
         }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val onMenuCardClick: (MenuCardUi) -> Unit = { card ->
+        val menu = card.menuWithResep
+        val allowedIds = menu.allowedAddOns.map { it.id }.toSet()
+        val menuSpecificAddOns = uiState.allAddOns.filter { it.addOn.id in allowedIds }
+        if (!card.isTersedia) {
+            viewModel.addItemToCart(menu, emptyList(), "")
+        } else if (menu.menu.hasAddOn && menuSpecificAddOns.isNotEmpty()) {
+            selectedMenuForAddOn = menu
+        } else {
+            viewModel.addItemToCart(menu, emptyList(), "")
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(SubtleGrayBg)
+    ) {
         val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
 
         if (isPortrait) {
-            // MODE PORTRAIT: Daftar Menu Full-Width + Sticky Cart Bar di Bawah
+            // MODE PORTRAIT: Kanvas Menu Full-Width + Floating Checkout Bar
             Column(modifier = Modifier.fillMaxSize()) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = viewModel::onSearchQueryChange,
-                            placeholder = { Text("Cari menu...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Cari Menu", tint = TextSecondaryMocha) },
-                            trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                        Icon(Icons.Filled.Clear, contentDescription = "Hapus Pencarian")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.medium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = CardSurfaceLight,
-                                unfocusedContainerColor = CardSurfaceLight,
-                                unfocusedBorderColor = OutlineWarm,
-                                focusedBorderColor = SageGreen
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("kasir_search_input")
-                        )
-
-                        OutlinedButton(
-                            onClick = { showHoldListDialog = true },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = SageGreenContainer,
-                                contentColor = EmeraldDeep
-                            ),
-                            border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .height(52.dp)
-                                .testTag("open_hold_list_button")
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    if (uiState.holdOrders.isNotEmpty()) {
-                                        Badge(containerColor = SageGreen, contentColor = Color.White) {
-                                            Text("${uiState.holdOrders.size}")
-                                        }
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Filled.Bookmarks, contentDescription = "Daftar Hold", modifier = Modifier.size(20.dp))
-                            }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Hold", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(uiState.categories) { kat ->
-                                val isSelected = uiState.selectedKategori == kat
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { viewModel.onSelectKategori(kat) },
-                                    label = {
-                                        Text(
-                                            text = kat,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = isSelected,
-                                        borderColor = Color.Transparent,
-                                        selectedBorderColor = SageGreen.copy(alpha = 0.45f)
-                                    ),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = WarmCreamSurface,
-                                        labelColor = EspressoDark,
-                                        selectedContainerColor = SageGreenContainer,
-                                        selectedLabelColor = EmeraldDeep
-                                    )
-                                )
-                            }
-                        }
-
-                        Surface(
-                            color = CardSurfaceLight,
-                            shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, OutlineWarm)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(2.dp)
-                            ) {
-                                Surface(
-                                    color = if (isGridView) SageGreenContainer else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { isGridView = true }
-                                        .testTag("toggle_grid_view")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.GridView,
-                                            contentDescription = "Tampilan Grid",
-                                            tint = if (isGridView) EmeraldDeep else TextSecondaryMocha,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    color = if (!isGridView) SageGreenContainer else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { isGridView = false }
-                                        .testTag("toggle_list_view")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.ViewList,
-                                            contentDescription = "Tampilan List Garis",
-                                            tint = if (!isGridView) EmeraldDeep else TextSecondaryMocha,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
+                    KasirCategoryAndViewStrip(
+                        categories = uiState.categories,
+                        selectedKategori = uiState.selectedKategori,
+                        searchQuery = uiState.searchQuery,
+                        onSearchQueryChange = viewModel::onSearchQueryChange,
+                        totalMenuCount = uiState.menuCards.size,
+                        isGridView = isGridView,
+                        onSelectKategori = viewModel::onSelectKategori,
+                        onToggleView = { isGridView = it },
+                        showCountBadge = false,
+                        holdCount = uiState.holdOrders.size,
+                        onOpenHoldList = viewModel::openHoldListDialog,
+                        showLandscapeHoldButton = false
+                    )
 
                     MenuBrowserContent(
                         uiState = uiState,
                         isGridView = isGridView,
+                        isLandscape = false,
                         qtyByMenuId = qtyByMenuId,
-                        onMenuClick = { card ->
-                            val menu = card.menuWithResep
-                            val allowedIds = menu.allowedAddOns.map { it.id }.toSet()
-                            val menuSpecificAddOns = uiState.allAddOns.filter { it.addOn.id in allowedIds }
-                            if (!card.isTersedia) {
-                                viewModel.addItemToCart(menu, emptyList(), "")
-                            } else if (menu.menu.hasAddOn && menuSpecificAddOns.isNotEmpty()) {
-                                selectedMenuForAddOn = menu
-                            } else {
-                                viewModel.addItemToCart(menu, emptyList(), "")
-                            }
-                        },
+                        onMenuClick = onMenuCardClick,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                // Sticky Bottom Cart Summary Bar (Portrait)
                 PortraitStickyCartBar(
                     uiState = uiState,
                     onOpenCartSheet = { showCartSheet = true },
@@ -354,198 +245,51 @@ fun KasirScreen(
                 )
             }
         } else {
-            // MODE LANDSCAPE: Split View 60% Menu Kiri / 40% Keranjang Kanan
+            // MODE LANDSCAPE: Split-Pane Qilo POS (62% Menu Studio / 38% Active Order Dock)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // KOLOM KIRI (60% lebar): Pencarian, Filter Kategori, dan Grid/List Menu
                 Column(
                     modifier = Modifier
-                        .weight(0.60f)
-                        .fillMaxHeight()
+                        .weight(0.62f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = uiState.searchQuery,
-                            onValueChange = viewModel::onSearchQueryChange,
-                            placeholder = { Text("Cari menu kopi, non-kopi, makanan...") },
-                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Cari Menu", tint = TextSecondaryMocha) },
-                            trailingIcon = {
-                                if (uiState.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
-                                        Icon(Icons.Filled.Clear, contentDescription = "Hapus Pencarian")
-                                    }
-                                }
-                            },
-                            singleLine = true,
-                            shape = MaterialTheme.shapes.medium,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = CardSurfaceLight,
-                                unfocusedContainerColor = CardSurfaceLight,
-                                unfocusedBorderColor = OutlineWarm,
-                                focusedBorderColor = SageGreen
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("kasir_search_input")
-                        )
-
-                        OutlinedButton(
-                            onClick = { showHoldListDialog = true },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                            shape = MaterialTheme.shapes.medium,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = SageGreenContainer,
-                                contentColor = EmeraldDeep
-                            ),
-                            border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.25f)),
-                            modifier = Modifier
-                                .height(52.dp)
-                                .testTag("open_hold_list_button")
-                        ) {
-                            BadgedBox(
-                                badge = {
-                                    if (uiState.holdOrders.isNotEmpty()) {
-                                        Badge(containerColor = SageGreen, contentColor = Color.White) {
-                                            Text("${uiState.holdOrders.size}")
-                                        }
-                                    }
-                                }
-                            ) {
-                                Icon(Icons.Filled.Bookmarks, contentDescription = "Daftar Hold", modifier = Modifier.size(20.dp))
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Hold", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            items(uiState.categories) { kat ->
-                                val isSelected = uiState.selectedKategori == kat
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { viewModel.onSelectKategori(kat) },
-                                    label = {
-                                        Text(
-                                            text = kat,
-                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(50),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = isSelected,
-                                        borderColor = Color.Transparent,
-                                        selectedBorderColor = SageGreen.copy(alpha = 0.45f)
-                                    ),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = WarmCreamSurface,
-                                        labelColor = EspressoDark,
-                                        selectedContainerColor = SageGreenContainer,
-                                        selectedLabelColor = EmeraldDeep
-                                    )
-                                )
-                            }
-                        }
-
-                        // Toggle Pilihan Tampilan Menu: Grid (2 Kolom) vs List Garis
-                        Surface(
-                            color = CardSurfaceLight,
-                            shape = MaterialTheme.shapes.small,
-                            border = BorderStroke(1.dp, OutlineWarm)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(2.dp)
-                            ) {
-                                Surface(
-                                    color = if (isGridView) SageGreenContainer else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { isGridView = true }
-                                        .testTag("toggle_grid_view")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.GridView,
-                                            contentDescription = "Tampilan Grid",
-                                            tint = if (isGridView) EmeraldDeep else TextSecondaryMocha,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    color = if (!isGridView) SageGreenContainer else Color.Transparent,
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { isGridView = false }
-                                        .testTag("toggle_list_view")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.ViewList,
-                                            contentDescription = "Tampilan List Garis",
-                                            tint = if (!isGridView) EmeraldDeep else TextSecondaryMocha,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
+                    KasirCategoryAndViewStrip(
+                        categories = uiState.categories,
+                        selectedKategori = uiState.selectedKategori,
+                        searchQuery = uiState.searchQuery,
+                        onSearchQueryChange = viewModel::onSearchQueryChange,
+                        totalMenuCount = uiState.menuCards.size,
+                        isGridView = isGridView,
+                        onSelectKategori = viewModel::onSelectKategori,
+                        onToggleView = { isGridView = it },
+                        showCountBadge = true,
+                        holdCount = uiState.holdOrders.size,
+                        onOpenHoldList = viewModel::openHoldListDialog,
+                        showLandscapeHoldButton = true
+                    )
 
                     MenuBrowserContent(
                         uiState = uiState,
                         isGridView = isGridView,
+                        isLandscape = true,
                         qtyByMenuId = qtyByMenuId,
-                        onMenuClick = { card ->
-                            val menu = card.menuWithResep
-                            val allowedIds = menu.allowedAddOns.map { it.id }.toSet()
-                            val menuSpecificAddOns = uiState.allAddOns.filter { it.addOn.id in allowedIds }
-                            if (!card.isTersedia) {
-                                viewModel.addItemToCart(menu, emptyList(), "")
-                            } else if (menu.menu.hasAddOn && menuSpecificAddOns.isNotEmpty()) {
-                                selectedMenuForAddOn = menu
-                            } else {
-                                viewModel.addItemToCart(menu, emptyList(), "")
-                            }
-                        },
+                        onMenuClick = onMenuCardClick,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                // KOLOM KANAN (40% lebar): Panel Keranjang & Pembayaran Sticky
                 CartAndPaymentPanel(
                     uiState = uiState,
                     viewModel = viewModel,
                     onOpenHoldInput = { showHoldInputDialog = true },
                     onEditCartItem = { item -> editingCartItem = item },
                     modifier = Modifier
-                        .weight(0.40f)
+                        .weight(0.38f)
                         .fillMaxHeight()
                 )
             }
@@ -558,7 +302,7 @@ fun KasirScreen(
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
-                    bottom = if (isPortrait) 84.dp else 16.dp
+                    bottom = if (isPortrait) 88.dp else 16.dp
                 )
         )
     }
@@ -568,13 +312,14 @@ fun KasirScreen(
         ModalBottomSheet(
             onDismissRequest = { showCartSheet = false },
             sheetState = sheetState,
-            containerColor = CardSurfaceLight
+            containerColor = CanvasWhite,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .imePadding()
-                    .heightIn(max = 540.dp)
+                    .heightIn(max = 580.dp)
             ) {
                 CartPanelContent(
                     uiState = uiState,
@@ -640,14 +385,14 @@ fun KasirScreen(
         )
     }
 
-    if (showHoldListDialog) {
+    if (uiState.isHoldListDialogOpen) {
         HoldOrderListDialog(
             holdOrders = uiState.holdOrders,
             canDeleteHold = !uiState.isKaryawanMode,
-            onDismiss = { showHoldListDialog = false },
+            onDismiss = viewModel::dismissHoldListDialog,
             onResume = { hold ->
                 viewModel.resumeHoldOrder(hold)
-                showHoldListDialog = false
+                viewModel.dismissHoldListDialog()
             },
             onDelete = { hold ->
                 viewModel.deleteHoldOrder(hold)
@@ -665,46 +410,361 @@ fun KasirScreen(
 }
 
 @Composable
+private fun KasirCategoryAndViewStrip(
+    categories: List<String>,
+    selectedKategori: String,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    totalMenuCount: Int,
+    isGridView: Boolean,
+    onSelectKategori: (String) -> Unit,
+    onToggleView: (Boolean) -> Unit,
+    showCountBadge: Boolean,
+    holdCount: Int,
+    onOpenHoldList: () -> Unit,
+    showLandscapeHoldButton: Boolean
+) {
+    var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isNotEmpty()) {
+            isSearchExpanded = true
+        }
+    }
+
+    LaunchedEffect(isSearchExpanded) {
+        if (isSearchExpanded) {
+            focusRequester.requestFocus()
+        }
+    }
+
+    BackHandler(enabled = isSearchExpanded) {
+        onSearchQueryChange("")
+        focusManager.clearFocus()
+        isSearchExpanded = false
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AnimatedContent(
+            targetState = isSearchExpanded,
+            transitionSpec = {
+                (fadeIn() + expandHorizontally(expandFrom = Alignment.End)) togetherWith
+                    (fadeOut() + shrinkHorizontally(shrinkTowards = Alignment.End))
+            },
+            label = "kasir_category_search_switcher",
+            modifier = Modifier.weight(1f)
+        ) { expanded ->
+            if (expanded) {
+                Surface(
+                    color = CanvasWhite,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.5.dp, EmeraldPrimary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(start = 12.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "Cari Menu",
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Cari menu...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = InkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = InkDark,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                cursorBrush = SolidColor(EmeraldPrimary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focusRequester)
+                                    .testTag("kasir_search_input")
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onSearchQueryChange("") },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = "Hapus Pencarian",
+                                    tint = InkMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = {
+                                onSearchQueryChange("")
+                                focusManager.clearFocus()
+                                isSearchExpanded = false
+                            },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("close_search_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Tutup Pencarian",
+                                tint = InkDark,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            } else {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(categories) { kat ->
+                        val isSelected = selectedKategori == kat
+                        val bgColor by animateColorAsState(
+                            targetValue = if (isSelected) EmeraldPrimary else CanvasWhite,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "cat_bg"
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = if (isSelected) Color.White else InkDark,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "cat_text"
+                        )
+                        Surface(
+                            onClick = { onSelectKategori(kat) },
+                            shape = RoundedCornerShape(50),
+                            color = bgColor,
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.heightIn(min = 40.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = kat,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = textColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showCountBadge && !isSearchExpanded) {
+            Surface(
+                color = NeutralChipSurface,
+                shape = RoundedCornerShape(50),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Text(
+                    text = "$totalMenuCount item",
+                    fontFamily = JetBrainsMonoFamily,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkMuted,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+
+        Surface(
+            color = CanvasWhite,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(3.dp)
+            ) {
+                Surface(
+                    color = if (isSearchExpanded) MintContainer else Color.Transparent,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable {
+                            if (isSearchExpanded) {
+                                onSearchQueryChange("")
+                                focusManager.clearFocus()
+                                isSearchExpanded = false
+                            } else {
+                                isSearchExpanded = true
+                            }
+                        }
+                        .testTag("toggle_search_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Search,
+                            contentDescription = "Cari Menu",
+                            tint = if (isSearchExpanded) EmeraldDeep else InkMuted,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    color = MintContainer,
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { onToggleView(!isGridView) }
+                        .testTag(if (isGridView) "toggle_list_view" else "toggle_grid_view")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isGridView) Icons.Filled.GridView else Icons.Filled.ViewList,
+                            contentDescription = if (isGridView) "Ganti ke Tampilan List" else "Ganti ke Tampilan Grid",
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showLandscapeHoldButton) {
+            Surface(
+                onClick = onOpenHoldList,
+                shape = RoundedCornerShape(12.dp),
+                color = if (holdCount > 0) MintContainer else CanvasWhite,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (holdCount > 0) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .size(46.dp)
+                    .testTag("open_hold_list_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    BadgedBox(
+                        badge = {
+                            if (holdCount > 0) {
+                                Badge(
+                                    containerColor = EmeraldPrimary,
+                                    contentColor = Color.White
+                                ) {
+                                    Text(
+                                        text = "$holdCount",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Bookmarks,
+                            contentDescription = "Daftar Hold",
+                            tint = if (holdCount > 0) EmeraldDeep else InkDark,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MenuBrowserContent(
     uiState: KasirUiState,
     isGridView: Boolean,
+    isLandscape: Boolean,
     qtyByMenuId: Map<Long, Int>,
     onMenuClick: (MenuCardUi) -> Unit,
     modifier: Modifier = Modifier
 ) {
     if (uiState.menuCards.isEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(WarmCreamSurface, MaterialTheme.shapes.large),
-            contentAlignment = Alignment.Center
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = CanvasWhite,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    imageVector = Icons.Filled.Coffee,
-                    contentDescription = null,
-                    tint = TextSecondaryMocha,
-                    modifier = Modifier.size(48.dp)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(MintContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Coffee,
+                        contentDescription = null,
+                        tint = EmeraldDeep,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "Menu tidak ditemukan",
                     style = MaterialTheme.typography.titleMedium,
-                    color = EspressoDark
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
                 )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Coba kata kunci lain atau tambah menu di tab Menu.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryMocha
+                    color = InkMuted,
+                    textAlign = TextAlign.Center
                 )
             }
         }
     } else if (isGridView) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = if (isLandscape) GridCells.Adaptive(minSize = 180.dp) else GridCells.Fixed(2),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 12.dp),
+            contentPadding = PaddingValues(bottom = 14.dp),
             modifier = modifier.fillMaxSize()
         ) {
             items(uiState.menuCards, key = { it.menuWithResep.menu.id }) { card ->
@@ -716,24 +776,17 @@ private fun MenuBrowserContent(
             }
         }
     } else {
-        Surface(
-            color = CardSurfaceLight,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, OutlineWarm),
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = modifier.fillMaxSize()
         ) {
-            LazyColumn(
-                contentPadding = PaddingValues(vertical = 4.dp),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                items(uiState.menuCards, key = { it.menuWithResep.menu.id }) { card ->
-                    MenuListRow(
-                        card = card,
-                        qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
-                        onClick = { onMenuClick(card) }
-                    )
-                    HorizontalDivider(color = OutlineWarm.copy(alpha = 0.7f), thickness = 0.8.dp)
-                }
+            items(uiState.menuCards, key = { it.menuWithResep.menu.id }) { card ->
+                MenuListRow(
+                    card = card,
+                    qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
+                    onClick = { onMenuClick(card) }
+                )
             }
         }
     }
@@ -751,128 +804,130 @@ private fun PortraitStickyCartBar(
     Surface(
         color = CanvasWhite,
         tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("portrait_cart_bar")
     ) {
-        Surface(
-            color = CardSurfaceLight,
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, OutlineWarm),
-            shadowElevation = 2.dp,
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable(enabled = hasItems, onClick = onOpenCartSheet)
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
-                            .testTag("open_cart_sheet_button"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        BadgedBox(
-                            badge = {
-                                if (totalQty > 0) {
-                                    Badge(containerColor = SageGreen, contentColor = Color.White) {
-                                        Text("$totalQty")
-                                    }
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.ShoppingBag,
-                                contentDescription = "Keranjang",
-                                tint = if (hasItems) SageGreen else TextSecondaryMocha,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (hasItems) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(enabled = hasItems, onClick = onOpenCartSheet)
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .testTag("open_cart_sheet_button"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                BadgedBox(
+                    badge = {
+                        if (totalQty > 0) {
+                            Badge(containerColor = EmeraldPrimary, contentColor = Color.White) {
                                 Text(
-                                    text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
+                                    text = "$totalQty",
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
-                                    color = SageGreen,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = if (uiState.namaPelangganAktif.isNotBlank()) {
-                                        "$totalQty item • ${uiState.namaPelangganAktif}"
-                                    } else {
-                                        "$totalQty item • Ketuk untuk lihat"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondaryMocha,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            } else {
-                                Text(
-                                    text = "Keranjang Kosong",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = EspressoDark
-                                )
-                                Text(
-                                    text = "Ketuk menu di atas untuk memesan",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondaryMocha,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
-                        }
-                        if (hasItems) {
-                            Icon(
-                                imageVector = Icons.Filled.ExpandLess,
-                                contentDescription = "Buka keranjang",
-                                tint = SageGreen
-                            )
                         }
                     }
-
-                    Button(
-                        onClick = onOrderClick,
-                        enabled = hasItems,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SageGreen,
-                            contentColor = Color.White,
-                            disabledContainerColor = SageGreen.copy(alpha = 0.7f),
-                            disabledContentColor = Color.White.copy(alpha = 0.9f)
-                        ),
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                ) {
+                    Box(
                         modifier = Modifier
-                            .height(48.dp)
-                            .testTag("order_button")
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (hasItems) MintContainer else NeutralChipSurface),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Filled.ShoppingCartCheckout, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "ORDER",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp
+                        Icon(
+                            imageVector = Icons.Filled.ShoppingBag,
+                            contentDescription = "Keranjang",
+                            tint = if (hasItems) EmeraldDeep else InkMuted,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
+                Column(modifier = Modifier.weight(1f)) {
+                    if (hasItems) {
+                        Text(
+                            text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp,
+                            color = EmeraldPrimary,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (uiState.namaPelangganAktif.isNotBlank()) {
+                                "$totalQty item • ${uiState.namaPelangganAktif}"
+                            } else {
+                                "$totalQty item • Ketuk untuk lihat"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = "Keranjang Kosong",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark
+                        )
+                        Text(
+                            text = "Ketuk menu di atas untuk memesan",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (hasItems) {
+                    Icon(
+                        imageVector = Icons.Filled.ExpandLess,
+                        contentDescription = "Buka keranjang",
+                        tint = EmeraldDeep
+                    )
+                }
+            }
+
+            Button(
+                onClick = onOrderClick,
+                enabled = hasItems,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White,
+                    disabledContainerColor = EmeraldPrimary.copy(alpha = 0.45f),
+                    disabledContentColor = Color.White.copy(alpha = 0.85f)
+                ),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("order_button")
+            ) {
+                Icon(Icons.Filled.ShoppingCartCheckout, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "ORDER",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.6.sp
+                )
             }
         }
     }
-
+}
 
 @Composable
 private fun MenuGridCard(
@@ -883,130 +938,184 @@ private fun MenuGridCard(
     val menu = card.menuWithResep.menu
     val isAvailable = card.isTersedia
     val inCart = qtyInCart > 0
+    val hasVariants = menu.hasAddOn && card.menuWithResep.allowedAddOns.isNotEmpty()
+    val containerColor by animateColorAsState(
+        targetValue = if (inCart) MintContainer.copy(alpha = 0.72f) else CanvasWhite,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "grid_card_bg"
+    )
 
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(144.dp)
+            .heightIn(min = 154.dp)
             .alpha(if (isAvailable) 1f else 0.62f)
             .clickable(onClick = onClick)
             .testTag("menu_card_${menu.id}"),
-        colors = CardDefaults.cardColors(
-            containerColor = if (inCart) SageGreenContainer else CardSurfaceLight
-        ),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(
             width = if (inCart) 1.5.dp else 1.dp,
             color = when {
-                inCart -> SageGreen.copy(alpha = 0.5f)
-                isAvailable -> OutlineWarm
-                else -> TerracottaRed.copy(alpha = 0.4f)
+                inCart -> EmeraldPrimary
+                isAvailable -> MaterialTheme.colorScheme.outlineVariant
+                else -> TerracottaRed.copy(alpha = 0.45f)
             }
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (inCart) 2.dp else 0.dp),
         shape = RoundedCornerShape(16.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    color = if (inCart) Color.White.copy(alpha = 0.85f) else WarmCreamSurface,
-                    shape = RoundedCornerShape(50)
-                ) {
-                    Text(
-                        text = menu.kategori,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondaryMocha,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (inCart) {
-                        Surface(
-                            color = SageGreen,
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Text(
-                                text = "${qtyInCart}x",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                            )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Aksen garis atas penanda item aktif di keranjang
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .background(
+                        when {
+                            inCart -> EmeraldPrimary
+                            !isAvailable -> TerracottaRed.copy(alpha = 0.6f)
+                            else -> Color.Transparent
                         }
-                    }
+                    )
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Surface(
-                        color = if (isAvailable) {
-                            if (inCart) Color.White.copy(alpha = 0.85f) else SageGreenContainer
-                        } else TerracottaContainer,
+                        color = if (inCart) CanvasWhite.copy(alpha = 0.9f) else NeutralChipSurface,
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = if (isAvailable) "Tersedia" else "Stok Habis",
+                            text = menu.kategori,
                             style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isAvailable) EmeraldDeep else TerracottaRed,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                }
-            }
 
-            Text(
-                text = menu.nama,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = EspressoDark,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Text(
-                    text = CurrencyFormatter.formatRupiah(menu.hargaJual),
-                    fontFamily = JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    color = SageGreen
-                )
-                if (menu.isProdukJadi && isAvailable) {
-                    val isLow = card.sisaPorsiMaks <= menu.stokMinimumLangsung.toInt()
-                    Surface(
-                        color = if (isLow) AmberWarningContainer else WarmCreamSurface,
-                        shape = RoundedCornerShape(50)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Stok ${card.sisaPorsiMaks} pcs",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isLow) AmberWarning else TextSecondaryMocha,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
+                        if (inCart) {
+                            Surface(
+                                color = EmeraldPrimary,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = "${qtyInCart}x",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        } else {
+                            Surface(
+                                color = if (isAvailable) MintContainer else TerracottaContainer,
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Text(
+                                    text = if (isAvailable) "Tersedia" else "Stok Habis",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isAvailable) EmeraldDeep else TerracottaRed,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
                     }
-                } else if (isAvailable && card.sisaPorsiMaks in 1..5) {
-                    Surface(
-                        color = AmberWarningContainer,
-                        shape = RoundedCornerShape(50)
-                    ) {
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = menu.nama,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (hasVariants) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Tune,
+                                contentDescription = null,
+                                tint = CaramelAccent,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "Pilih varian",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CaramelAccent,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
                         Text(
-                            text = "Sisa ${card.sisaPorsiMaks}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = AmberWarning,
+                            text = CurrencyFormatter.formatRupiah(menu.hargaJual),
+                            fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            fontSize = 15.sp,
+                            color = EmeraldPrimary
                         )
+                        if (menu.isProdukJadi && isAvailable) {
+                            val isLow = card.sisaPorsiMaks <= menu.stokMinimumLangsung.toInt()
+                            Text(
+                                text = "Stok ${card.sisaPorsiMaks} pcs",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isLow) AmberWarning else InkMuted,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        } else if (isAvailable && card.sisaPorsiMaks in 1..5) {
+                            Text(
+                                text = "Sisa ${card.sisaPorsiMaks} porsi",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberWarning,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+
+                    if (isAvailable) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(if (inCart) EmeraldPrimary else MintContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Tambah ${menu.nama}",
+                                tint = if (inCart) Color.White else EmeraldDeep,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1023,21 +1132,34 @@ private fun MenuListRow(
     val menu = card.menuWithResep.menu
     val isAvailable = card.isTersedia
     val inCart = qtyInCart > 0
-    val isLowProdukJadi = menu.isProdukJadi && isAvailable && card.sisaPorsiMaks <= menu.stokMinimumLangsung.toInt()
+    val hasVariants = menu.hasAddOn && card.menuWithResep.allowedAddOns.isNotEmpty()
 
-    Row(
+    Surface(
+        onClick = onClick,
+        color = if (inCart) MintContainer.copy(alpha = 0.65f) else CanvasWhite,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(
+            width = if (inCart) 1.5.dp else 1.dp,
+            color = when {
+                inCart -> EmeraldPrimary
+                isAvailable -> MaterialTheme.colorScheme.outlineVariant
+                else -> TerracottaRed.copy(alpha = 0.4f)
+            }
+        ),
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (inCart) SageGreenContainer else Color.Transparent)
-            .alpha(if (isAvailable) 1f else 0.6f)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("menu_list_row_${menu.id}"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+            .alpha(if (isAvailable) 1f else 0.62f)
+            .testTag("menu_list_row_${menu.id}")
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
@@ -1045,18 +1167,19 @@ private fun MenuListRow(
                     text = menu.nama,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
-                    color = EspressoDark,
+                    color = InkDark,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 if (inCart) {
                     Surface(
-                        color = SageGreen,
+                        color = EmeraldPrimary,
                         shape = RoundedCornerShape(50)
                     ) {
                         Text(
                             text = "${qtyInCart}x",
+                            fontFamily = JetBrainsMonoFamily,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -1064,54 +1187,49 @@ private fun MenuListRow(
                         )
                     }
                 }
-            }
-            Text(
-                text = buildString {
-                    append(menu.kategori)
-                    if (menu.isProdukJadi) {
-                        append(" • Produk Jadi")
-                        if (isAvailable) {
-                            append(" • Stok ${card.sisaPorsiMaks} pcs")
-                        }
-                    } else if (isAvailable && card.sisaPorsiMaks in 1..5) {
-                        append(" • Sisa ${card.sisaPorsiMaks}")
+                if (hasVariants) {
+                    Surface(
+                        color = CaramelContainer,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = "Varian",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CaramelAccent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
                     }
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = if (isLowProdukJadi || (!menu.isProdukJadi && isAvailable && card.sisaPorsiMaks in 1..5)) {
-                    AmberWarning
-                } else {
-                    TextSecondaryMocha
                 }
-            )
-        }
+            }
 
-        Surface(
-            color = if (isAvailable) {
-                if (inCart) Color.White.copy(alpha = 0.85f) else SageGreenContainer
-            } else TerracottaContainer,
-            shape = RoundedCornerShape(50)
-        ) {
+            Surface(
+                color = if (isAvailable) {
+                    if (inCart) CanvasWhite.copy(alpha = 0.9f) else MintContainer
+                } else TerracottaContainer,
+                shape = RoundedCornerShape(50)
+            ) {
+                Text(
+                    text = if (isAvailable) "Tersedia" else "Habis",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isAvailable) EmeraldDeep else TerracottaRed,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
             Text(
-                text = if (isAvailable) "Tersedia" else "Habis",
-                style = MaterialTheme.typography.labelSmall,
+                text = CurrencyFormatter.formatRupiah(menu.hargaJual),
+                fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                color = if (isAvailable) EmeraldDeep else TerracottaRed,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                fontSize = 14.sp,
+                color = EmeraldPrimary,
+                textAlign = TextAlign.End,
+                modifier = Modifier.width(96.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-
-        Text(
-            text = CurrencyFormatter.formatRupiah(menu.hargaJual),
-            fontFamily = JetBrainsMonoFamily,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            color = SageGreen,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(96.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 
@@ -1125,10 +1243,10 @@ private fun CartAndPaymentPanel(
 ) {
     Surface(
         modifier = modifier,
-        color = CardSurfaceLight,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, OutlineWarm),
-        tonalElevation = 2.dp
+        color = CanvasWhite,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp
     ) {
         CartPanelContent(
             uiState = uiState,
@@ -1151,79 +1269,169 @@ private fun CartPanelContent(
     onCloseSheet: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val totalQty = uiState.cartItems.sumOf { it.qty }
+    val hasItems = uiState.cartItems.isNotEmpty()
+
     Column(modifier = modifier) {
-        // Header Keranjang & Hold Actions
-        Row(
+        // Header Dock Pesanan Aktif Qilo POS
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SubtleGrayBg)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Keranjang Pesanan",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = EspressoDark
-                )
-                if (uiState.namaPelangganAktif.isNotBlank()) {
-                    Text(
-                        text = "Open Bill: ${uiState.namaPelangganAktif}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = SageGreen,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onOpenHoldInput,
-                    enabled = uiState.cartItems.isNotEmpty(),
-                    modifier = Modifier.testTag("hold_order_button")
-                ) {
-                    Icon(
-                        Icons.Filled.BookmarkAdd,
-                        contentDescription = "Simpan Hold Order",
-                        tint = if (uiState.cartItems.isNotEmpty()) SageGreen else TextSecondaryMocha.copy(alpha = 0.4f)
-                    )
-                }
-
-                IconButton(
-                    onClick = viewModel::clearCart,
-                    enabled = uiState.cartItems.isNotEmpty(),
-                    modifier = Modifier.testTag("clear_cart_button")
-                ) {
-                    Icon(
-                        Icons.Filled.DeleteSweep,
-                        contentDescription = "Kosongkan Keranjang",
-                        tint = if (uiState.cartItems.isNotEmpty()) TerracottaRed else TextSecondaryMocha.copy(alpha = 0.4f)
-                    )
-                }
-
-                if (onCloseSheet != null) {
-                    IconButton(onClick = onCloseSheet) {
-                        Icon(
-                            Icons.Filled.Close,
-                            contentDescription = "Tutup Keranjang",
-                            tint = EspressoDark
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            MintContainer.copy(alpha = 0.65f),
+                            CanvasWhite
                         )
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(EmeraldPrimary),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ReceiptLong,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Pesanan Aktif",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = InkDark
+                            )
+                            AnimatedVisibility(
+                                visible = totalQty > 0,
+                                enter = fadeIn(),
+                                exit = fadeOut()
+                            ) {
+                                Surface(
+                                    color = EmeraldPrimary,
+                                    shape = RoundedCornerShape(50)
+                                ) {
+                                    Text(
+                                        text = "$totalQty item",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (uiState.namaPelangganAktif.isNotBlank()) {
+                            Text(
+                                text = "Open Bill: ${uiState.namaPelangganAktif}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldDeep,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            Text(
+                                text = if (hasItems) "Siap diproses ke pembayaran" else "Pilih menu untuk memulai",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = if (hasItems) MintContainer else NeutralChipSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("hold_order_button")
+                    ) {
+                        IconButton(
+                            onClick = onOpenHoldInput,
+                            enabled = hasItems,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.BookmarkAdd,
+                                contentDescription = "Simpan Hold Order",
+                                tint = if (hasItems) EmeraldDeep else InkMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = if (hasItems) TerracottaContainer else NeutralChipSurface,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("clear_cart_button")
+                    ) {
+                        IconButton(
+                            onClick = viewModel::clearCart,
+                            enabled = hasItems,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteSweep,
+                                contentDescription = "Kosongkan Keranjang",
+                                tint = if (hasItems) TerracottaRed else InkMuted.copy(alpha = 0.4f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+
+                    if (onCloseSheet != null) {
+                        IconButton(onClick = onCloseSheet) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Tutup Keranjang",
+                                tint = InkDark
+                            )
+                        }
                     }
                 }
             }
         }
 
-        HorizontalDivider(color = OutlineWarm)
+        HorizontalDivider(color = BorderLight)
 
         // Daftar Item Keranjang
         Box(
             modifier = Modifier
                 .weight(1f, fill = onCloseSheet == null)
                 .fillMaxWidth()
+                .background(SubtleGrayBg.copy(alpha = 0.55f))
         ) {
-            if (uiState.cartItems.isEmpty()) {
+            if (!hasItems) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1236,19 +1444,22 @@ private fun CartPanelContent(
                         contentDescription = "Ilustrasi kasir kosong",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(width = 160.dp, height = 110.dp)
-                            .clip(MaterialTheme.shapes.medium)
+                            .size(width = 160.dp, height = 108.dp)
+                            .clip(RoundedCornerShape(16.dp))
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "Keranjang masih kosong",
                         style = MaterialTheme.typography.titleSmall,
-                        color = EspressoDark
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark
                     )
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Ketuk menu di sebelah kiri untuk mulai pesanan.",
+                        text = "Ketuk menu di panel kiri untuk menambahkan pesanan.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha
+                        color = InkMuted,
+                        textAlign = TextAlign.Center
                     )
                 }
             } else {
@@ -1256,7 +1467,8 @@ private fun CartPanelContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (onCloseSheet == null) Modifier.fillMaxHeight() else Modifier.heightIn(max = 320.dp)),
-                    contentPadding = PaddingValues(vertical = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(uiState.cartItems, key = { it.lineId }) { item ->
                         CartItemRow(
@@ -1266,64 +1478,98 @@ private fun CartPanelContent(
                             onDecrement = { viewModel.decrementCartItem(item.lineId) },
                             onRemove = { viewModel.removeCartItem(item.lineId) }
                         )
-                        HorizontalDivider(
-                            color = OutlineWarm.copy(alpha = 0.7f),
-                            thickness = 0.8.dp
-                        )
                     }
                 }
             }
         }
 
-        HorizontalDivider(color = OutlineWarm)
+        HorizontalDivider(color = BorderLight)
 
         // Tipe Pesanan (Dine-In / Take Away / Delivery) + No. Meja
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CardSurfaceLight)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .background(CanvasWhite)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                color = SubtleGrayBg,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
-                OrderType.entries.forEach { orderType ->
-                    val selected = uiState.tipePesanan == orderType
-                    Surface(
-                        onClick = { viewModel.onTipePesananChange(orderType) },
-                        shape = RoundedCornerShape(50),
-                        color = if (selected) SageGreenContainer else WarmCreamSurface,
-                        border = BorderStroke(1.dp, if (selected) SageGreen else OutlineWarm),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(34.dp)
-                            .testTag("cart_order_type_${orderType.name}")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = orderType.label,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) EmeraldDeep else EspressoDark,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OrderType.entries.forEach { orderType ->
+                        val selected = uiState.tipePesanan == orderType
+                        val icon = when (orderType) {
+                            OrderType.DINE_IN -> Icons.Filled.Restaurant
+                            OrderType.TAKE_AWAY -> Icons.Filled.TakeoutDining
+                            OrderType.DELIVERY -> Icons.Filled.DeliveryDining
+                        }
+                        Surface(
+                            onClick = { viewModel.onTipePesananChange(orderType) },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (selected) EmeraldPrimary else Color.Transparent,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .testTag("cart_order_type_${orderType.name}")
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = if (selected) Color.White else InkMuted,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = orderType.label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) Color.White else InkDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
             }
+
             if (uiState.tipePesanan == OrderType.DINE_IN) {
                 val focusManager = LocalFocusManager.current
                 OutlinedTextField(
                     value = uiState.nomorMejaInput,
                     onValueChange = viewModel::onNomorMejaChange,
-                    placeholder = { Text("No. Meja (opsional, misal: 04)", fontSize = 12.sp) },
+                    placeholder = { Text("No. Meja (opsional, misal: 04)", fontSize = 12.sp, color = InkMuted) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.TableRestaurant,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = SubtleGrayBg,
+                        unfocusedContainerColor = SubtleGrayBg,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        focusedBorderColor = EmeraldPrimary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("cart_nomor_meja_input")
@@ -1331,9 +1577,9 @@ private fun CartPanelContent(
             }
         }
 
-        HorizontalDivider(color = OutlineWarm)
+        HorizontalDivider(color = BorderLight)
 
-        // BAGIAN TOTAL AKHIR & TOMBOL ORDER STICKY
+        // Footer Total & Tombol Konfirmasi Pesanan
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1342,24 +1588,43 @@ private fun CartPanelContent(
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             if (uiState.serviceChargeRupiah > 0L || uiState.pajakRupiah > 0L) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Subtotal",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = InkMuted
+                    )
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(uiState.subtotal),
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = InkDark
+                    )
+                }
                 if (uiState.serviceChargeRupiah > 0L) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "Service Charge",
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondaryMocha
+                            color = InkMuted
                         )
                         Text(
                             text = CurrencyFormatter.formatRupiah(uiState.serviceChargeRupiah),
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = EspressoDark
+                            color = InkDark
                         )
                     }
                 }
@@ -1367,57 +1632,63 @@ private fun CartPanelContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                            .padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             text = "Pajak",
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondaryMocha
+                            color = InkMuted
                         )
                         Text(
                             text = CurrencyFormatter.formatRupiah(uiState.pajakRupiah),
                             fontFamily = JetBrainsMonoFamily,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
-                            color = EspressoDark
+                            color = InkDark
                         )
                     }
                 }
+                HorizontalDivider(
+                    color = BorderLight.copy(alpha = 0.8f),
+                    modifier = Modifier.padding(vertical = 2.dp)
+                )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Total Akhir :",
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "Total Akhir",
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = EspressoDark
+                    color = InkDark
                 )
                 Text(
                     text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = 22.sp,
-                    color = SageGreen
+                    color = EmeraldPrimary
                 )
             }
 
+            Spacer(modifier = Modifier.height(2.dp))
+
             Button(
                 onClick = onOrderClick,
-                enabled = uiState.cartItems.isNotEmpty(),
+                enabled = hasItems,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = SageGreen,
+                    containerColor = EmeraldPrimary,
                     contentColor = Color.White,
-                    disabledContainerColor = SageGreen.copy(alpha = 0.7f),
-                    disabledContentColor = Color.White.copy(alpha = 0.9f)
+                    disabledContainerColor = EmeraldPrimary.copy(alpha = 0.45f),
+                    disabledContentColor = Color.White.copy(alpha = 0.85f)
                 ),
-                shape = RoundedCornerShape(50),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
@@ -1429,7 +1700,7 @@ private fun CartPanelContent(
                     text = "Konfirmasi Pesanan",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.4.sp,
+                    letterSpacing = 0.3.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1446,133 +1717,141 @@ private fun CartItemRow(
     onDecrement: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    Surface(
+        color = CanvasWhite,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        // Bagian Kiri (Rata Kiri): Nama Item (+ varian kecil) & 1 Nominal Total Harga Item
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = item.menuWithResep.menu.nama,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = EspressoDark,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (item.addOnsSummary.isNotBlank()) {
-                Text(
-                    text = "+ ${item.addOnsSummary}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = CaramelAccent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (item.catatan.isNotBlank()) {
-                Text(
-                    text = "Catatan: ${item.catatan}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondaryMocha,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = CurrencyFormatter.formatRupiah(item.subtotal),
-                fontFamily = JetBrainsMonoFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = EspressoDark
-            )
-        }
-
-        // Bagian Tengah: Tombol Edit Varian/Add-on + Kontrol Quantity Ringkas (- qty +)
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clickable(onClick = onEdit)
-                    .testTag("edit_cart_item_${item.lineId}"),
-                shape = RoundedCornerShape(7.dp),
-                color = CaramelContainer,
-                border = BorderStroke(1.dp, CaramelAccent.copy(alpha = 0.45f))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Edit,
-                        contentDescription = "Edit varian atau add-on",
-                        tint = CaramelAccent,
-                        modifier = Modifier.size(16.dp)
+                Text(
+                    text = item.menuWithResep.menu.nama,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (item.addOnsSummary.isNotBlank()) {
+                    Text(
+                        text = "+ ${item.addOnsSummary}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CaramelAccent,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                }
+                if (item.catatan.isNotBlank()) {
+                    Text(
+                        text = "Catatan: ${item.catatan}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = CurrencyFormatter.formatRupiah(item.subtotal),
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = EmeraldPrimary
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onEdit)
+                        .testTag("edit_cart_item_${item.lineId}"),
+                    shape = RoundedCornerShape(8.dp),
+                    color = CaramelContainer,
+                    border = BorderStroke(1.dp, CaramelAccent.copy(alpha = 0.45f))
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Edit,
+                            contentDescription = "Edit varian atau add-on",
+                            tint = CaramelAccent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onDecrement),
+                    shape = RoundedCornerShape(8.dp),
+                    color = NeutralChipSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Remove,
+                            contentDescription = "Kurangi",
+                            tint = InkDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "${item.qty}",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    color = InkDark,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(24.dp)
+                )
+
+                Surface(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onIncrement),
+                    shape = RoundedCornerShape(8.dp),
+                    color = EmeraldPrimary
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Tambah",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
-            Surface(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clickable(onClick = onDecrement),
-                shape = RoundedCornerShape(7.dp),
-                color = WarmCreamSurface,
-                border = BorderStroke(1.dp, OutlineWarm)
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.size(34.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Remove,
-                        contentDescription = "Kurangi",
-                        tint = EspressoDark,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.Delete,
+                    contentDescription = "Hapus item",
+                    tint = TerracottaRed,
+                    modifier = Modifier.size(18.dp)
+                )
             }
-
-            Text(
-                text = "${item.qty}",
-                fontFamily = JetBrainsMonoFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                color = EspressoDark,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-
-            Surface(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clickable(onClick = onIncrement),
-                shape = RoundedCornerShape(7.dp),
-                color = SageGreen
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = "Tambah",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-        }
-
-        // Bagian Pojok Kanan: Ikon Hapus Merah
-        IconButton(
-            onClick = onRemove,
-            modifier = Modifier.size(34.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Delete,
-                contentDescription = "Hapus item",
-                tint = TerracottaRed,
-                modifier = Modifier.size(18.dp)
-            )
         }
     }
 }
@@ -1597,14 +1876,40 @@ private fun AddOnSelectionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        shape = RoundedCornerShape(20.dp),
         title = {
-            Column {
-                Text(menuWithResep.menu.nama, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "Harga dasar: ${CurrencyFormatter.formatRupiah(menuWithResep.menu.hargaJual)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryMocha
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MintContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Tune,
+                        contentDescription = null,
+                        tint = EmeraldDeep,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column {
+                    Text(
+                        text = menuWithResep.menu.nama,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark
+                    )
+                    Text(
+                        text = "Harga dasar: ${CurrencyFormatter.formatRupiah(menuWithResep.menu.hargaJual)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkMuted
+                    )
+                }
             }
         },
         text = {
@@ -1619,13 +1924,14 @@ private fun AddOnSelectionDialog(
                     Text(
                         text = "Menu ini tidak memiliki pilihan varian / add-on.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha
+                        color = InkMuted
                     )
                 } else {
                     Text(
-                        text = "Pilih Varian / Add-on:",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = EspressoDark
+                        text = "Pilih Varian / Add-on",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark
                     )
 
                     allAddOns.forEach { addOnWithResep ->
@@ -1640,6 +1946,7 @@ private fun AddOnSelectionDialog(
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable(enabled = isSelected || canAdd) {
                                     if (isSelected) {
                                         selectedAddOns.removeAll { it.addOn.id == addOnWithResep.addOn.id }
@@ -1647,9 +1954,12 @@ private fun AddOnSelectionDialog(
                                         selectedAddOns.add(addOnWithResep)
                                     }
                                 },
-                            shape = MaterialTheme.shapes.small,
-                            color = if (isSelected) CaramelContainer else WarmCreamSurface,
-                            border = BorderStroke(1.dp, if (isSelected) CaramelAccent else OutlineWarm)
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) MintContainer.copy(alpha = 0.7f) else SubtleGrayBg,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
+                            )
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1671,7 +1981,7 @@ private fun AddOnSelectionDialog(
                                         text = addOnWithResep.addOn.nama,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isSelected || canAdd) EspressoDark else TextSecondaryMocha.copy(alpha = 0.5f)
+                                        color = if (isSelected || canAdd) InkDark else InkMuted.copy(alpha = 0.5f)
                                     )
                                     if (!canAdd && !isSelected) {
                                         Text(
@@ -1686,7 +1996,7 @@ private fun AddOnSelectionDialog(
                                     fontFamily = JetBrainsMonoFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = CaramelAccent
+                                    color = EmeraldPrimary
                                 )
                             }
                         }
@@ -1699,6 +2009,7 @@ private fun AddOnSelectionDialog(
                     label = { Text("Catatan singkat (opsional)") },
                     placeholder = { Text("Misal: Less sugar, es sedikit") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1706,10 +2017,14 @@ private fun AddOnSelectionDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(selectedAddOns.toList(), catatan) },
-                colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.height(48.dp)
             ) {
-                Text("$confirmButtonLabel • ${CurrencyFormatter.formatRupiah(totalPerUnit)}")
+                Text(
+                    text = "$confirmButtonLabel • ${CurrencyFormatter.formatRupiah(totalPerUnit)}",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
@@ -1729,13 +2044,41 @@ private fun HoldOrderInputDialog(
     var name by remember { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Simpan Open Bill (Hold Order)") },
+        containerColor = CanvasWhite,
+        shape = RoundedCornerShape(20.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MintContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.BookmarkAdd,
+                        contentDescription = null,
+                        tint = EmeraldDeep,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    text = "Simpan Open Bill",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Masukkan nama pelanggan atau nomor meja untuk melanjutkan pembayaran nanti:",
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryMocha
+                    color = InkMuted
                 )
                 OutlinedTextField(
                     value = name,
@@ -1743,6 +2086,7 @@ private fun HoldOrderInputDialog(
                     label = { Text("Nama Pelanggan / No. Meja") },
                     placeholder = { Text("Misal: Meja 04 / Budi") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1750,9 +2094,11 @@ private fun HoldOrderInputDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(name) },
-                colors = ButtonDefaults.buttonColors(containerColor = CaramelAccent)
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.height(48.dp)
             ) {
-                Text("Simpan Hold")
+                Text("Simpan Hold", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1771,13 +2117,41 @@ private fun HoldOrderListDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Daftar Pesanan Di-Hold (${holdOrders.size})") },
+        containerColor = CanvasWhite,
+        shape = RoundedCornerShape(20.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MintContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bookmarks,
+                        contentDescription = null,
+                        tint = EmeraldDeep,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Text(
+                    text = "Daftar Pesanan Di-Hold (${holdOrders.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            }
+        },
         text = {
             if (holdOrders.isEmpty()) {
                 Text(
                     text = "Belum ada pesanan yang di-hold.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondaryMocha
+                    color = InkMuted
                 )
             } else {
                 LazyColumn(
@@ -1788,9 +2162,9 @@ private fun HoldOrderListDialog(
                 ) {
                     items(holdOrders, key = { it.id }) { hold ->
                         Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = WarmCreamSurface,
-                            border = BorderStroke(1.dp, OutlineWarm)
+                            shape = RoundedCornerShape(14.dp),
+                            color = SubtleGrayBg,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1804,22 +2178,25 @@ private fun HoldOrderListDialog(
                                         text = hold.namaPelangganAtauMeja,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
-                                        color = EspressoDark
+                                        color = InkDark
                                     )
                                     Text(
                                         text = CurrencyFormatter.formatDateTime(hold.waktuHold),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = TextSecondaryMocha
+                                        color = InkMuted
                                     )
                                     Text(
                                         text = CurrencyFormatter.formatRupiah(hold.totalEstimasi),
                                         fontFamily = JetBrainsMonoFamily,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
-                                        color = CaramelAccent
+                                        color = EmeraldPrimary
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     if (canDeleteHold) {
                                         IconButton(
                                             onClick = { onDelete(hold) },
@@ -1830,9 +2207,11 @@ private fun HoldOrderListDialog(
                                     }
                                     Button(
                                         onClick = { onResume(hold) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen)
+                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.height(40.dp)
                                     ) {
-                                        Text("Lanjut")
+                                        Text("Lanjut", fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }

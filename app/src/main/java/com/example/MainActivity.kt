@@ -43,6 +43,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Coffee
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
@@ -128,6 +129,7 @@ import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.InkDark
 import com.example.ui.theme.InkMuted
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.KopiKasirTheme
 import com.example.ui.theme.MintContainer
 import com.example.ui.theme.MintIndicator
@@ -143,7 +145,6 @@ import com.example.ui.viewmodel.PengaturanViewModel
 import com.example.ui.viewmodel.PeriodeFilter
 import com.example.ui.viewmodel.PosViewModelFactory
 import com.example.util.AppUpdateCoordinator
-import com.example.util.AppUpdateStartResult
 
 enum class PosNavTab(
     val label: String,
@@ -167,6 +168,11 @@ class MainActivity : FragmentActivity() {
             wasInBackground = false
             AppUpdateCoordinator.checkOnAppOpen(force = false)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdateCoordinator.resumePendingInstallIfReady(this)
     }
 
     override fun onStop() {
@@ -412,28 +418,20 @@ class MainActivity : FragmentActivity() {
                         AppUpdatePromptOverlay(
                             state = updateDialogState,
                             onUpdateNow = {
-                                when (val outcome = AppUpdateCoordinator.startUpdate(context)) {
-                                    is AppUpdateStartResult.DownloadStarted -> {
-                                        if (!outcome.isMandatory) {
-                                            Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                    is AppUpdateStartResult.FallbackBrowserOpened,
-                                    is AppUpdateStartResult.Failed -> {
-                                        val msg = when (outcome) {
-                                            is AppUpdateStartResult.FallbackBrowserOpened -> outcome.message
-                                            is AppUpdateStartResult.Failed -> outcome.message
-                                            else -> ""
-                                        }
-                                        if (msg.isNotBlank()) {
-                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                    is AppUpdateStartResult.PermissionRequired -> Unit
-                                }
+                                AppUpdateCoordinator.startUpdate(context)
                             },
                             onDismissLater = AppUpdateCoordinator::dismissOptionalUpdate,
-                            onRecheckMandatory = AppUpdateCoordinator::recheckMandatoryUpdate
+                            onRecheckMandatory = AppUpdateCoordinator::recheckMandatoryUpdate,
+                            onRetryDownload = {
+                                AppUpdateCoordinator.retryDownload(context)
+                            },
+                            onDismissError = AppUpdateCoordinator::dismissDownloadError,
+                            onOpenInstallPermissionSettings = {
+                                AppUpdateCoordinator.openInstallPermissionSettings(context)
+                            },
+                            onContinueInstall = {
+                                AppUpdateCoordinator.tryContinuePendingInstall(context)
+                            }
                         )
                     }
                 }
@@ -614,7 +612,9 @@ fun KopiKasirPosApp(
                                 storeName = "Qilo Pos Kasir",
                                 roleLabel = roleLabel,
                                 isKaryawanMode = isKaryawanMode,
-                                onModeClick = ::onOpenModeBadge
+                                holdCount = kasirState.holdOrders.size,
+                                onModeClick = ::onOpenModeBadge,
+                                onHoldClick = kasirViewModel::openHoldListDialog
                             )
                         }
                     },
@@ -1060,7 +1060,9 @@ private fun PortraitRoleStatusBar(
     storeName: String,
     roleLabel: String,
     isKaryawanMode: Boolean,
-    onModeClick: () -> Unit
+    holdCount: Int,
+    onModeClick: () -> Unit,
+    onHoldClick: () -> Unit
 ) {
     Surface(
         color = CanvasWhite,
@@ -1092,37 +1094,81 @@ private fun PortraitRoleStatusBar(
                         .testTag("topbar_fixed_brand_title")
                 )
 
-                Surface(
-                    onClick = onModeClick,
-                    shape = RoundedCornerShape(50),
-                    color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
-                    border = BorderStroke(
-                        1.dp,
-                        if (isKaryawanMode) AmberWarning.copy(alpha = 0.55f) else EmeraldPrimary.copy(alpha = 0.35f)
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .testTag("portrait_mode_switch_button")
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    Surface(
+                        onClick = onModeClick,
+                        shape = RoundedCornerShape(50),
+                        color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isKaryawanMode) AmberWarning.copy(alpha = 0.55f) else EmeraldPrimary.copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .testTag("portrait_mode_switch_button")
                     ) {
-                        Icon(
-                            imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
-                            contentDescription = null,
-                            tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Pemilik",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
+                                contentDescription = null,
+                                tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Pemilik",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onHoldClick,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (holdCount > 0) MintContainer else CanvasWhite,
+                        border = BorderStroke(
+                            1.dp,
+                            if (holdCount > 0) EmeraldPrimary.copy(alpha = 0.45f) else BorderLight
+                        ),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("open_hold_list_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            BadgedBox(
+                                badge = {
+                                    if (holdCount > 0) {
+                                        Badge(
+                                            containerColor = EmeraldPrimary,
+                                            contentColor = Color.White
+                                        ) {
+                                            Text(
+                                                text = "$holdCount",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Bookmarks,
+                                    contentDescription = "Daftar Pesanan Di-Hold",
+                                    tint = if (holdCount > 0) EmeraldDeep else InkDark,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
