@@ -1,3 +1,7 @@
+## v1.0.15 (2026-12-01)
+
+- Fitur baru: Menambahkan email verification dan sync logic
+
 ## v1.0.14 (2026-12-01)
 
 - Fitur baru: Mengimplementasikan email synchronization dan auth states
