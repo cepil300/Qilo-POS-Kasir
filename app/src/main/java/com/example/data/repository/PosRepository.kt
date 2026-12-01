@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import android.content.Context
 import com.example.data.local.dao.BahanBakuDao
 import com.example.data.local.dao.CheckoutLineRequest
 import com.example.data.local.dao.KaryawanDao
@@ -344,6 +345,36 @@ class PosRepository(
         savePengaturan(current.copy(lastSyncTime = timeMillis))
     }
 
+    suspend fun updateLocalUserEmail(newEmail: String) {
+        val cleanEmail = newEmail.trim()
+        if (cleanEmail.isBlank()) return
+        val current = getPengaturanOnce()
+        if (!current.userEmail.equals(cleanEmail, ignoreCase = true)) {
+            savePengaturan(current.copy(userEmail = cleanEmail))
+        }
+    }
+
+    suspend fun syncAuthEmailIfChanged(
+        context: Context? = null,
+        refreshFromServer: Boolean = false
+    ): String? {
+        val current = getPengaturanOnce()
+        if (current.userId.isBlank() || current.userId.startsWith("local-skip")) {
+            return null
+        }
+        val updatedEmail = SupabaseManager.syncAuthenticatedEmailIfChanged(
+            userId = current.userId,
+            currentProfileEmail = current.userEmail,
+            username = current.username,
+            context = context,
+            refreshFromServer = refreshFromServer
+        )
+        if (!updatedEmail.isNullOrBlank()) {
+            updateLocalUserEmail(updatedEmail)
+        }
+        return updatedEmail
+    }
+
     suspend fun syncCloudNow(): Result<Long> = withContext(syncScope.coroutineContext) {
         val current = getPengaturanOnce()
         if (current.userId.startsWith("local-skip")) {
@@ -351,6 +382,7 @@ class PosRepository(
                 IllegalStateException("Mode Skip Login lokal tidak terhubung ke cloud. Login dengan akun email untuk sinkronisasi.")
             )
         }
+        runCatching { syncAuthEmailIfChanged(refreshFromServer = true) }
         SupabaseManager.syncAllData(this@PosRepository)
     }
 
@@ -363,6 +395,7 @@ class PosRepository(
         ) {
             return null
         }
+        runCatching { syncAuthEmailIfChanged(refreshFromServer = true) }
         return syncCloudNow()
     }
 

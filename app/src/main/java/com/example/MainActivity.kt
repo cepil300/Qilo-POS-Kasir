@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
@@ -65,6 +66,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -127,6 +129,7 @@ import com.example.ui.screens.KasirScreen
 import com.example.ui.screens.MenuScreen
 import com.example.ui.screens.PaymentScreen
 import com.example.ui.screens.PengaturanScreen
+import com.example.ui.screens.ResetNewPasswordDialog
 import com.example.ui.screens.SwitchModeDialog
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -173,15 +176,12 @@ enum class PosNavTab(
 class MainActivity : FragmentActivity() {
 
     private var wasInBackground = false
-    private val pendingDeepLinkIntent = MutableStateFlow<Intent?>(null)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         try {
             setIntent(intent)
-            if (SupabaseManager.isPasswordRecoveryDeepLink(intent)) {
-                pendingDeepLinkIntent.value = Intent(intent)
-            }
+            SupabaseManager.processDeepLinkIntent(intent, applicationContext)
         } catch (e: Exception) {
             StartupCrashLogger.logException(applicationContext, "OnNewIntent", e)
         }
@@ -222,12 +222,12 @@ class MainActivity : FragmentActivity() {
         }
         super.onCreate(savedInstanceState)
 
-        try {
-            if (SupabaseManager.isPasswordRecoveryDeepLink(intent)) {
-                pendingDeepLinkIntent.value = Intent(intent)
+        if (savedInstanceState == null) {
+            try {
+                SupabaseManager.processDeepLinkIntent(intent, applicationContext)
+            } catch (e: Exception) {
+                StartupCrashLogger.logException(applicationContext, "OnCreateDeepLink", e)
             }
-        } catch (e: Exception) {
-            StartupCrashLogger.logException(applicationContext, "OnCreateDeepLink", e)
         }
 
         try {
@@ -287,19 +287,21 @@ class MainActivity : FragmentActivity() {
             var isBerandaStatusBarVisible by remember { mutableStateOf(false) }
             val isAuthenticatedCloud = pengaturan.userId.isNotBlank()
             var didStartupCloudSync by rememberSaveable(pengaturan.userId) { mutableStateOf(false) }
-            val incomingDeepLink by pendingDeepLinkIntent.collectAsStateWithLifecycle()
+            val isPasswordRecovery by SupabaseManager.isPasswordRecovery.collectAsStateWithLifecycle()
+            val isVerifyingRecoveryLink by SupabaseManager.isVerifyingRecoveryLink.collectAsStateWithLifecycle()
+            val passwordRecoveryError by SupabaseManager.passwordRecoveryError.collectAsStateWithLifecycle()
             val passwordRecoveryState by SupabaseManager.passwordRecoveryState.collectAsStateWithLifecycle()
+            val emailChangeFeedback by SupabaseManager.emailChangeFeedback.collectAsStateWithLifecycle()
+            val rootScope = rememberCoroutineScope()
 
-            LaunchedEffect(incomingDeepLink) {
-                incomingDeepLink?.let { linkIntent ->
-                    pendingDeepLinkIntent.value = null
-                    intent?.data = null
-                    try {
-                        SupabaseManager.handleDeepLink(linkIntent, context)
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        StartupCrashLogger.logException(context, "HandleDeepLink", e)
+            LaunchedEffect(emailChangeFeedback) {
+                emailChangeFeedback?.let { feedback ->
+                    Toast.makeText(context, feedback, Toast.LENGTH_LONG).show()
+                    SupabaseManager.consumeEmailChangeFeedback()
+                    launch(Dispatchers.IO) {
+                        runCatching {
+                            repository.syncAuthEmailIfChanged(context = context, refreshFromServer = true)
+                        }
                     }
                 }
             }
@@ -394,8 +396,8 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
-            LaunchedEffect(passwordRecoveryState.isActive) {
-                if (passwordRecoveryState.isActive && showSplash) {
+            LaunchedEffect(isPasswordRecovery, isVerifyingRecoveryLink, passwordRecoveryError) {
+                if ((isPasswordRecovery || isVerifyingRecoveryLink || passwordRecoveryError != null) && showSplash) {
                     showSplash = false
                 }
             }
@@ -407,15 +409,16 @@ class MainActivity : FragmentActivity() {
             }
 
             val effectivelyUnlocked = isSessionUnlocked || !pengaturan.hasOwnerPin()
-            val useDarkBars = !showSplash && isAuthenticatedCloud && !passwordRecoveryState.isActive && effectivelyUnlocked && (isDark || isBerandaStatusBarVisible)
-            LaunchedEffect(useDarkBars, isDark, showSplash, isSessionUnlocked, isAuthenticatedCloud, passwordRecoveryState.isActive, pengaturan.hasOwnerPin()) {
+            val hasRecoveryOverlay = isPasswordRecovery || isVerifyingRecoveryLink || passwordRecoveryError != null
+            val useDarkBars = !showSplash && isAuthenticatedCloud && !hasRecoveryOverlay && effectivelyUnlocked && (isDark || isBerandaStatusBarVisible)
+            LaunchedEffect(useDarkBars, isDark, showSplash, isSessionUnlocked, isAuthenticatedCloud, hasRecoveryOverlay, pengaturan.hasOwnerPin()) {
                 enableEdgeToEdge(
                     statusBarStyle = if (useDarkBars) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                     },
-                    navigationBarStyle = if (isDark && !showSplash && isAuthenticatedCloud && !passwordRecoveryState.isActive && effectivelyUnlocked) {
+                    navigationBarStyle = if (isDark && !showSplash && isAuthenticatedCloud && !hasRecoveryOverlay && effectivelyUnlocked) {
                         SystemBarStyle.dark(AndroidColor.TRANSPARENT)
                     } else {
                         SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
@@ -424,7 +427,7 @@ class MainActivity : FragmentActivity() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                if (pengaturanOrNull != null && (!isAuthenticatedCloud || passwordRecoveryState.isActive)) {
+                if (pengaturanOrNull != null && !isAuthenticatedCloud) {
                     KopiKasirTheme(
                         darkTheme = false,
                         accentTheme = accentTheme
@@ -467,45 +470,6 @@ class MainActivity : FragmentActivity() {
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 isSessionUnlocked = true
-                            },
-                            passwordRecoveryState = passwordRecoveryState,
-                            onDismissPasswordRecovery = {
-                                SupabaseManager.dismissPasswordRecovery()
-                            },
-                            onPasswordResetCompleteLogin = { uid, email, username ->
-                                val syncRes = repository.completeCloudLogin(
-                                    userId = uid,
-                                    email = email,
-                                    username = username
-                                )
-                                syncRes.onFailure { err ->
-                                    Toast.makeText(
-                                        context,
-                                        "Password diperbarui. Sinkronisasi awal tertunda: ${err.message ?: "Periksa koneksi"}",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                                SupabaseManager.dismissPasswordRecovery()
-                                Toast.makeText(
-                                    context,
-                                    "Password berhasil diperbarui!",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                isSessionUnlocked = true
-                            },
-                            onPasswordResetGoToLogin = { _ ->
-                                if (isAuthenticatedCloud) {
-                                    repository.logoutCloudAccount()
-                                } else {
-                                    SupabaseManager.logout()
-                                }
-                                SupabaseManager.dismissPasswordRecovery()
-                                Toast.makeText(
-                                    context,
-                                    "Password berhasil diperbarui. Silakan masuk dengan password baru.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                isSessionUnlocked = false
                             }
                         )
                     }
@@ -590,7 +554,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 AnimatedVisibility(
-                    visible = showSplash || pengaturanOrNull == null,
+                    visible = (showSplash || pengaturanOrNull == null) && !hasRecoveryOverlay,
                     exit = fadeOut(animationSpec = tween(durationMillis = 320))
                 ) {
                     Box(
@@ -610,7 +574,165 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                if (!showSplash) {
+                if (isVerifyingRecoveryLink && !isPasswordRecovery) {
+                    KopiKasirTheme(
+                        darkTheme = false,
+                        accentTheme = accentTheme
+                    ) {
+                        AlertDialog(
+                            onDismissRequest = {},
+                            containerColor = CanvasWhite,
+                            title = {
+                                Text(
+                                    text = "Memverifikasi Tautan",
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark
+                                )
+                            },
+                            text = {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = EmeraldPrimary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                    Text(
+                                        text = "Memvalidasi tautan reset password dari email Anda...",
+                                        color = InkMuted,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            },
+                            confirmButton = {}
+                        )
+                    }
+                }
+
+                if (!isVerifyingRecoveryLink && !isPasswordRecovery && !passwordRecoveryError.isNullOrBlank()) {
+                    KopiKasirTheme(
+                        darkTheme = false,
+                        accentTheme = accentTheme
+                    ) {
+                        AlertDialog(
+                            onDismissRequest = { SupabaseManager.consumePasswordRecoveryError() },
+                            containerColor = CanvasWhite,
+                            title = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ErrorOutline,
+                                        contentDescription = null,
+                                        tint = TerracottaRed
+                                    )
+                                    Text(
+                                        text = "Tautan Reset Tidak Valid",
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkDark
+                                    )
+                                }
+                            },
+                            text = {
+                                Text(
+                                    text = passwordRecoveryError.orEmpty(),
+                                    color = InkMuted,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp
+                                )
+                            },
+                            confirmButton = {
+                                Button(
+                                    onClick = {
+                                        rootScope.launch {
+                                            SupabaseManager.consumePasswordRecoveryError()
+                                            if (isAuthenticatedCloud) {
+                                                repository.logoutCloudAccount()
+                                            }
+                                            isSessionUnlocked = false
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = EmeraldPrimary,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("recovery_error_back_to_login_button")
+                                ) {
+                                    Text("Kembali ke Login", fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(
+                                    onClick = { SupabaseManager.consumePasswordRecoveryError() },
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Text("Tutup", color = InkMuted, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if (isPasswordRecovery) {
+                    KopiKasirTheme(
+                        darkTheme = false,
+                        accentTheme = accentTheme
+                    ) {
+                        ResetNewPasswordDialog(
+                            recoveryState = passwordRecoveryState,
+                            onSubmitNewPassword = { newPassword, onError ->
+                                rootScope.launch {
+                                    val sessionAuth = SupabaseManager.getCurrentSessionAuthData()
+                                    val res = SupabaseManager.updateRecoveredPassword(newPassword, context)
+                                    res.onSuccess {
+                                        Toast.makeText(
+                                            context,
+                                            "Password berhasil diperbarui",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        if (sessionAuth != null &&
+                                            sessionAuth.userId.isNotBlank() &&
+                                            sessionAuth.email.isNotBlank()
+                                        ) {
+                                            if (!isAuthenticatedCloud || pengaturan.userId != sessionAuth.userId) {
+                                                repository.completeCloudLogin(
+                                                    userId = sessionAuth.userId,
+                                                    email = sessionAuth.email,
+                                                    username = sessionAuth.username
+                                                )
+                                            }
+                                            isSessionUnlocked = true
+                                        }
+                                    }.onFailure { err ->
+                                        onError(
+                                            err.message ?: "Gagal memperbarui password. Tautan mungkin sudah kedaluwarsa."
+                                        )
+                                    }
+                                }
+                            },
+                            onBackToLogin = {
+                                rootScope.launch {
+                                    if (isAuthenticatedCloud) {
+                                        repository.logoutCloudAccount()
+                                    } else {
+                                        SupabaseManager.logout()
+                                    }
+                                    SupabaseManager.clearPasswordRecoveryState()
+                                    isSessionUnlocked = false
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if (!showSplash && !hasRecoveryOverlay) {
                     KopiKasirTheme(
                         darkTheme = false,
                         accentTheme = accentTheme

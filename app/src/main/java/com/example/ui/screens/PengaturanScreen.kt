@@ -1550,8 +1550,21 @@ private fun CloudSyncPanel(
     isPortrait: Boolean,
     onCloudLoggedOut: () -> Unit
 ) {
+    val context = LocalContext.current
     val p = uiState.pengaturan
+    val isOwnerRole = p.activeRole == "OWNER"
+    val isCloudAccount = p.userId.isNotBlank() && !p.userId.startsWith("local-skip")
+
     var showConfirmLogout by remember { mutableStateOf(false) }
+    var showChangeEmailDialog by remember { mutableStateOf(false) }
+    var showChangePasswordDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(p.userId) {
+        if (isCloudAccount) {
+            viewModel.syncAuthenticatedEmail(context = context, refreshFromServer = true)
+        }
+    }
+
     val lastSyncDisplay = if (p.lastSyncTime > 0L) {
         CurrencyFormatter.formatDateTime(p.lastSyncTime)
     } else {
@@ -1566,6 +1579,158 @@ private fun CloudSyncPanel(
                 title = if (p.username.isNotBlank()) "Akun Terdaftar (@${p.username})" else "Akun Cloud Backoffice",
                 subtitle = p.userEmail.ifBlank { "Belum masuk akun" }
             )
+
+            if (isOwnerRole) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Manajemen Akun",
+                        color = InkDark,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    )
+
+                    Surface(
+                        onClick = {
+                            viewModel.clearAccountActionFeedback()
+                            showChangeEmailDialog = true
+                        },
+                        enabled = isCloudAccount && !uiState.isChangingEmail && !uiState.isChangingPassword,
+                        shape = RoundedCornerShape(14.dp),
+                        color = CanvasWhite,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCloudAccount) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("account_change_email_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MintContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.AlternateEmail,
+                                        contentDescription = "Ganti Email",
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Ganti Email",
+                                    color = if (isCloudAccount) InkDark else InkMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    text = if (isCloudAccount) {
+                                        p.userEmail.ifBlank { "Perbarui alamat email akun" }
+                                    } else {
+                                        "Login akun cloud untuk mengganti email"
+                                    },
+                                    color = InkMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = InkMuted
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = {
+                            viewModel.clearAccountActionFeedback()
+                            showChangePasswordDialog = true
+                        },
+                        enabled = isCloudAccount && !uiState.isChangingPassword && !uiState.isChangingEmail,
+                        shape = RoundedCornerShape(14.dp),
+                        color = CanvasWhite,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCloudAccount) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("account_change_password_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MintContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "Ganti Password",
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Ganti Password",
+                                    color = if (isCloudAccount) InkDark else InkMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    text = if (isCloudAccount) {
+                                        "Verifikasi password lama sebelum mengubah"
+                                    } else {
+                                        "Login akun cloud untuk mengganti password"
+                                    },
+                                    color = InkMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = InkMuted
+                            )
+                        }
+                    }
+                }
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -1745,6 +1910,418 @@ private fun CloudSyncPanel(
             }
         )
     }
+
+    if (showChangeEmailDialog && isOwnerRole) {
+        ChangeEmailDialog(
+            currentEmail = p.userEmail,
+            isLoading = uiState.isChangingEmail,
+            errorMessage = uiState.accountActionError,
+            onDismiss = {
+                if (!uiState.isChangingEmail) {
+                    viewModel.clearAccountActionFeedback()
+                    showChangeEmailDialog = false
+                }
+            },
+            onSubmit = { newEmail ->
+                viewModel.clearAccountActionFeedback()
+                viewModel.changeEmail(newEmail = newEmail, context = context) {
+                    showChangeEmailDialog = false
+                }
+            }
+        )
+    }
+
+    if (showChangePasswordDialog && isOwnerRole) {
+        ChangePasswordDialog(
+            isLoading = uiState.isChangingPassword,
+            errorMessage = uiState.accountActionError,
+            onDismiss = {
+                if (!uiState.isChangingPassword) {
+                    viewModel.clearAccountActionFeedback()
+                    showChangePasswordDialog = false
+                }
+            },
+            onSubmit = { currentPassword, newPassword, confirmPassword ->
+                viewModel.clearAccountActionFeedback()
+                viewModel.changePassword(
+                    currentPassword = currentPassword,
+                    newPassword = newPassword,
+                    confirmPassword = confirmPassword,
+                    context = context
+                ) {
+                    showChangePasswordDialog = false
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChangeEmailDialog(
+    currentEmail: String,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    var newEmailInput by remember { mutableStateOf("") }
+    val cleanNewEmail = newEmailInput.trim().lowercase()
+    val isEmailValidFormat = remember(cleanNewEmail) {
+        Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(cleanNewEmail)
+    }
+    val isDifferentFromCurrent = currentEmail.isBlank() ||
+        !cleanNewEmail.equals(currentEmail.trim(), ignoreCase = true)
+    val canSubmit = !isLoading && cleanNewEmail.isNotBlank() && isEmailValidFormat && isDifferentFromCurrent
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.AlternateEmail,
+                    contentDescription = null,
+                    tint = EmeraldPrimary
+                )
+                Text(
+                    text = "Ganti Email Akun",
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = currentEmail.ifBlank { "-" },
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = false,
+                    label = { Text("Email Saat Ini") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("change_email_current_display")
+                )
+
+                OutlinedTextField(
+                    value = newEmailInput,
+                    onValueChange = { newEmailInput = it },
+                    label = { Text("Email Baru") },
+                    placeholder = { Text("contoh@domain.com") },
+                    singleLine = true,
+                    enabled = !isLoading,
+                    isError = newEmailInput.isNotBlank() && (!isEmailValidFormat || !isDifferentFromCurrent),
+                    supportingText = when {
+                        newEmailInput.isNotBlank() && !isEmailValidFormat -> {
+                            { Text("Masukkan alamat email yang valid.") }
+                        }
+                        newEmailInput.isNotBlank() && !isDifferentFromCurrent -> {
+                            { Text("Email baru harus berbeda dari email saat ini.") }
+                        }
+                        else -> null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("change_email_new_input")
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MintContainer,
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Email baru akan langsung disimpan ke akun Anda dan disinkronkan ke profil toko tanpa perlu verifikasi email.",
+                            color = EmeraldDeep,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = TerracottaContainer,
+                        border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            color = TerracottaRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(cleanNewEmail) },
+                enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("change_email_submit_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Menyimpan...", fontWeight = FontWeight.Bold)
+                } else {
+                    Text("Simpan Email", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("change_email_cancel_button")
+            ) {
+                Text("Batal", color = InkMuted, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    isLoading: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (currentPassword: String, newPassword: String, confirmPassword: String) -> Unit
+) {
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+
+    var showCurrentPassword by remember { mutableStateOf(false) }
+    var showNewPassword by remember { mutableStateOf(false) }
+    var showConfirmPassword by remember { mutableStateOf(false) }
+
+    val isNewLengthValid = newPassword.length >= 6
+    val isSameAsCurrent = newPassword.isNotEmpty() && newPassword == currentPassword
+    val isConfirmMatch = confirmPassword.isNotEmpty() && confirmPassword == newPassword
+    val canSubmit = !isLoading &&
+        currentPassword.isNotEmpty() &&
+        isNewLengthValid &&
+        !isSameAsCurrent &&
+        isConfirmMatch
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = EmeraldPrimary
+                )
+                Text(
+                    text = "Ganti Password Akun",
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = { currentPassword = it },
+                    label = { Text("Password Lama") },
+                    singleLine = true,
+                    enabled = !isLoading,
+                    visualTransformation = if (showCurrentPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showCurrentPassword = !showCurrentPassword },
+                            modifier = Modifier.testTag("change_password_current_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (showCurrentPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showCurrentPassword) "Sembunyikan password lama" else "Tampilkan password lama",
+                                tint = InkMuted
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("change_password_current_input")
+                )
+
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it },
+                    label = { Text("Password Baru (Min. 6 Karakter)") },
+                    singleLine = true,
+                    enabled = !isLoading,
+                    isError = newPassword.isNotEmpty() && (!isNewLengthValid || isSameAsCurrent),
+                    supportingText = when {
+                        newPassword.isNotEmpty() && !isNewLengthValid -> {
+                            { Text("Minimal 6 karakter.") }
+                        }
+                        isSameAsCurrent -> {
+                            { Text("Password baru harus berbeda dari password lama.") }
+                        }
+                        else -> null
+                    },
+                    visualTransformation = if (showNewPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showNewPassword = !showNewPassword },
+                            modifier = Modifier.testTag("change_password_new_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (showNewPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showNewPassword) "Sembunyikan password baru" else "Tampilkan password baru",
+                                tint = InkMuted
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("change_password_new_input")
+                )
+
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it },
+                    label = { Text("Konfirmasi Password Baru") },
+                    singleLine = true,
+                    enabled = !isLoading,
+                    isError = confirmPassword.isNotEmpty() && !isConfirmMatch,
+                    supportingText = if (confirmPassword.isNotEmpty() && !isConfirmMatch) {
+                        { Text("Konfirmasi password tidak cocok.") }
+                    } else null,
+                    visualTransformation = if (showConfirmPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showConfirmPassword = !showConfirmPassword },
+                            modifier = Modifier.testTag("change_password_confirm_toggle")
+                        ) {
+                            Icon(
+                                imageVector = if (showConfirmPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showConfirmPassword) "Sembunyikan konfirmasi password" else "Tampilkan konfirmasi password",
+                                tint = InkMuted
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("change_password_confirm_input")
+                )
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = TerracottaContainer,
+                        border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            color = TerracottaRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(currentPassword, newPassword, confirmPassword) },
+                enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("change_password_submit_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Menyimpan...", fontWeight = FontWeight.Bold)
+                } else {
+                    Text("Simpan Password", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("change_password_cancel_button")
+            ) {
+                Text("Batal", color = InkMuted, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
 }
 
 @Composable

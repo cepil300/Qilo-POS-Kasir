@@ -14,6 +14,7 @@ import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.data.remote.SupabaseManager
 import com.example.data.repository.PosRepository
 import com.example.util.AppUpdateCoordinator
 import com.example.util.BackupFileInfo
@@ -75,6 +76,10 @@ data class PengaturanUiState(
     val isCheckingUpdate: Boolean = false,
     val isSyncingCloud: Boolean = false,
     val isLoggingOutCloud: Boolean = false,
+    val isChangingEmail: Boolean = false,
+    val isChangingPassword: Boolean = false,
+    val accountActionError: String? = null,
+    val accountActionSuccess: String? = null,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -95,6 +100,10 @@ private data class PengaturanDraft(
     val isCheckingUpdate: Boolean = false,
     val isSyncingCloud: Boolean = false,
     val isLoggingOutCloud: Boolean = false,
+    val isChangingEmail: Boolean = false,
+    val isChangingPassword: Boolean = false,
+    val accountActionError: String? = null,
+    val accountActionSuccess: String? = null,
     val shouldRecreateApp: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -103,6 +112,14 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
 
     private val draftState = MutableStateFlow(PengaturanDraft())
     private var autoSaveJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            runCatching {
+                repository.syncAuthEmailIfChanged(refreshFromServer = false)
+            }
+        }
+    }
 
     val uiState: StateFlow<PengaturanUiState> = combine(
         repository.allKategori,
@@ -128,6 +145,10 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             isCheckingUpdate = draft.isCheckingUpdate,
             isSyncingCloud = draft.isSyncingCloud,
             isLoggingOutCloud = draft.isLoggingOutCloud,
+            isChangingEmail = draft.isChangingEmail,
+            isChangingPassword = draft.isChangingPassword,
+            accountActionError = draft.accountActionError,
+            accountActionSuccess = draft.accountActionSuccess,
             shouldRecreateApp = draft.shouldRecreateApp,
             feedbackMessage = draft.feedbackMessage
         )
@@ -255,6 +276,170 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 )
             }
             onLoggedOut()
+        }
+    }
+
+    fun clearAccountActionFeedback() {
+        draftState.update {
+            it.copy(accountActionError = null, accountActionSuccess = null)
+        }
+    }
+
+    fun syncAuthenticatedEmail(context: Context? = null, refreshFromServer: Boolean = true) {
+        viewModelScope.launch {
+            runCatching {
+                repository.syncAuthEmailIfChanged(
+                    context = context,
+                    refreshFromServer = refreshFromServer
+                )
+            }
+        }
+    }
+
+    fun changeEmail(
+        newEmail: String,
+        context: Context? = null,
+        onSuccess: (String) -> Unit = {}
+    ) {
+        if (draftState.value.isChangingEmail) return
+        val current = uiState.value.pengaturan
+        if (current.activeRole != "OWNER") {
+            draftState.update {
+                it.copy(accountActionError = "Hanya Pemilik (OWNER) yang dapat mengganti email akun.")
+            }
+            return
+        }
+        if (current.userId.isBlank() || current.userId.startsWith("local-skip")) {
+            draftState.update {
+                it.copy(accountActionError = "Akun lokal (Skip Login) tidak terhubung ke cloud.")
+            }
+            return
+        }
+
+        val cleanEmail = newEmail.trim().lowercase()
+        val emailPattern = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+        if (cleanEmail.isBlank()) {
+            draftState.update { it.copy(accountActionError = "Email baru wajib diisi.") }
+            return
+        }
+        if (!emailPattern.matches(cleanEmail)) {
+            draftState.update { it.copy(accountActionError = "Format email baru tidak valid.") }
+            return
+        }
+        if (current.userEmail.isNotBlank() && cleanEmail.equals(current.userEmail.trim(), ignoreCase = true)) {
+            draftState.update { it.copy(accountActionError = "Email baru harus berbeda dari email saat ini.") }
+            return
+        }
+
+        viewModelScope.launch {
+            draftState.update {
+                it.copy(
+                    isChangingEmail = true,
+                    accountActionError = null,
+                    accountActionSuccess = null
+                )
+            }
+            val result = SupabaseManager.updateAccountEmail(
+                newEmail = cleanEmail,
+                fallbackCurrentEmail = current.userEmail,
+                context = context
+            )
+            result.onSuccess { message ->
+                runCatching {
+                    repository.syncAuthEmailIfChanged(context = context, refreshFromServer = false)
+                }
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        isChangingEmail = false,
+                        accountActionError = null,
+                        accountActionSuccess = message,
+                        feedbackMessage = message
+                    )
+                }
+                onSuccess(message)
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isChangingEmail = false,
+                        accountActionError = err.message ?: "Gagal mengirim tautan perubahan email."
+                    )
+                }
+            }
+        }
+    }
+
+    fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        context: Context? = null,
+        onSuccess: () -> Unit = {}
+    ) {
+        if (draftState.value.isChangingPassword) return
+        val current = uiState.value.pengaturan
+        if (current.activeRole != "OWNER") {
+            draftState.update {
+                it.copy(accountActionError = "Hanya Pemilik (OWNER) yang dapat mengganti password akun.")
+            }
+            return
+        }
+        if (current.userId.isBlank() || current.userId.startsWith("local-skip")) {
+            draftState.update {
+                it.copy(accountActionError = "Akun lokal (Skip Login) tidak terhubung ke cloud.")
+            }
+            return
+        }
+        if (currentPassword.isEmpty()) {
+            draftState.update { it.copy(accountActionError = "Password lama wajib diisi.") }
+            return
+        }
+        if (newPassword.length < 6) {
+            draftState.update { it.copy(accountActionError = "Password baru minimal 6 karakter.") }
+            return
+        }
+        if (newPassword != confirmPassword) {
+            draftState.update { it.copy(accountActionError = "Konfirmasi password baru tidak cocok.") }
+            return
+        }
+        if (newPassword == currentPassword) {
+            draftState.update { it.copy(accountActionError = "Password baru harus berbeda dari password lama.") }
+            return
+        }
+
+        viewModelScope.launch {
+            draftState.update {
+                it.copy(
+                    isChangingPassword = true,
+                    accountActionError = null,
+                    accountActionSuccess = null
+                )
+            }
+            val result = SupabaseManager.updateAccountPassword(
+                currentPassword = currentPassword,
+                newPassword = newPassword,
+                fallbackEmail = current.userEmail,
+                context = context
+            )
+            result.onSuccess {
+                val msg = "Password akun berhasil diperbarui."
+                draftState.update {
+                    it.copy(
+                        isChangingPassword = false,
+                        accountActionError = null,
+                        accountActionSuccess = msg,
+                        feedbackMessage = msg
+                    )
+                }
+                onSuccess()
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isChangingPassword = false,
+                        accountActionError = err.message ?: "Gagal memperbarui password akun."
+                    )
+                }
+            }
         }
     }
 

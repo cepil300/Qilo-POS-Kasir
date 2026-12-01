@@ -603,6 +603,18 @@ object SupabaseManager {
     private val _passwordRecoveryState = MutableStateFlow(PasswordRecoveryState())
     val passwordRecoveryState: StateFlow<PasswordRecoveryState> = _passwordRecoveryState.asStateFlow()
 
+    private val _isPasswordRecovery = MutableStateFlow(false)
+    val isPasswordRecovery: StateFlow<Boolean> = _isPasswordRecovery.asStateFlow()
+
+    private val _isVerifyingRecoveryLink = MutableStateFlow(false)
+    val isVerifyingRecoveryLink: StateFlow<Boolean> = _isVerifyingRecoveryLink.asStateFlow()
+
+    private val _passwordRecoveryError = MutableStateFlow<String?>(null)
+    val passwordRecoveryError: StateFlow<String?> = _passwordRecoveryError.asStateFlow()
+
+    private val _emailChangeFeedback = MutableStateFlow<String?>(null)
+    val emailChangeFeedback: StateFlow<String?> = _emailChangeFeedback.asStateFlow()
+
     private val syncMutex = Mutex()
     private val jsonFormat = Json {
         ignoreUnknownKeys = true
@@ -637,8 +649,8 @@ object SupabaseManager {
                 ) {
                     defaultSerializer = KotlinXSerializer(jsonFormat)
                     install(Auth) {
-                        scheme = DEEP_LINK_SCHEME
-                        host = DEEP_LINK_RESET_HOST
+                        scheme = "qilopos"
+                        host = "reset-password"
                     }
                     install(Postgrest)
                     install(Realtime)
@@ -687,6 +699,7 @@ object SupabaseManager {
                 ) {
                     val recoveryEmail = supabase.auth.currentUserOrNull()?.email.orEmpty()
                         .ifBlank { session?.user?.email.orEmpty() }
+                    _isPasswordRecovery.value = true
                     _passwordRecoveryState.value = PasswordRecoveryState(
                         isActive = true,
                         isVerifyingLink = false,
@@ -736,6 +749,7 @@ object SupabaseManager {
     private const val REALTIME_DEBOUNCE_MS = 450L
     private const val FOREGROUND_POLL_INTERVAL_MS = 45_000L
     private val usernameRegex = Regex("^[a-z0-9._-]{3,30}$")
+    private val emailRegex = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
     private val postgrestMissingColRegex = Regex("""Could not find the '([^']+)' column""", RegexOption.IGNORE_CASE)
     private val pgMissingColRegex = Regex("""column "([^"]+)"(?:\s+of relation|\s+does not exist)""", RegexOption.IGNORE_CASE)
     private val invalidIntSyntaxRegex = Regex("""invalid input syntax for type (?:bigint|integer|smallint):\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
@@ -1498,8 +1512,98 @@ object SupabaseManager {
             uri.host.equals(DEEP_LINK_RESET_HOST, ignoreCase = true)
     }
 
-    fun dismissPasswordRecovery() {
+    fun clearPasswordRecoveryState() {
+        _isPasswordRecovery.value = false
+        _isVerifyingRecoveryLink.value = false
         _passwordRecoveryState.value = PasswordRecoveryState()
+        _passwordRecoveryError.value = null
+    }
+
+    fun dismissPasswordRecovery() {
+        clearPasswordRecoveryState()
+    }
+
+    fun consumePasswordRecoveryError() {
+        _passwordRecoveryError.value = null
+    }
+
+    fun consumeEmailChangeFeedback() {
+        _emailChangeFeedback.value = null
+    }
+
+    fun processDeepLinkIntent(intent: Intent?, context: Context? = null) {
+        val data = intent?.data ?: return
+        if (!data.scheme.equals("qilopos", ignoreCase = true) ||
+            !data.host.equals("reset-password", ignoreCase = true)
+        ) {
+            return
+        }
+
+        val fragment = data.fragment.orEmpty()
+        val fragmentParams = parseUrlParams(data.fragment)
+        val typeParam = data.getQueryParameter("type") ?: fragmentParams["type"]
+        val messageParam = data.getQueryParameter("message") ?: fragmentParams["message"]
+        val isEmailChangeLink = typeParam.equals("email_change", ignoreCase = true) ||
+            !messageParam.isNullOrBlank()
+
+        if (isEmailChangeLink) {
+            val safeIntent = Intent(intent).apply {
+                if (action.isNullOrBlank()) action = Intent.ACTION_VIEW
+            }
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatchingCancellable {
+                    handleDeepLink(safeIntent, context)
+                }
+            }
+            return
+        }
+
+        val queryError = data.getQueryParameter("error") ?: fragmentParams["error"]
+        val queryErrorCode = data.getQueryParameter("error_code") ?: fragmentParams["error_code"]
+        val queryErrorDesc = data.getQueryParameter("error_description") ?: fragmentParams["error_description"]
+        if (!queryError.isNullOrBlank() || !queryErrorCode.isNullOrBlank() || !queryErrorDesc.isNullOrBlank()) {
+            val friendlyMsg = friendlyDeepLinkError(queryErrorCode ?: queryError, queryErrorDesc)
+            _isPasswordRecovery.value = false
+            _isVerifyingRecoveryLink.value = false
+            _passwordRecoveryState.value = PasswordRecoveryState()
+            _passwordRecoveryError.value = friendlyMsg
+            return
+        }
+
+        val hasTokenOrCode = fragment.contains("access_token=", ignoreCase = true) ||
+            data.getQueryParameter("access_token") != null ||
+            data.getQueryParameter("code") != null ||
+            data.getQueryParameter("token_hash") != null
+        val hasRecoveryParam = fragment.contains("type=recovery", ignoreCase = true) ||
+            typeParam.equals("recovery", ignoreCase = true) ||
+            hasTokenOrCode
+
+        if (!hasRecoveryParam || !hasTokenOrCode) {
+            _isPasswordRecovery.value = false
+            _isVerifyingRecoveryLink.value = false
+            _passwordRecoveryState.value = PasswordRecoveryState()
+            _passwordRecoveryError.value =
+                "Tautan reset password tidak valid atau tidak memiliki token pemulihan yang sah."
+            return
+        }
+
+        val safeIntent = Intent(intent).apply {
+            if (action.isNullOrBlank()) action = Intent.ACTION_VIEW
+        }
+        _isPasswordRecovery.value = false
+        _passwordRecoveryError.value = null
+        _isVerifyingRecoveryLink.value = true
+        _passwordRecoveryState.value = PasswordRecoveryState(
+            isActive = false,
+            isVerifyingLink = true,
+            isSessionReady = false,
+            email = _passwordRecoveryState.value.email,
+            errorMessage = null
+        )
+
+        CoroutineScope(Dispatchers.IO).launch {
+            handleDeepLink(safeIntent, context)
+        }
     }
 
     private fun parseUrlParams(raw: String?): Map<String, String> {
@@ -1543,28 +1647,104 @@ object SupabaseManager {
         }
         val uri: Uri = intent?.data ?: return@withContext Result.success(Unit)
         val fragmentParams = parseUrlParams(uri.fragment)
+        val typeParam = uri.getQueryParameter("type") ?: fragmentParams["type"]
+        val messageParam = uri.getQueryParameter("message") ?: fragmentParams["message"]
+        val isEmailChangeLink = typeParam.equals("email_change", ignoreCase = true) ||
+            !messageParam.isNullOrBlank()
         val queryError = uri.getQueryParameter("error") ?: fragmentParams["error"]
         val queryErrorCode = uri.getQueryParameter("error_code") ?: fragmentParams["error_code"]
         val queryErrorDesc = uri.getQueryParameter("error_description") ?: fragmentParams["error_description"]
 
         if (!queryError.isNullOrBlank() || !queryErrorCode.isNullOrBlank() || !queryErrorDesc.isNullOrBlank()) {
             val friendlyMsg = friendlyDeepLinkError(queryErrorCode ?: queryError, queryErrorDesc)
-            _passwordRecoveryState.value = PasswordRecoveryState(
-                isActive = true,
-                isVerifyingLink = false,
-                isSessionReady = false,
-                errorMessage = friendlyMsg
-            )
+            if (isEmailChangeLink) {
+                _emailChangeFeedback.value = friendlyMsg
+            } else {
+                _isPasswordRecovery.value = false
+                _isVerifyingRecoveryLink.value = false
+                _passwordRecoveryState.value = PasswordRecoveryState()
+                _passwordRecoveryError.value = friendlyMsg
+            }
             return@withContext Result.failure(IllegalStateException(friendlyMsg))
         }
 
-        _passwordRecoveryState.value = PasswordRecoveryState(
-            isActive = true,
-            isVerifyingLink = true,
-            isSessionReady = false,
-            email = _passwordRecoveryState.value.email,
-            errorMessage = null
-        )
+        if (isEmailChangeLink) {
+            val emailChangeRes = runCatchingCancellable {
+                val supabase = requireClient()
+                runCatchingCancellable { supabase.auth.awaitInitialization() }
+                runCatchingCancellable { supabase.handleDeeplinks(intent) }
+
+                val tokenHash = uri.getQueryParameter("token_hash") ?: fragmentParams["token_hash"]
+                val codeParam = uri.getQueryParameter("code") ?: fragmentParams["code"]
+                val accessToken = fragmentParams["access_token"] ?: uri.getQueryParameter("access_token")
+                val refreshToken = fragmentParams["refresh_token"] ?: uri.getQueryParameter("refresh_token")
+
+                when {
+                    !tokenHash.isNullOrBlank() -> {
+                        runCatchingCancellable {
+                            supabase.auth.verifyEmailOtp(
+                                type = OtpType.Email.EMAIL_CHANGE,
+                                tokenHash = tokenHash
+                            )
+                        }
+                    }
+                    !codeParam.isNullOrBlank() -> {
+                        runCatchingCancellable {
+                            supabase.auth.exchangeCodeForSession(codeParam)
+                        }
+                    }
+                    !accessToken.isNullOrBlank() -> {
+                        runCatchingCancellable {
+                            supabase.auth.importAuthToken(
+                                accessToken = accessToken,
+                                refreshToken = refreshToken.orEmpty(),
+                                retrieveUser = true
+                            )
+                        }
+                    }
+                }
+
+                runCatchingCancellable {
+                    supabase.auth.retrieveUserForCurrentSession(updateSession = true)
+                }
+                val currentUser = supabase.auth.currentUserOrNull()
+                    ?: supabase.auth.currentSessionOrNull()?.user
+                val confirmedEmail = currentUser?.email?.trim().orEmpty()
+                val uid = currentUser?.id.orEmpty()
+                if (uid.isNotBlank() && confirmedEmail.isNotBlank()) {
+                    syncEmailToProfile(userId = uid, confirmedEmail = confirmedEmail, context = context)
+                }
+                _emailChangeFeedback.value = if (confirmedEmail.isNotBlank() &&
+                    messageParam?.contains("other email", ignoreCase = true) != true
+                ) {
+                    "Email akun berhasil dikonfirmasi: $confirmedEmail"
+                } else {
+                    "Konfirmasi perubahan email diterima. Periksa kotak masuk email kedua jika verifikasi ganda aktif."
+                }
+                Unit
+            }.mapFailureFriendly("Gagal memproses konfirmasi email")
+            emailChangeRes.onFailure { err ->
+                _emailChangeFeedback.value = err.message ?: "Gagal memproses konfirmasi email."
+            }
+            return@withContext emailChangeRes
+        }
+
+        val tokenHash = uri.getQueryParameter("token_hash") ?: fragmentParams["token_hash"]
+        val codeParam = uri.getQueryParameter("code") ?: fragmentParams["code"]
+        val accessToken = fragmentParams["access_token"] ?: uri.getQueryParameter("access_token")
+        val refreshToken = fragmentParams["refresh_token"] ?: uri.getQueryParameter("refresh_token")
+
+        if (tokenHash.isNullOrBlank() && codeParam.isNullOrBlank() && accessToken.isNullOrBlank()) {
+            val missingMsg = "Tautan reset password tidak valid atau tidak memiliki token pemulihan."
+            _isPasswordRecovery.value = false
+            _isVerifyingRecoveryLink.value = false
+            _passwordRecoveryState.value = PasswordRecoveryState()
+            _passwordRecoveryError.value = missingMsg
+            return@withContext Result.failure(IllegalStateException(missingMsg))
+        }
+
+        _isVerifyingRecoveryLink.value = true
+        _passwordRecoveryError.value = null
 
         val result = runCatchingCancellable {
             val supabase = requireClient()
@@ -1577,25 +1757,11 @@ object SupabaseManager {
                 }
             }
 
-            withTimeoutOrNull(1800L) {
-                if (deferredSession.isCompleted) return@withTimeoutOrNull deferredSession.await()
-                repeat(18) {
-                    if (deferredSession.isCompleted) return@withTimeoutOrNull deferredSession.await()
-                    if (supabase.auth.currentSessionOrNull() != null) {
-                        return@withTimeoutOrNull supabase.auth.currentSessionOrNull()
-                    }
-                    delay(100L)
-                }
-                null
+            val callbackSession = withTimeoutOrNull(2000L) {
+                deferredSession.await()
             }
 
-            if (supabase.auth.currentSessionOrNull() == null) {
-                val tokenHash = uri.getQueryParameter("token_hash") ?: fragmentParams["token_hash"]
-                val typeParam = uri.getQueryParameter("type") ?: fragmentParams["type"]
-                val codeParam = uri.getQueryParameter("code") ?: fragmentParams["code"]
-                val accessToken = fragmentParams["access_token"] ?: uri.getQueryParameter("access_token")
-                val refreshToken = fragmentParams["refresh_token"] ?: uri.getQueryParameter("refresh_token")
-
+            if (callbackSession == null) {
                 when {
                     !tokenHash.isNullOrBlank() &&
                         (typeParam.isNullOrBlank() || typeParam.equals("recovery", ignoreCase = true)) -> {
@@ -1617,7 +1783,7 @@ object SupabaseManager {
                 }
             }
 
-            val activeSession = supabase.auth.currentSessionOrNull()
+            val activeSession = callbackSession ?: supabase.auth.currentSessionOrNull()
                 ?: throw IllegalStateException(
                     "Tautan reset password tidak valid atau sudah kedaluwarsa. Silakan minta tautan baru."
                 )
@@ -1625,6 +1791,8 @@ object SupabaseManager {
             val recoveryEmail = supabase.auth.currentUserOrNull()?.email?.trim().orEmpty()
                 .ifBlank { activeSession.user?.email?.trim().orEmpty() }
 
+            _isVerifyingRecoveryLink.value = false
+            _passwordRecoveryError.value = null
             _passwordRecoveryState.value = PasswordRecoveryState(
                 isActive = true,
                 isVerifyingLink = false,
@@ -1632,20 +1800,53 @@ object SupabaseManager {
                 email = recoveryEmail,
                 errorMessage = null
             )
+            _isPasswordRecovery.value = true
             Unit
         }.mapFailureFriendly("Gagal memverifikasi tautan reset password")
 
         result.onFailure { err ->
             com.example.util.StartupCrashLogger.logException(context, "HandleDeepLink", err)
-            _passwordRecoveryState.value = PasswordRecoveryState(
-                isActive = true,
-                isVerifyingLink = false,
-                isSessionReady = false,
-                email = _passwordRecoveryState.value.email,
-                errorMessage = err.message ?: "Tautan reset password tidak valid atau sudah kedaluwarsa."
-            )
+            _isVerifyingRecoveryLink.value = false
+            _isPasswordRecovery.value = false
+            _passwordRecoveryState.value = PasswordRecoveryState()
+            _passwordRecoveryError.value =
+                err.message ?: "Tautan reset password tidak valid atau sudah kedaluwarsa."
         }
         result
+    }
+
+    fun getCurrentSessionAuthData(): AuthResultData? = try {
+        val supabase = clientLazy ?: return null
+        val user = supabase.auth.currentUserOrNull()
+            ?: supabase.auth.currentSessionOrNull()?.user
+            ?: return null
+        val email = user.email?.trim().orEmpty()
+            .ifBlank { _passwordRecoveryState.value.email.trim() }
+        val username = user.userMetadata
+            ?.get("username")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.trim()
+            .orEmpty()
+            .lowercase()
+        AuthResultData(
+            userId = user.id,
+            email = email,
+            username = username
+        )
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun updateRecoveredPassword(
+        newPassword: String,
+        context: Context? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val res = updateUserPassword(newPassword = newPassword, context = context)
+        res.map {
+            clearPasswordRecoveryState()
+            Unit
+        }
     }
 
     suspend fun updateUserPassword(
@@ -1705,6 +1906,227 @@ object SupabaseManager {
                 username = resolvedUsername
             )
         }.mapFailureFriendly("Gagal memperbarui password")
+    }
+
+    suspend fun updateAccountEmail(
+        newEmail: String,
+        fallbackCurrentEmail: String = "",
+        context: Context? = null
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+            val cleanNewEmail = newEmail.trim().lowercase()
+            require(cleanNewEmail.isNotBlank()) { "Email baru wajib diisi." }
+            require(emailRegex.matches(cleanNewEmail)) { "Format email baru tidak valid." }
+
+            val supabase = requireClient()
+            val session = supabase.auth.currentSessionOrNull()
+                ?: throw IllegalStateException(
+                    "Sesi login cloud tidak aktif. Silakan masuk ulang terlebih dahulu."
+                )
+            val currentUser = supabase.auth.currentUserOrNull() ?: session.user
+            val currentEmail = currentUser?.email?.trim().orEmpty()
+                .ifBlank { fallbackCurrentEmail.trim() }
+
+            if (currentEmail.isNotBlank() && cleanNewEmail.equals(currentEmail, ignoreCase = true)) {
+                throw IllegalArgumentException("Email baru harus berbeda dari email saat ini.")
+            }
+
+            val updatedUser = supabase.auth.updateUser {
+                email = cleanNewEmail
+            }
+
+            runCatchingCancellable {
+                supabase.auth.retrieveUserForCurrentSession(updateSession = true)
+            }
+            val refreshedUser = supabase.auth.currentUserOrNull()
+            val effectiveEmailNow = refreshedUser?.email?.trim().orEmpty()
+                .ifBlank { updatedUser.email?.trim().orEmpty() }
+            val uid = updatedUser.id
+                .ifBlank { refreshedUser?.id.orEmpty() }
+                .ifBlank { currentUser?.id.orEmpty() }
+
+            if (uid.isNotBlank() && effectiveEmailNow.equals(cleanNewEmail, ignoreCase = true)) {
+                syncEmailToProfile(
+                    userId = uid,
+                    confirmedEmail = effectiveEmailNow,
+                    context = context
+                )
+                "Email akun berhasil diperbarui menjadi $effectiveEmailNow."
+            } else {
+                throw IllegalStateException(
+                    "Server Supabase masih mewajibkan konfirmasi email sebelum email aktif berubah. " +
+                        "Nonaktifkan 'Confirm email' / 'Secure email change' di pengaturan Authentication Supabase agar ganti email langsung aktif tanpa verifikasi."
+                )
+            }
+        }.mapFailureFriendly("Gagal mengganti email akun")
+    }
+
+    suspend fun updateAccountPassword(
+        currentPassword: String,
+        newPassword: String,
+        fallbackEmail: String = "",
+        context: Context? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+            require(currentPassword.isNotEmpty()) { "Password lama wajib diisi." }
+            require(newPassword.length >= 6) { "Password baru minimal 6 karakter." }
+            require(newPassword != currentPassword) {
+                "Password baru harus berbeda dari password lama."
+            }
+
+            val supabase = requireClient()
+            val session = supabase.auth.currentSessionOrNull()
+                ?: throw IllegalStateException(
+                    "Sesi login cloud tidak aktif. Silakan masuk ulang terlebih dahulu."
+                )
+            val currentUser = supabase.auth.currentUserOrNull() ?: session.user
+            val currentEmail = currentUser?.email?.trim().orEmpty()
+                .ifBlank { fallbackEmail.trim() }
+            require(currentEmail.isNotBlank()) {
+                "Email akun saat ini tidak ditemukan. Silakan masuk ulang terlebih dahulu."
+            }
+
+            try {
+                supabase.auth.signInWith(Email) {
+                    this.email = currentEmail
+                    this.password = currentPassword
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                if (msg.contains("Invalid login credentials", ignoreCase = true) ||
+                    msg.contains("invalid_credentials", ignoreCase = true)
+                ) {
+                    throw IllegalStateException("Password lama salah. Periksa kembali password Anda.", e)
+                }
+                throw e
+            }
+
+            supabase.auth.updateUser {
+                password = newPassword
+            }
+            Unit
+        }.mapFailureFriendly("Gagal memperbarui password akun")
+    }
+
+    suspend fun syncEmailToProfile(
+        userId: String,
+        confirmedEmail: String,
+        username: String = "",
+        context: Context? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+            val cleanUserId = userId.trim()
+            val cleanEmail = confirmedEmail.trim()
+            require(cleanUserId.isNotBlank()) { "ID pengguna kosong." }
+            require(emailRegex.matches(cleanEmail)) { "Format email tidak valid." }
+
+            val supabase = requireClient()
+            val (excluded, isoCols, intCols) = getTableSchemaSets("profiles")
+            val nowMillis = System.currentTimeMillis()
+            val rawUpdate = buildJsonObject {
+                put("email", cleanEmail)
+                put("updated_at", nowMillis)
+            }
+
+            var attempts = 0
+            while (attempts < 12) {
+                attempts++
+                val filteredRow = transformRowForTable(
+                    table = "profiles",
+                    rawRow = rawUpdate,
+                    excludedCols = excluded,
+                    isoCols = isoCols,
+                    intCols = intCols,
+                    nowMillis = nowMillis
+                )
+                if (filteredRow.isEmpty()) break
+
+                val opResult = runCatchingCancellable {
+                    supabase.postgrest.from("profiles").update(filteredRow) {
+                        filter { eq("id", cleanUserId) }
+                    }
+                }
+                if (opResult.isSuccess) {
+                    saveTableSchemaSets("profiles", excluded, isoCols, intCols)
+                    break
+                }
+
+                val err = opResult.exceptionOrNull()!!
+                val msg = err.message.orEmpty()
+                if (adaptSchemaStateFromError("profiles", filteredRow, msg, excluded, isoCols, intCols)) {
+                    saveTableSchemaSets("profiles", excluded, isoCols, intCols)
+                    continue
+                }
+                throw err
+            }
+
+            val resolvedUsername = normalizeUsername(username).ifBlank {
+                runCatchingCancellable {
+                    supabase.postgrest.from("profiles")
+                        .select { filter { eq("id", cleanUserId) } }
+                        .decodeList<ProfileReadDto>()
+                        .firstOrNull()
+                        ?.username
+                        ?.trim()
+                        ?.lowercase()
+                        .orEmpty()
+                }.getOrDefault("")
+            }
+            if (resolvedUsername.isNotBlank()) {
+                cacheUsernameEmail(context, resolvedUsername, cleanEmail)
+            }
+            Unit
+        }.mapFailureFriendly("Gagal menyinkronkan email ke profil")
+    }
+
+    suspend fun syncAuthenticatedEmailIfChanged(
+        userId: String,
+        currentProfileEmail: String,
+        username: String = "",
+        context: Context? = null,
+        refreshFromServer: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanUserId = userId.trim()
+        if (cleanUserId.isBlank() || cleanUserId.startsWith("local-skip") || !isConfigured()) {
+            return@withContext null
+        }
+        val supabase = clientLazy ?: return@withContext null
+        runCatchingCancellable { supabase.auth.awaitInitialization() }
+        if (supabase.auth.currentSessionOrNull() == null) return@withContext null
+
+        if (refreshFromServer) {
+            runCatchingCancellable {
+                supabase.auth.retrieveUserForCurrentSession(updateSession = true)
+            }
+        }
+
+        val currentUser = supabase.auth.currentUserOrNull()
+            ?: supabase.auth.currentSessionOrNull()?.user
+        val authEmail = currentUser?.email?.trim().orEmpty()
+        if (authEmail.isBlank() || !emailRegex.matches(authEmail)) return@withContext null
+
+        val remoteProfile = runCatchingCancellable {
+            supabase.postgrest.from("profiles")
+                .select { filter { eq("id", cleanUserId) } }
+                .decodeList<ProfileReadDto>()
+                .firstOrNull()
+        }.getOrNull()
+
+        val remoteEmail = remoteProfile?.email?.trim().orEmpty()
+        val needsRemoteSync = remoteProfile == null || !authEmail.equals(remoteEmail, ignoreCase = true)
+        val needsLocalSync = !authEmail.equals(currentProfileEmail.trim(), ignoreCase = true)
+
+        if (needsRemoteSync) {
+            syncEmailToProfile(
+                userId = cleanUserId,
+                confirmedEmail = authEmail,
+                username = username.ifBlank { remoteProfile?.username.orEmpty() },
+                context = context
+            )
+        }
+        if (needsLocalSync) authEmail else null
     }
 
     suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {

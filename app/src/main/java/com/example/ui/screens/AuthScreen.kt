@@ -108,10 +108,6 @@ fun AuthScreen(
     onLoginSuccess: suspend (userId: String, email: String, username: String) -> Unit,
     onRegisterSuccess: suspend (userId: String, email: String, namaToko: String, username: String) -> Unit,
     onSkipLogin: suspend () -> Unit = {},
-    passwordRecoveryState: PasswordRecoveryState = PasswordRecoveryState(),
-    onDismissPasswordRecovery: () -> Unit = {},
-    onPasswordResetCompleteLogin: suspend (userId: String, email: String, username: String) -> Unit = onLoginSuccess,
-    onPasswordResetGoToLogin: suspend (email: String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AuthTab.LOGIN) }
@@ -400,36 +396,6 @@ fun AuthScreen(
         ForgotPasswordDialog(
             initialIdentifier = if (selectedTab == AuthTab.LOGIN) loginIdentifier else email,
             onDismiss = { showForgotPasswordDialog = false }
-        )
-    }
-
-    if (passwordRecoveryState.isActive) {
-        ResetNewPasswordDialog(
-            recoveryState = passwordRecoveryState,
-            onDismiss = onDismissPasswordRecovery,
-            onRequestNewLink = {
-                onDismissPasswordRecovery()
-                if (passwordRecoveryState.email.isNotBlank()) {
-                    loginIdentifier = passwordRecoveryState.email
-                }
-                showForgotPasswordDialog = true
-            },
-            onPasswordUpdated = { authData ->
-                selectedTab = AuthTab.LOGIN
-                if (authData.email.isNotBlank()) {
-                    loginIdentifier = authData.email
-                } else if (passwordRecoveryState.email.isNotBlank()) {
-                    loginIdentifier = passwordRecoveryState.email
-                }
-                password = ""
-                errorMessage = null
-            },
-            onEnterAppWithSession = { authData ->
-                onPasswordResetCompleteLogin(authData.userId, authData.email, authData.username)
-            },
-            onBackToLogin = { resolvedEmail ->
-                onPasswordResetGoToLogin(resolvedEmail)
-            }
         )
     }
 }
@@ -952,16 +918,12 @@ private fun ForgotPasswordDialog(
 }
 
 @Composable
-private fun ResetNewPasswordDialog(
+fun ResetNewPasswordDialog(
     recoveryState: PasswordRecoveryState,
-    onDismiss: () -> Unit,
-    onRequestNewLink: () -> Unit,
-    onPasswordUpdated: (AuthResultData) -> Unit,
-    onEnterAppWithSession: suspend (AuthResultData) -> Unit,
-    onBackToLogin: suspend (email: String) -> Unit
+    onSubmitNewPassword: (newPassword: String, onError: (String) -> Unit) -> Unit,
+    onBackToLogin: () -> Unit,
+    onDismiss: () -> Unit = onBackToLogin
 ) {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
 
     var newPassword by rememberSaveable { mutableStateOf("") }
@@ -969,9 +931,7 @@ private fun ResetNewPasswordDialog(
     var showNewPassword by rememberSaveable { mutableStateOf(false) }
     var showConfirmPassword by rememberSaveable { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
-    var isProceeding by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var updatedAuthResult by remember { mutableStateOf<AuthResultData?>(null) }
 
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = Color.White,
@@ -985,7 +945,7 @@ private fun ResetNewPasswordDialog(
     )
 
     fun submitNewPassword() {
-        if (isSaving || isProceeding) return
+        if (isSaving || recoveryState.isVerifyingLink) return
         focusManager.clearFocus()
         if (newPassword.length < 6) {
             errorMessage = "Password baru minimal 6 karakter."
@@ -997,21 +957,15 @@ private fun ResetNewPasswordDialog(
         }
         errorMessage = null
         isSaving = true
-        scope.launch {
-            val res = SupabaseManager.updateUserPassword(newPassword, context)
-            res.onSuccess { authData ->
-                updatedAuthResult = authData
-                onPasswordUpdated(authData)
-            }.onFailure { err ->
-                errorMessage = err.message ?: "Gagal memperbarui password."
-            }
+        onSubmitNewPassword(newPassword) { errMsg ->
             isSaving = false
+            errorMessage = errMsg
         }
     }
 
     AlertDialog(
         onDismissRequest = {
-            if (!recoveryState.isVerifyingLink && !isSaving && !isProceeding) {
+            if (!recoveryState.isVerifyingLink && !isSaving) {
                 onDismiss()
             }
         },
@@ -1024,7 +978,7 @@ private fun ResetNewPasswordDialog(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = if (updatedAuthResult != null) Icons.Filled.CheckCircle else Icons.Filled.LockReset,
+                        imageVector = Icons.Filled.LockReset,
                         contentDescription = null,
                         tint = EmeraldPrimary,
                         modifier = Modifier.size(26.dp)
@@ -1034,7 +988,7 @@ private fun ResetNewPasswordDialog(
         },
         title = {
             Text(
-                text = if (updatedAuthResult != null) "Password Diperbarui" else "Buat Password Baru",
+                text = "Buat Password Baru",
                 fontWeight = FontWeight.Bold,
                 color = InkDark,
                 textAlign = TextAlign.Center
@@ -1089,43 +1043,9 @@ private fun ResetNewPasswordDialog(
                                 )
                                 Text(
                                     text = recoveryState.errorMessage
-                                        ?: "Tautan reset password tidak valid atau sudah kedaluwarsa.",
+                                        ?: "Tautan reset password tidak valid atau sudah kedaluwarsa. Silakan minta tautan baru.",
                                     color = TerracottaRed,
                                     fontSize = 13.sp,
-                                    lineHeight = 18.sp
-                                )
-                            }
-                        }
-                    }
-
-                    updatedAuthResult != null -> {
-                        val successData = updatedAuthResult!!
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MintContainer,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = null,
-                                    tint = EmeraldDeep,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = buildString {
-                                        append("Password baru berhasil disimpan.")
-                                        if (successData.email.isNotBlank()) {
-                                            append(" Akun ${successData.email} siap digunakan.")
-                                        }
-                                    },
-                                    color = EmeraldDeep,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
                                     lineHeight = 18.sp
                                 )
                             }
@@ -1176,7 +1096,9 @@ private fun ResetNewPasswordDialog(
                             trailingIcon = {
                                 IconButton(
                                     onClick = { showNewPassword = !showNewPassword },
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("reset_new_password_toggle")
                                 ) {
                                     Icon(
                                         imageVector = if (showNewPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
@@ -1208,6 +1130,10 @@ private fun ResetNewPasswordDialog(
                             },
                             enabled = !isSaving,
                             singleLine = true,
+                            isError = confirmPassword.isNotEmpty() && confirmPassword != newPassword,
+                            supportingText = if (confirmPassword.isNotEmpty() && confirmPassword != newPassword) {
+                                { Text("Konfirmasi password tidak cocok.") }
+                            } else null,
                             label = { Text("Konfirmasi Password Baru") },
                             placeholder = { Text("Ulangi password baru") },
                             leadingIcon = {
@@ -1220,7 +1146,9 @@ private fun ResetNewPasswordDialog(
                             trailingIcon = {
                                 IconButton(
                                     onClick = { showConfirmPassword = !showConfirmPassword },
-                                    modifier = Modifier.size(48.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("reset_confirm_password_toggle")
                                 ) {
                                     Icon(
                                         imageVector = if (showConfirmPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
@@ -1269,66 +1197,29 @@ private fun ResetNewPasswordDialog(
                 recoveryState.isVerifyingLink -> Unit
                 !recoveryState.isSessionReady -> {
                     Button(
-                        onClick = onRequestNewLink,
+                        onClick = onBackToLogin,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = EmeraldPrimary,
                             contentColor = Color.White
                         ),
-                        modifier = Modifier.testTag("reset_request_new_link_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("reset_back_to_login_button")
                     ) {
-                        Text("Minta Tautan Baru", fontWeight = FontWeight.Bold)
-                    }
-                }
-                updatedAuthResult != null -> {
-                    val successData = updatedAuthResult!!
-                    Button(
-                        onClick = {
-                            if (isProceeding) return@Button
-                            isProceeding = true
-                            scope.launch {
-                                try {
-                                    if (successData.userId.isNotBlank()) {
-                                        onEnterAppWithSession(successData)
-                                    } else {
-                                        onBackToLogin(successData.email)
-                                    }
-                                } finally {
-                                    isProceeding = false
-                                }
-                            }
-                        },
-                        enabled = !isProceeding,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldPrimary,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier.testTag("reset_continue_to_app_button")
-                    ) {
-                        if (isProceeding) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Memasuki Aplikasi...")
-                        } else {
-                            Text(
-                                text = if (successData.userId.isNotBlank()) "Masuk ke Aplikasi" else "Login Sekarang",
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                        Text("Kembali ke Login", fontWeight = FontWeight.Bold)
                     }
                 }
                 else -> {
                     Button(
                         onClick = ::submitNewPassword,
-                        enabled = !isSaving,
+                        enabled = !isSaving && newPassword.length >= 6 && confirmPassword == newPassword,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = EmeraldPrimary,
                             contentColor = Color.White
                         ),
-                        modifier = Modifier.testTag("reset_save_password_button")
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("reset_save_password_button")
                     ) {
                         if (isSaving) {
                             CircularProgressIndicator(
@@ -1346,39 +1237,19 @@ private fun ResetNewPasswordDialog(
             }
         },
         dismissButton = {
-            when {
-                recoveryState.isVerifyingLink -> Unit
-                updatedAuthResult != null -> {
-                    val resolvedEmail = updatedAuthResult?.email.orEmpty().ifBlank { recoveryState.email }
-                    TextButton(
-                        onClick = {
-                            if (isProceeding) return@TextButton
-                            isProceeding = true
-                            scope.launch {
-                                try {
-                                    onBackToLogin(resolvedEmail)
-                                } finally {
-                                    isProceeding = false
-                                }
-                            }
-                        },
-                        enabled = !isProceeding,
-                        modifier = Modifier.testTag("reset_back_to_login_button")
-                    ) {
-                        Text("Login Ulang", color = InkMuted, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-                else -> {
-                    TextButton(
-                        onClick = onDismiss,
-                        enabled = !isSaving
-                    ) {
-                        Text(
-                            text = if (recoveryState.isSessionReady) "Batal" else "Tutup",
-                            color = InkMuted,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+            if (!recoveryState.isVerifyingLink && recoveryState.isSessionReady) {
+                TextButton(
+                    onClick = onBackToLogin,
+                    enabled = !isSaving,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("reset_back_to_login_button")
+                ) {
+                    Text(
+                        text = "Kembali ke Login",
+                        color = InkMuted,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
             }
         }
