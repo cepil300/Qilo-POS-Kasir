@@ -1,3 +1,7 @@
+## v1.0.13 (2026-12-01)
+
+- Fitur baru: Mengimplementasikan password recovery via deep link
+
 ## v1.0.12 (2026-12-01)
 
 - Penyempurnaan: Memindahkan complex logic ke MenuDaoTxHelper
