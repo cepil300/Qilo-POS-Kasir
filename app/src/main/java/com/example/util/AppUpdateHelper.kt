@@ -615,7 +615,7 @@ object AppUpdateHelper {
                 break
             }
 
-            val activeConn = connection ?: throw IOException("Koneksi unduhan tidak tersedia.")
+            val activeConn = connection
             val totalBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 activeConn.contentLengthLong
             } else {

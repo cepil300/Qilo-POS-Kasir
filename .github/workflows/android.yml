@@ -70,6 +70,7 @@ jobs:
           import datetime
           import os
           import pathlib
+          import re
           import subprocess
 
           new_version = os.environ["NEW_VERSION"]
@@ -91,6 +92,118 @@ jobs:
               check=True,
           )
 
+          PREFIX_MAP = {
+              "feat": "Fitur baru",
+              "feature": "Fitur baru",
+              "fix": "Perbaikan",
+              "bugfix": "Perbaikan",
+              "hotfix": "Perbaikan cepat",
+              "ui": "Tampilan",
+              "ux": "Pengalaman pengguna",
+              "style": "Tampilan",
+              "perf": "Performa",
+              "refactor": "Penyempurnaan",
+              "ci": "Sistem rilis",
+              "build": "Build",
+              "docs": "Dokumentasi",
+              "chore": "Pemeliharaan",
+              "update": "Pembaruan",
+          }
+
+          ID_HINTS = {
+              "perbaikan", "fitur", "tambah", "tambahkan", "ubah", "perbarui",
+              "hapus", "hilangkan", "sembunyikan", "pindahkan", "pengaturan",
+              "kasir", "pembayaran", "pesanan", "menu", "stok", "histori",
+              "beranda", "versi", "pembaruan", "halaman", "tombol", "ikon",
+              "kolom", "pencarian", "otomatis", "naik", "angka", "agar",
+              "untuk", "pada", "yang", "dan", "dengan", "dari", "ke", "di",
+              "aplikasi", "unduh", "pasang", "peringatan", "rilis",
+          }
+
+          PHRASE_REPLACEMENTS = [
+              (r"\bversion increment\b", "kenaikan versi"),
+              (r"\bautomate version increment\b", "otomatisasi kenaikan versi"),
+              (r"\brelease notes\b", "catatan rilis"),
+              (r"\bin CI pipeline\b", "pada pipeline CI"),
+              (r"\bpayment screen\b", "halaman pembayaran"),
+              (r"\bsettings screen\b", "halaman pengaturan"),
+              (r"\bsettings button\b", "tombol pengaturan"),
+              (r"\bbutton layout\b", "tata letak tombol"),
+              (r"\bcrash on\b", "kendala crash pada"),
+              (r"\bautomate\b", "otomatisasi"),
+              (r"\bautomated\b", "otomatis"),
+              (r"\bauto-increment\b", "kenaikan otomatis"),
+              (r"\bincrement\b", "kenaikan"),
+              (r"\bbump\b", "naikkan"),
+              (r"\badd\b", "menambahkan"),
+              (r"\badded\b", "menambahkan"),
+              (r"\bupdate\b", "memperbarui"),
+              (r"\bupdated\b", "memperbarui"),
+              (r"\bfix\b", "memperbaiki"),
+              (r"\bfixed\b", "memperbaiki"),
+              (r"\bremove\b", "menghapus"),
+              (r"\bremoved\b", "menghapus"),
+              (r"\bhide\b", "menyembunyikan"),
+              (r"\bmove\b", "memindahkan"),
+              (r"\bchange\b", "mengubah"),
+              (r"\bimprove\b", "meningkatkan"),
+              (r"\bimproved\b", "meningkatkan"),
+              (r"\bimplement\b", "mengimplementasikan"),
+              (r"\bsupport\b", "mendukung"),
+              (r"\brefactor\b", "menyempurnakan"),
+              (r"\bversion\b", "versi"),
+              (r"\brelease\b", "rilis"),
+              (r"\bchangelog\b", "catatan perubahan"),
+              (r"\bin\b", "pada"),
+              (r"\bon\b", "pada"),
+              (r"\bfor\b", "untuk"),
+              (r"\bwith\b", "dengan"),
+              (r"\band\b", "dan"),
+              (r"\bto\b", "ke"),
+              (r"\bfrom\b", "dari"),
+              (r"\bthe\b", ""),
+              (r"\bbutton\b", "tombol"),
+              (r"\blayout\b", "tata letak"),
+              (r"\bdialog\b", "dialog"),
+              (r"\bscreen\b", "halaman"),
+              (r"\bsettings\b", "pengaturan"),
+              (r"\bpayment\b", "pembayaran"),
+              (r"\bcashier\b", "kasir"),
+              (r"\bdownload\b", "unduhan"),
+              (r"\binstall\b", "instalasi"),
+              (r"\berror\b", "error"),
+              (r"\bbug\b", "bug"),
+              (r"\bcrash\b", "kendala crash"),
+              (r"\bperformance\b", "performa"),
+          ]
+
+          def to_indonesian_bullet(raw_msg: str) -> str:
+              msg = raw_msg.strip()
+              prefix_label = None
+              match = re.match(r"^([a-zA-Z0-9_-]+)(?:\([^)]*\))?:\s*(.+)$", msg)
+              if match:
+                  raw_prefix = match.group(1).lower()
+                  body = match.group(2).strip()
+                  prefix_label = PREFIX_MAP.get(raw_prefix)
+              else:
+                  body = msg
+
+              words = set(re.findall(r"[a-zA-Z]+", body.lower()))
+              looks_indonesian = len(words.intersection(ID_HINTS)) > 0
+
+              if not looks_indonesian:
+                  translated = body
+                  for pattern, repl in PHRASE_REPLACEMENTS:
+                      translated = re.sub(pattern, repl, translated, flags=re.IGNORECASE)
+                  body = re.sub(r"\s{2,}", " ", translated).strip()
+
+              if body:
+                  body = body[0].upper() + body[1:]
+
+              if prefix_label:
+                  return f"- {prefix_label}: {body}"
+              return f"- {body}"
+
           bullets = []
           for raw_line in log_proc.stdout.splitlines():
               msg = raw_line.strip()
@@ -98,13 +211,19 @@ jobs:
                   continue
               if "[skip ci]" in msg.lower():
                   continue
-              bullets.append(f"- {msg}")
+              bullets.append(to_indonesian_bullet(msg))
 
           if not bullets:
-              bullets = ["- Peningkatan performa dan perbaikan bug"]
+              bullets = ["- Peningkatan performa, stabilitas, dan perbaikan bug."]
 
           bullets_md = "\n".join(bullets)
-          pathlib.Path("release_notes.md").write_text(bullets_md + "\n", encoding="utf-8")
+          release_notes_md = (
+              f"Pembaruan Qilo POS v{new_version}\n\n"
+              f"Daftar Perubahan:\n"
+              f"{bullets_md}\n\n"
+              f"Unduh dan pasang pembaruan ini langsung melalui aplikasi Qilo POS atau berkas APK pada aset rilis di bawah."
+          )
+          pathlib.Path("release_notes.md").write_text(release_notes_md + "\n", encoding="utf-8")
 
           new_section = f"## v{new_version} ({today})\n\n{bullets_md}\n"
           changelog_path = pathlib.Path("CHANGELOG.md")
@@ -115,8 +234,8 @@ jobs:
               updated_changelog = new_section
           changelog_path.write_text(updated_changelog, encoding="utf-8")
 
-          print("Generated release_notes.md:")
-          print(bullets_md)
+          print("Generated Indonesian release_notes.md:")
+          print(release_notes_md)
           PY
 
       - name: Set up JDK 17
