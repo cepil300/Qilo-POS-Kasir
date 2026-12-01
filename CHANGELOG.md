@@ -1,3 +1,7 @@
+## v1.0.10 (2026-12-01)
+
+- Fitur baru: Memperbarui inventory dan database logic
+
 ## v1.0.9 (2026-12-01)
 
 - Memperbarui README.md
