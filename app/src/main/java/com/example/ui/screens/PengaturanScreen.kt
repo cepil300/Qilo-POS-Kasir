@@ -2335,7 +2335,7 @@ private fun TentangAplikasiPanel(
     val whatsappUrl = ""
     val instagramUrl = "https://www.instagram.com/adievmo/"
     val threadsUrl = "https://www.threads.com/@adievmo"
-    val emailAddress = "supri.adiev@gmail.com"
+    val emailAddress = "support@qilopos.web.id"
     val updateCoordinatorState by AppUpdateCoordinator.state.collectAsStateWithLifecycle()
     val pendingUpdate = updateCoordinatorState.updateInfo
 

@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -776,17 +777,32 @@ private fun MenuBrowserContent(
             }
         }
     } else {
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = modifier.fillMaxSize()
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = CanvasWhite,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, BorderLight)
         ) {
-            items(uiState.menuCards, key = { it.menuWithResep.menu.id }) { card ->
-                MenuListRow(
-                    card = card,
-                    qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
-                    onClick = { onMenuClick(card) }
-                )
+            LazyColumn(
+                contentPadding = PaddingValues(vertical = 4.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(
+                    items = uiState.menuCards,
+                    key = { _, card -> card.menuWithResep.menu.id }
+                ) { index, card ->
+                    MenuListRow(
+                        card = card,
+                        qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
+                        onClick = { onMenuClick(card) }
+                    )
+                    if (index < uiState.menuCards.lastIndex) {
+                        HorizontalDivider(
+                            color = BorderLight.copy(alpha = 0.65f),
+                            modifier = Modifier.padding(horizontal = 14.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -930,6 +946,67 @@ private fun PortraitStickyCartBar(
 }
 
 @Composable
+private fun KasirStockDetailLabel(
+    card: MenuCardUi,
+    modifier: Modifier = Modifier
+) {
+    val menu = card.menuWithResep.menu
+    val isAvailable = card.isTersedia
+    val isMinus = menu.isProdukJadi && menu.stokLangsung < -1e-6
+    val hasNoRecipe = !menu.isProdukJadi && card.menuWithResep.resepList.isEmpty()
+
+    val isLow = when {
+        !isAvailable || isMinus -> false
+        menu.isProdukJadi -> card.sisaPorsiMaks <= menu.stokMinimumLangsung.toInt()
+        hasNoRecipe -> false
+        else -> card.sisaPorsiMaks in 1..5
+    }
+
+    val stockText = when {
+        isMinus -> "Stok: ${CurrencyFormatter.formatNumber(menu.stokLangsung)} pcs"
+        menu.isProdukJadi && !isAvailable -> "Stok: 0 pcs"
+        menu.isProdukJadi -> "Stok: ${card.sisaPorsiMaks} pcs"
+        hasNoRecipe -> "Tanpa batas stok"
+        !isAvailable -> "Stok: 0 porsi"
+        else -> "Stok: ${card.sisaPorsiMaks} porsi"
+    }
+
+    val stockColor = when {
+        isMinus || !isAvailable -> TerracottaRed
+        isLow -> AmberWarning
+        else -> InkMuted
+    }
+
+    val dotColor = when {
+        isMinus || !isAvailable -> TerracottaRed
+        isLow -> AmberWarning
+        hasNoRecipe -> InkMuted.copy(alpha = 0.6f)
+        else -> EmeraldPrimary
+    }
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Text(
+            text = stockText,
+            style = MaterialTheme.typography.labelSmall,
+            color = stockColor,
+            fontWeight = if (isLow || !isAvailable || isMinus) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 private fun MenuGridCard(
     card: MenuCardUi,
     qtyInCart: Int = 0,
@@ -948,7 +1025,7 @@ private fun MenuGridCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 154.dp)
+            .heightIn(min = 156.dp)
             .alpha(if (isAvailable) 1f else 0.62f)
             .clickable(onClick = onClick)
             .testTag("menu_card_${menu.id}"),
@@ -982,7 +1059,7 @@ private fun MenuGridCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .heightIn(min = 152.dp)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
@@ -1032,7 +1109,7 @@ private fun MenuGridCard(
                                 Text(
                                     text = when {
                                         isAvailable -> "Tersedia"
-                                        isMinus -> "Stok Minus (${CurrencyFormatter.formatNumber(menu.stokLangsung)})"
+                                        isMinus -> "Stok Minus ${CurrencyFormatter.formatNumber(menu.stokLangsung)}"
                                         else -> "Stok Habis"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
@@ -1045,7 +1122,9 @@ private fun MenuGridCard(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = menu.nama,
                         style = MaterialTheme.typography.titleMedium,
@@ -1053,6 +1132,10 @@ private fun MenuGridCard(
                         color = InkDark,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    KasirStockDetailLabel(
+                        card = card,
+                        modifier = Modifier.testTag("menu_grid_stock_${menu.id}")
                     )
                     if (hasVariants) {
                         Row(
@@ -1075,36 +1158,20 @@ private fun MenuGridCard(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(
-                            text = CurrencyFormatter.formatRupiah(menu.hargaJual),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = EmeraldPrimary
-                        )
-                        if (menu.isProdukJadi && isAvailable) {
-                            val isLow = card.sisaPorsiMaks <= menu.stokMinimumLangsung.toInt()
-                            Text(
-                                text = "Stok ${card.sisaPorsiMaks} pcs",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isLow) AmberWarning else InkMuted,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        } else if (isAvailable && card.sisaPorsiMaks in 1..5) {
-                            Text(
-                                text = "Sisa ${card.sisaPorsiMaks} porsi",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmberWarning,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(menu.hargaJual),
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        color = EmeraldPrimary
+                    )
 
                     if (isAvailable) {
                         Box(
@@ -1138,107 +1205,135 @@ private fun MenuListRow(
     val isAvailable = card.isTersedia
     val inCart = qtyInCart > 0
     val hasVariants = menu.hasAddOn && card.menuWithResep.allowedAddOns.isNotEmpty()
+    val isMinus = menu.isProdukJadi && menu.stokLangsung < -1e-6
 
-    Surface(
-        onClick = onClick,
-        color = if (inCart) MintContainer.copy(alpha = 0.65f) else CanvasWhite,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(
-            width = if (inCart) 1.5.dp else 1.dp,
-            color = when {
-                inCart -> EmeraldPrimary
-                isAvailable -> MaterialTheme.colorScheme.outlineVariant
-                else -> TerracottaRed.copy(alpha = 0.4f)
-            }
-        ),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (isAvailable) 1f else 0.62f)
-            .testTag("menu_list_row_${menu.id}")
+            .heightIn(min = 58.dp)
+            .background(if (inCart) MintContainer.copy(alpha = 0.45f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .alpha(if (isAvailable) 1f else 0.56f)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .testTag("menu_list_row_${menu.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        if (inCart) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(EmeraldPrimary)
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Row(
-                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = menu.nama,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     color = InkDark,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                if (inCart) {
-                    Surface(
-                        color = EmeraldPrimary,
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = "${qtyInCart}x",
-                            fontFamily = JetBrainsMonoFamily,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                }
                 if (hasVariants) {
-                    Surface(
-                        color = CaramelContainer,
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Text(
-                            text = "Varian",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = CaramelAccent,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
+                    Text(
+                        text = "• Varian",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CaramelAccent,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
 
-            val isMinus = menu.isProdukJadi && menu.stokLangsung < -1e-6
-            Surface(
-                color = if (isAvailable) {
-                    if (inCart) CanvasWhite.copy(alpha = 0.9f) else MintContainer
-                } else TerracottaContainer,
-                shape = RoundedCornerShape(50)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                KasirStockDetailLabel(
+                    card = card,
+                    modifier = Modifier.testTag("menu_list_stock_${menu.id}")
+                )
                 Text(
-                    text = when {
-                        isAvailable -> "Tersedia"
-                        isMinus -> "Minus (${CurrencyFormatter.formatNumber(menu.stokLangsung)})"
-                        else -> "Habis"
-                    },
+                    text = "• ${menu.kategori}",
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isAvailable) EmeraldDeep else TerracottaRed,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    color = InkMuted.copy(alpha = 0.85f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
+        }
 
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Text(
                 text = CurrencyFormatter.formatRupiah(menu.hargaJual),
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
-                color = EmeraldPrimary,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(96.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                fontSize = 13.5.sp,
+                color = if (isAvailable) EmeraldDeep else InkMuted,
+                maxLines = 1
             )
+
+            when {
+                inCart -> {
+                    Box(
+                        modifier = Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(EmeraldPrimary)
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${qtyInCart}x",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+                isAvailable -> {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MintContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "Tambah ${menu.nama}",
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                else -> {
+                    Text(
+                        text = if (isMinus) "Minus" else "Habis",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TerracottaRed,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }

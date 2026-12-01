@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,6 +46,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -97,6 +100,7 @@ import com.example.ui.theme.InkMuted
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.MintContainer
 import com.example.ui.theme.NeutralChipSurface
+import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.util.BiometricAuthHelper
@@ -137,24 +141,30 @@ fun AccountSelectionScreen(
     var activeModal by remember { mutableStateOf<AccountLoginModal?>(null) }
     var isSkippingLogin by remember { mutableStateOf(false) }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("account_selection_screen"),
-        contentAlignment = Alignment.Center
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 440.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 440.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(24.dp)
+            ) {
+                Spacer(modifier = Modifier.height(4.dp))
 
             Image(
                 painter = painterResource(id = R.drawable.img_qilo_splash),
@@ -312,7 +322,46 @@ fun AccountSelectionScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
+
+        Surface(
+            onClick = {
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://qilopos.web.id/")).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                }
+            },
+            shape = RoundedCornerShape(50),
+            color = SubtleGrayBg,
+            border = BorderStroke(1.dp, BorderLight),
+            modifier = Modifier
+                .padding(top = 4.dp, bottom = 14.dp)
+                .heightIn(min = 48.dp)
+                .testTag("account_website_link")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Language,
+                    contentDescription = "Website qilopos.web.id",
+                    tint = EmeraldPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "qilopos.web.id",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = EmeraldDeep,
+                    maxLines = 1
+                )
+            }
         }
     }
 
