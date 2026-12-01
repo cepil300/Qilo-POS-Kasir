@@ -14,9 +14,8 @@
 
 <!-- Tombol Download Versi Terbaru (Ukuran Besar) -->
   <a href="https://github.com/cepil300/Qilo-POS-Kasir/releases/latest">
-    <img src="https://img.shields.io/badge/Download_APK-Versi_Terbaru-8957E5?style=plastic&logo=android&logoColor=white" alt="Download Versi Terbaru Qilo" height="120" />
+    <img src="https://img.shields.io/badge/Download_APK-Versi_Terbaru-8957E5?style=plastic&logo=android&logoColor=white" alt="Download Versi Terbaru Qilo" height="1550" />
   </a>
-  <br /><br />
   <a href="https://github.com/cepil300/Qilo-POS-Kasir/releases">
     <img src="https://img.shields.io/badge/Riwayat_Rilis-All_Releases-0E1E38?style=plastic&logo=github&logoColor=white" alt="Riwayat Rilis Qilo" height="80" />
   </a>
