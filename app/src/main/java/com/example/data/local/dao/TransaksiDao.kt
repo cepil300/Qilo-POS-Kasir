@@ -11,14 +11,9 @@ import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengeluaranKas
-import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import kotlinx.coroutines.flow.Flow
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import kotlin.math.roundToLong
 
 class InsufficientStockException(message: String) : Exception(message)
 
@@ -149,59 +144,13 @@ interface TransaksiDao {
         alasan: String,
         voidOleh: String,
         kembalikanStok: Boolean
-    ): TransaksiWithDetails {
-        val twd = getTransaksiWithDetailsById(transaksiId)
-            ?: throw IllegalArgumentException("Transaksi tidak ditemukan")
-        require(!twd.transaksi.isVoid) { "Transaksi ini sudah di-void sebelumnya" }
-
-        val now = System.currentTimeMillis()
-        if (kembalikanStok) {
-            for (detail in twd.details) {
-                val potongan = PotonganBahanItem.fromJson(detail.rincianPotongBahan)
-                for (item in potongan) {
-                    if (item.jumlahTerpotong <= 0.0) continue
-                    if (item.bahanId < 0L) {
-                        val menuId = -item.bahanId
-                        val menu = findMenuById(menuId)
-                        if (menu != null && menu.isProdukJadi) {
-                            updateStokMenuLangsung(
-                                menuId = menuId,
-                                stokBaru = menu.stokLangsung + item.jumlahTerpotong
-                            )
-                        }
-                    } else if (item.bahanId > 0L) {
-                        val bahan = findBahanById(item.bahanId)
-                        if (bahan != null) {
-                            updateStokBahan(
-                                bahanId = item.bahanId,
-                                stokBaru = bahan.stok + item.jumlahTerpotong,
-                                updatedAt = now
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        val cleanAlasan = alasan.trim().ifBlank { "Dibatalkan oleh Pemilik" }
-        val cleanOleh = voidOleh.trim().ifBlank { "Pemilik" }
-        markTransaksiVoid(
-            id = transaksiId,
-            alasan = cleanAlasan,
-            waktu = now,
-            voidOleh = cleanOleh
-        )
-
-        return getTransaksiWithDetailsById(transaksiId)
-            ?: twd.copy(
-                transaksi = twd.transaksi.copy(
-                    isVoid = true,
-                    alasanVoid = cleanAlasan,
-                    waktuVoid = now,
-                    voidOleh = cleanOleh
-                )
-            )
-    }
+    ): TransaksiWithDetails = TransaksiDaoTxHelper.voidTransaksi(
+        dao = this,
+        transaksiId = transaksiId,
+        alasan = alasan,
+        voidOleh = voidOleh,
+        kembalikanStok = kembalikanStok
+    )
 
     /**
      * Transaksi Checkout atomik:
@@ -226,247 +175,24 @@ interface TransaksiDao {
         pajakPersen: Double = 0.0,
         serviceChargePersen: Double = 0.0,
         nominalTunaiSplitInput: Long = 0L
-    ): TransaksiWithDetails {
-        require(items.isNotEmpty()) { "Keranjang belanja kosong" }
-
-        // 1. Akumulasi kebutuhan produk jadi & seluruh bahan baku per item
-        val menuSnapshotMap = mutableMapOf<Long, Menu>()
-        val totalKebutuhanProdukJadi = mutableMapOf<Long, Double>()
-        val totalKebutuhanBahan = mutableMapOf<Long, Double>()
-        val itemKebutuhanList = mutableListOf<Map<Long, Double>>()
-
-        for (line in items) {
-            val menu = menuSnapshotMap[line.menuId] ?: findMenuById(line.menuId)?.also {
-                menuSnapshotMap[line.menuId] = it
-            }
-
-            val perUnitKebutuhan = mutableMapOf<Long, Double>()
-            if (menu != null && menu.isProdukJadi) {
-                totalKebutuhanProdukJadi[menu.id] =
-                    (totalKebutuhanProdukJadi[menu.id] ?: 0.0) + line.qty.toDouble()
-            } else {
-                for (resep in getResepMenuRaw(line.menuId)) {
-                    perUnitKebutuhan[resep.bahanId] =
-                        (perUnitKebutuhan[resep.bahanId] ?: 0.0) + resep.jumlahPakai
-                }
-            }
-
-            for (addOnId in line.addOnIds) {
-                for (resep in getResepAddOnRaw(addOnId)) {
-                    perUnitKebutuhan[resep.bahanId] =
-                        (perUnitKebutuhan[resep.bahanId] ?: 0.0) + resep.jumlahPakai
-                }
-            }
-
-            val lineKebutuhan = mutableMapOf<Long, Double>()
-            for ((bahanId, perUnitQty) in perUnitKebutuhan) {
-                val totalLineQty = perUnitQty * line.qty
-                lineKebutuhan[bahanId] = totalLineQty
-                totalKebutuhanBahan[bahanId] = (totalKebutuhanBahan[bahanId] ?: 0.0) + totalLineQty
-            }
-            itemKebutuhanList.add(lineKebutuhan)
-        }
-
-        // 2a. Validasi stok Produk Jadi (tanpa racikan)
-        for ((menuId, dibutuhkan) in totalKebutuhanProdukJadi) {
-            val menu = menuSnapshotMap.getValue(menuId)
-            if (menu.stokLangsung + 1e-6 < dibutuhkan) {
-                val sisaFormatted = if (menu.stokLangsung % 1.0 == 0.0) {
-                    menu.stokLangsung.toInt().toString()
-                } else {
-                    String.format(Locale.US, "%.1f", menu.stokLangsung)
-                }
-                val butuhFormatted = if (dibutuhkan % 1.0 == 0.0) {
-                    dibutuhkan.toInt().toString()
-                } else {
-                    String.format(Locale.US, "%.1f", dibutuhkan)
-                }
-                throw InsufficientStockException(
-                    "Stok ${menu.nama} tidak cukup! Butuh $butuhFormatted pcs, tersisa $sisaFormatted pcs."
-                )
-            }
-        }
-
-        // 2b. Validasi seluruh stok bahan baku di database
-        val bahanSnapshotMap = mutableMapOf<Long, BahanBaku>()
-        for ((bahanId, dibutuhkan) in totalKebutuhanBahan) {
-            val bahan = findBahanById(bahanId)
-                ?: throw InsufficientStockException("Bahan baku dengan ID $bahanId tidak ditemukan")
-            if (bahan.stok + 1e-6 < dibutuhkan) {
-                val sisaFormatted = if (bahan.stok % 1.0 == 0.0) bahan.stok.toInt().toString() else String.format(Locale.US, "%.1f", bahan.stok)
-                val butuhFormatted = if (dibutuhkan % 1.0 == 0.0) dibutuhkan.toInt().toString() else String.format(Locale.US, "%.1f", dibutuhkan)
-                throw InsufficientStockException(
-                    "Stok ${bahan.nama} tidak cukup! Butuh $butuhFormatted ${bahan.satuan}, tersisa $sisaFormatted ${bahan.satuan}."
-                )
-            }
-            bahanSnapshotMap[bahanId] = bahan
-        }
-
-        // 3a. Kurangi stok langsung Produk Jadi
-        for ((menuId, dibutuhkan) in totalKebutuhanProdukJadi) {
-            val menu = menuSnapshotMap.getValue(menuId)
-            val stokBaru = (menu.stokLangsung - dibutuhkan).coerceAtLeast(0.0)
-            updateStokMenuLangsung(menuId, stokBaru)
-        }
-
-        // 3b. Kurangi stok bahan baku
-        val now = System.currentTimeMillis()
-        for ((bahanId, dibutuhkan) in totalKebutuhanBahan) {
-            val bahan = bahanSnapshotMap.getValue(bahanId)
-            val stokBaru = (bahan.stok - dibutuhkan).coerceAtLeast(0.0)
-            updateStokBahan(bahanId, stokBaru, now)
-        }
-
-        // 4. Hitung total penjualan, diskon, dan HPP
-        var subtotal = 0L
-        var totalHpp = 0L
-        val detailEntities = mutableListOf<DetailTransaksi>()
-
-        items.forEachIndexed { index, line ->
-            val unitPrice = line.hargaMenu + line.hargaTambahanAddOn
-            val lineSubtotal = unitPrice * line.qty
-            subtotal += lineSubtotal
-
-            val menu = menuSnapshotMap[line.menuId]
-            val lineKebutuhan = itemKebutuhanList[index]
-            val potonganList = mutableListOf<PotonganBahanItem>()
-            var lineHpp = 0L
-
-            if (menu != null && menu.isProdukJadi) {
-                val hppProdukJadi = menu.hppLangsung.coerceAtLeast(0L) * line.qty
-                lineHpp += hppProdukJadi
-                potonganList.add(
-                    PotonganBahanItem(
-                        bahanId = -menu.id,
-                        namaBahan = "${menu.nama} (Produk Jadi)",
-                        satuan = "pcs",
-                        jumlahTerpotong = line.qty.toDouble(),
-                        nilaiHpp = hppProdukJadi
-                    )
-                )
-            }
-
-            for ((bahanId, qtyTerpotong) in lineKebutuhan) {
-                val bahan = bahanSnapshotMap.getValue(bahanId)
-                val hppBahan = (qtyTerpotong * bahan.hargaModalPerSatuan).roundToLong()
-                lineHpp += hppBahan
-                potonganList.add(
-                    PotonganBahanItem(
-                        bahanId = bahanId,
-                        namaBahan = bahan.nama,
-                        satuan = bahan.satuan,
-                        jumlahTerpotong = qtyTerpotong,
-                        nilaiHpp = hppBahan
-                    )
-                )
-            }
-
-            val hppPerUnit = if (line.qty > 0) (lineHpp.toDouble() / line.qty).roundToLong() else 0L
-            totalHpp += lineHpp
-
-            detailEntities.add(
-                DetailTransaksi(
-                    transaksiId = 0L, // diisi setelah insertTransaksi
-                    menuId = line.menuId,
-                    namaMenu = line.namaMenu,
-                    qty = line.qty,
-                    hargaSatuanMenu = line.hargaMenu,
-                    addOnsSummary = line.addOnsSummary,
-                    hargaTambahanAddOn = line.hargaTambahanAddOn,
-                    catatan = line.catatan,
-                    subtotalItem = lineSubtotal,
-                    hppPerUnit = hppPerUnit,
-                    totalHppItem = lineHpp,
-                    rincianPotongBahan = PotonganBahanItem.toJson(potonganList)
-                )
-            )
-        }
-
-        val diskonRupiah = when (tipeDiskon) {
-            "PERSEN" -> ((subtotal * nilaiDiskon.coerceIn(0L, 100L)) / 100.0).roundToLong()
-            else -> nilaiDiskon.coerceIn(0L, subtotal)
-        }
-        val setelahDiskon = (subtotal - diskonRupiah).coerceAtLeast(0L)
-        val cleanServicePersen = serviceChargePersen.coerceIn(0.0, 100.0)
-        val cleanPajakPersen = pajakPersen.coerceIn(0.0, 100.0)
-        val serviceChargeRupiah = ((setelahDiskon * cleanServicePersen) / 100.0).roundToLong()
-        val pajakRupiah = (((setelahDiskon + serviceChargeRupiah) * cleanPajakPersen) / 100.0).roundToLong()
-        val totalBayar = (setelahDiskon + serviceChargeRupiah + pajakRupiah).coerceAtLeast(0L)
-
-        val nominalTunai: Long
-        val nominalQris: Long
-        val uangDiterima: Long
-        val kembalian: Long
-
-        when {
-            metodePembayaran.equals("Tunai", ignoreCase = true) -> {
-                require(uangDiterimaInput >= totalBayar) {
-                    "Uang diterima kurang dari total bayar"
-                }
-                nominalTunai = totalBayar
-                nominalQris = 0L
-                uangDiterima = uangDiterimaInput
-                kembalian = (uangDiterima - totalBayar).coerceAtLeast(0L)
-            }
-            metodePembayaran.equals("Tunai + QRIS", ignoreCase = true) -> {
-                require(totalBayar >= 2L && nominalTunaiSplitInput in 1L until totalBayar) {
-                    "Nominal Tunai split harus antara Rp 1 dan kurang dari total bayar"
-                }
-                nominalTunai = nominalTunaiSplitInput
-                nominalQris = totalBayar - nominalTunaiSplitInput
-                uangDiterima = totalBayar
-                kembalian = 0L
-            }
-            else -> {
-                nominalTunai = 0L
-                nominalQris = totalBayar
-                uangDiterima = totalBayar
-                kembalian = 0L
-            }
-        }
-
-        val datePart = SimpleDateFormat("yyMMdd", Locale.getDefault()).format(Date(now))
-        val timePart = SimpleDateFormat("HHmmss", Locale.getDefault()).format(Date(now))
-        val nomorStruk = "KK-$datePart-$timePart"
-
-        val cleanTipePesanan = tipePesanan.trim().ifBlank { "Dine-In" }
-        val cleanNomorMeja = if (cleanTipePesanan == "Dine-In") nomorMeja.trim() else ""
-
-        val transaksi = Transaksi(
-            nomorStruk = nomorStruk,
-            waktuTransaksi = now,
-            subtotal = subtotal,
+    ): TransaksiWithDetails = TransaksiDaoTxHelper.prosesCheckout(
+        dao = this,
+        params = CheckoutParams(
+            items = items,
             tipeDiskon = tipeDiskon,
             nilaiDiskon = nilaiDiskon,
-            diskonRupiah = diskonRupiah,
-            totalBayar = totalBayar,
-            totalHpp = totalHpp,
             metodePembayaran = metodePembayaran,
-            uangDiterima = uangDiterima,
-            kembalian = kembalian,
-            namaPelanggan = namaPelanggan.trim(),
-            namaKasir = namaKasir.trim().ifBlank { "Pemilik" },
-            tipePesanan = cleanTipePesanan,
-            nomorMeja = cleanNomorMeja,
-            pajakPersen = cleanPajakPersen,
-            pajakRupiah = pajakRupiah,
-            serviceChargePersen = cleanServicePersen,
-            serviceChargeRupiah = serviceChargeRupiah,
-            nominalTunai = nominalTunai,
-            nominalQris = nominalQris
+            uangDiterimaInput = uangDiterimaInput,
+            namaPelanggan = namaPelanggan,
+            holdOrderId = holdOrderId,
+            namaKasir = namaKasir,
+            tipePesanan = tipePesanan,
+            nomorMeja = nomorMeja,
+            pajakPersen = pajakPersen,
+            serviceChargePersen = serviceChargePersen,
+            nominalTunaiSplitInput = nominalTunaiSplitInput
         )
-
-        val transaksiId = insertTransaksi(transaksi)
-        val savedDetails = detailEntities.map { it.copy(transaksiId = transaksiId) }
-        insertDetails(savedDetails)
-
-        if (holdOrderId != null) {
-            deleteHoldOrderById(holdOrderId)
-        }
-
-        return getTransaksiWithDetailsById(transaksiId)
-            ?: TransaksiWithDetails(transaksi.copy(id = transaksiId), savedDetails)
-    }
+    )
 
     @Query("DELETE FROM detail_transaksi")
     suspend fun deleteAllDetailTransaksi()
@@ -488,12 +214,7 @@ interface TransaksiDao {
 
     @Transaction
     suspend fun clearAllTransaksiData() {
-        deleteAllDetailTransaksi()
-        deleteAllTransaksi()
-        deleteAllHoldOrders()
-        deleteAllPengeluaranKas()
-        deleteAllLogWaste()
-        deleteAllLogStok()
+        TransaksiDaoTxHelper.clearAllTransaksiData(this)
     }
 }
 

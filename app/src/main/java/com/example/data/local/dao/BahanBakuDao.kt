@@ -11,8 +11,6 @@ import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import kotlinx.coroutines.flow.Flow
-import kotlin.math.abs
-import kotlin.math.roundToLong
 
 data class OpnameBahanEntry(
     val bahanId: Long,
@@ -88,76 +86,14 @@ interface BahanBakuDao {
         jumlahStokBaru: Double,
         totalHargaBeliBaru: Double,
         batasMinimum: Double? = null
-    ): BahanBaku {
-        require(jumlahStokBaru > 0.0) { "Jumlah stok harus lebih dari 0" }
-        require(totalHargaBeliBaru >= 0.0) { "Harga beli tidak valid" }
-
-        val cleanNama = nama.trim()
-        val existing = getBahanByNamaIgnoreCase(cleanNama)
-        val now = System.currentTimeMillis()
-
-        return if (existing == null) {
-            val modalPerSatuan = totalHargaBeliBaru / jumlahStokBaru
-            val batasMenipis = (batasMinimum ?: 0.0).coerceAtLeast(0.0)
-            val newBahan = BahanBaku(
-                nama = cleanNama,
-                satuan = satuan,
-                stok = jumlahStokBaru,
-                hargaModalPerSatuan = modalPerSatuan,
-                batasMinimum = batasMenipis,
-                updatedAt = now
-            )
-            val id = insertBahan(newBahan)
-            insertLogStok(
-                LogStok(
-                    itemId = id,
-                    namaItem = cleanNama,
-                    satuan = satuan,
-                    tipeAksi = "INPUT_STOK",
-                    kategoriItem = "Bahan Baku",
-                    jumlahTambah = jumlahStokBaru,
-                    stokSebelum = 0.0,
-                    stokSesudah = jumlahStokBaru,
-                    totalHargaBeli = totalHargaBeliBaru.roundToLong(),
-                    waktu = now
-                )
-            )
-            newBahan.copy(id = id)
-        } else {
-            val stokSebelum = existing.stok
-            val totalStokBaru = stokSebelum + jumlahStokBaru
-            val stokLamaPositif = stokSebelum.coerceAtLeast(0.0)
-            val totalBasisModal = stokLamaPositif + jumlahStokBaru
-            val weightedAverageCost = if (totalBasisModal > 0.0) {
-                ((stokLamaPositif * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalBasisModal
-            } else {
-                existing.hargaModalPerSatuan
-            }
-            val batasMenipisBaru = (batasMinimum ?: existing.batasMinimum).coerceAtLeast(0.0)
-            val updated = existing.copy(
-                stok = totalStokBaru,
-                hargaModalPerSatuan = weightedAverageCost,
-                batasMinimum = batasMenipisBaru,
-                updatedAt = now
-            )
-            updateBahan(updated)
-            insertLogStok(
-                LogStok(
-                    itemId = existing.id,
-                    namaItem = existing.nama,
-                    satuan = existing.satuan,
-                    tipeAksi = "RESTOCK",
-                    kategoriItem = "Bahan Baku",
-                    jumlahTambah = jumlahStokBaru,
-                    stokSebelum = stokSebelum,
-                    stokSesudah = totalStokBaru,
-                    totalHargaBeli = totalHargaBeliBaru.roundToLong(),
-                    waktu = now
-                )
-            )
-            updated
-        }
-    }
+    ): BahanBaku = BahanBakuDaoTxHelper.tambahAtauRestockBahan(
+        dao = this,
+        nama = nama,
+        satuan = satuan,
+        jumlahStokBaru = jumlahStokBaru,
+        totalHargaBeliBaru = totalHargaBeliBaru,
+        batasMinimum = batasMinimum
+    )
 
     @Transaction
     suspend fun restockById(
@@ -165,111 +101,30 @@ interface BahanBakuDao {
         jumlahTambah: Double,
         totalHargaBeliBaru: Double,
         batasMinimum: Double? = null
-    ): BahanBaku {
-        require(jumlahTambah > 0.0) { "Jumlah restock harus lebih dari 0" }
-        require(totalHargaBeliBaru >= 0.0) { "Total harga beli tidak valid" }
-
-        val existing = getBahanById(bahanId)
-            ?: throw IllegalArgumentException("Bahan baku tidak ditemukan")
-
-        val now = System.currentTimeMillis()
-        val stokSebelum = existing.stok
-        val totalStokBaru = stokSebelum + jumlahTambah
-        val stokLamaPositif = stokSebelum.coerceAtLeast(0.0)
-        val totalBasisModal = stokLamaPositif + jumlahTambah
-        val weightedAverageCost = ((stokLamaPositif * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalBasisModal
-        val batasMenipisBaru = (batasMinimum ?: existing.batasMinimum).coerceAtLeast(0.0)
-
-        val updated = existing.copy(
-            stok = totalStokBaru,
-            hargaModalPerSatuan = weightedAverageCost,
-            batasMinimum = batasMenipisBaru,
-            updatedAt = now
-        )
-        updateBahan(updated)
-        insertLogStok(
-            LogStok(
-                itemId = existing.id,
-                namaItem = existing.nama,
-                satuan = existing.satuan,
-                tipeAksi = "RESTOCK",
-                kategoriItem = "Bahan Baku",
-                jumlahTambah = jumlahTambah,
-                stokSebelum = stokSebelum,
-                stokSesudah = totalStokBaru,
-                totalHargaBeli = totalHargaBeliBaru.roundToLong(),
-                waktu = now
-            )
-        )
-        return updated
-    }
+    ): BahanBaku = BahanBakuDaoTxHelper.restockById(
+        dao = this,
+        bahanId = bahanId,
+        jumlahTambah = jumlahTambah,
+        totalHargaBeliBaru = totalHargaBeliBaru,
+        batasMinimum = batasMinimum
+    )
 
     @Transaction
     suspend fun catatWasteBahan(
         bahanId: Long,
         jumlahRusak: Double,
         alasan: String
-    ): LogWaste {
-        require(jumlahRusak > 0.0) { "Jumlah rusak harus lebih dari 0" }
-        val existing = getBahanById(bahanId)
-            ?: throw IllegalArgumentException("Bahan baku tidak ditemukan")
-        require(jumlahRusak <= existing.stok) {
-            "Jumlah waste (${jumlahRusak}) melebihi sisa stok (${existing.stok} ${existing.satuan})"
-        }
-
-        val updated = existing.copy(
-            stok = (existing.stok - jumlahRusak).coerceAtLeast(0.0),
-            updatedAt = System.currentTimeMillis()
-        )
-        updateBahan(updated)
-
-        val kerugian = (jumlahRusak * existing.hargaModalPerSatuan).roundToLong()
-        val log = LogWaste(
-            bahanId = existing.id,
-            namaBahan = existing.nama,
-            satuan = existing.satuan,
-            jumlahRusak = jumlahRusak,
-            nilaiKerugianHpp = kerugian,
-            alasan = alasan.ifBlank { "Rusak / Terbuang" },
-            waktu = System.currentTimeMillis()
-        )
-        val logId = insertLogWaste(log)
-        return log.copy(id = logId)
-    }
+    ): LogWaste = BahanBakuDaoTxHelper.catatWasteBahan(
+        dao = this,
+        bahanId = bahanId,
+        jumlahRusak = jumlahRusak,
+        alasan = alasan
+    )
 
     @Transaction
-    suspend fun stockOpnameMassalBahan(entries: List<OpnameBahanEntry>): Int {
-        val now = System.currentTimeMillis()
-        var updatedCount = 0
-        for (entry in entries) {
-            val existing = getBahanById(entry.bahanId) ?: continue
-            val stokBaru = entry.stokFisik
-            val stokLama = existing.stok
-            val delta = stokBaru - stokLama
-            if (abs(delta) <= 1e-6) continue
-
-            updateBahan(
-                existing.copy(
-                    stok = stokBaru,
-                    updatedAt = now
-                )
-            )
-            insertLogStok(
-                LogStok(
-                    itemId = existing.id,
-                    namaItem = existing.nama,
-                    satuan = existing.satuan,
-                    tipeAksi = "OPNAME",
-                    kategoriItem = "Bahan Baku",
-                    jumlahTambah = delta,
-                    stokSebelum = stokLama,
-                    stokSesudah = stokBaru,
-                    totalHargaBeli = 0L,
-                    waktu = now
-                )
-            )
-            updatedCount++
-        }
-        return updatedCount
-    }
+    suspend fun stockOpnameMassalBahan(entries: List<OpnameBahanEntry>): Int =
+        BahanBakuDaoTxHelper.stockOpnameMassalBahan(
+            dao = this,
+            entries = entries
+        )
 }
