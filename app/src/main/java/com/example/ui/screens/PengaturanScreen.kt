@@ -2052,7 +2052,7 @@ private fun ChangeEmailDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Email baru akan langsung disimpan ke akun Anda dan disinkronkan ke profil toko tanpa perlu verifikasi email.",
+                            text = "Tautan konfirmasi akan dikirim ke alamat email baru Anda. Klik tautan tersebut untuk mengaktifkan email baru.",
                             color = EmeraldDeep,
                             fontSize = 12.sp,
                             lineHeight = 17.sp
@@ -2096,9 +2096,9 @@ private fun ChangeEmailDialog(
                         color = Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Menyimpan...", fontWeight = FontWeight.Bold)
+                    Text("Mengirim...", fontWeight = FontWeight.Bold)
                 } else {
-                    Text("Simpan Email", fontWeight = FontWeight.Bold)
+                    Text("Kirim Konfirmasi", fontWeight = FontWeight.Bold)
                 }
             }
         },

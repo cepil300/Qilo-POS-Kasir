@@ -326,6 +326,16 @@ class MainActivity : FragmentActivity() {
                 }
             }
 
+            LaunchedEffect(pengaturanOrNull != null, pengaturan.userId) {
+                if (pengaturanOrNull != null && isAuthenticatedCloud && !pengaturan.userId.startsWith("local-skip")) {
+                    launch(Dispatchers.IO) {
+                        runCatching {
+                            repository.syncAuthEmailIfChanged(context = context, refreshFromServer = true)
+                        }
+                    }
+                }
+            }
+
             LaunchedEffect(pengaturanOrNull != null, pengaturan.userId, pengaturan.autoSyncEnabled) {
                 if (pengaturanOrNull != null && !didStartupCloudSync && isAuthenticatedCloud) {
                     didStartupCloudSync = true
@@ -345,10 +355,10 @@ class MainActivity : FragmentActivity() {
                 pengaturan.userId,
                 pengaturan.autoSyncEnabled
             ) {
-                val shouldRunRealtime = pengaturanOrNull != null &&
+                val isCloudUser = pengaturanOrNull != null &&
                     pengaturan.userId.isNotBlank() &&
-                    !pengaturan.userId.startsWith("local-skip") &&
-                    pengaturan.autoSyncEnabled
+                    !pengaturan.userId.startsWith("local-skip")
+                val shouldRunRealtime = isCloudUser && pengaturan.autoSyncEnabled
 
                 try {
                     if (shouldRunRealtime &&
@@ -366,6 +376,16 @@ class MainActivity : FragmentActivity() {
                     try {
                         when (event) {
                             Lifecycle.Event.ON_START -> {
+                                if (isCloudUser) {
+                                    rootScope.launch(Dispatchers.IO) {
+                                        runCatching {
+                                            repository.syncAuthEmailIfChanged(
+                                                context = context,
+                                                refreshFromServer = true
+                                            )
+                                        }
+                                    }
+                                }
                                 if (shouldRunRealtime) {
                                     SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
                                 }

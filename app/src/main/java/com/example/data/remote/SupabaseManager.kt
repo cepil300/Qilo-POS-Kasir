@@ -1453,24 +1453,35 @@ object SupabaseManager {
                 !isEmailInput -> normalizeUsername(cleanIdentifier)
                 else -> ""
             }
+            val finalAuthEmail = currentUser.email?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: resolvedEmail
 
             if (resolvedUsername.isNotBlank()) {
-                cacheUsernameEmail(context, resolvedUsername, resolvedEmail)
+                cacheUsernameEmail(context, resolvedUsername, finalAuthEmail)
                 runCatching {
                     supabase.postgrest.from("profiles").update(
                         {
                             set("username", resolvedUsername)
-                            set("email", resolvedEmail)
+                            set("email", finalAuthEmail)
                         }
                     ) {
                         filter { eq("id", uid) }
                     }
                 }
+            } else {
+                runCatching {
+                    syncEmailToProfile(
+                        userId = uid,
+                        confirmedEmail = finalAuthEmail,
+                        context = context
+                    )
+                }
             }
 
             AuthResultData(
                 userId = uid,
-                email = resolvedEmail,
+                email = finalAuthEmail,
                 username = resolvedUsername
             )
         }.mapFailureFriendly("Gagal masuk ke akun")
@@ -1931,14 +1942,13 @@ object SupabaseManager {
                 throw IllegalArgumentException("Email baru harus berbeda dari email saat ini.")
             }
 
-            val updatedUser = supabase.auth.updateUser {
+            val updatedUser = supabase.auth.updateUser(redirectUrl = PASSWORD_RESET_REDIRECT_URL) {
                 email = cleanNewEmail
             }
 
-            runCatchingCancellable {
+            val refreshedUser = runCatchingCancellable {
                 supabase.auth.retrieveUserForCurrentSession(updateSession = true)
-            }
-            val refreshedUser = supabase.auth.currentUserOrNull()
+            }.getOrNull() ?: supabase.auth.currentUserOrNull()
             val effectiveEmailNow = refreshedUser?.email?.trim().orEmpty()
                 .ifBlank { updatedUser.email?.trim().orEmpty() }
             val uid = updatedUser.id
@@ -1953,12 +1963,9 @@ object SupabaseManager {
                 )
                 "Email akun berhasil diperbarui menjadi $effectiveEmailNow."
             } else {
-                throw IllegalStateException(
-                    "Server Supabase masih mewajibkan konfirmasi email sebelum email aktif berubah. " +
-                        "Nonaktifkan 'Confirm email' / 'Secure email change' di pengaturan Authentication Supabase agar ganti email langsung aktif tanpa verifikasi."
-                )
+                "Tautan konfirmasi telah dikirim ke $cleanNewEmail. Klik tautan tersebut untuk mengaktifkan email baru."
             }
-        }.mapFailureFriendly("Gagal mengganti email akun")
+        }.mapFailureFriendly("Gagal mengirim tautan perubahan email")
     }
 
     suspend fun updateAccountPassword(
@@ -2096,13 +2103,21 @@ object SupabaseManager {
         runCatchingCancellable { supabase.auth.awaitInitialization() }
         if (supabase.auth.currentSessionOrNull() == null) return@withContext null
 
-        if (refreshFromServer) {
+        val refreshedUser = if (refreshFromServer) {
             runCatchingCancellable {
                 supabase.auth.retrieveUserForCurrentSession(updateSession = true)
+            }.getOrElse {
+                runCatchingCancellable {
+                    supabase.auth.refreshCurrentSession()
+                    supabase.auth.retrieveUserForCurrentSession(updateSession = true)
+                }.getOrNull()
             }
+        } else {
+            null
         }
 
-        val currentUser = supabase.auth.currentUserOrNull()
+        val currentUser = refreshedUser
+            ?: supabase.auth.currentUserOrNull()
             ?: supabase.auth.currentSessionOrNull()?.user
         val authEmail = currentUser?.email?.trim().orEmpty()
         if (authEmail.isBlank() || !emailRegex.matches(authEmail)) return@withContext null
