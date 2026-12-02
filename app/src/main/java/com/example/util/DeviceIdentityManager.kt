@@ -27,6 +27,8 @@ object DeviceIdentityManager {
         }
     }
 
+    fun getAppContextOrNull(): Context? = appContext
+
     fun getOrCreateDeviceId(context: Context? = appContext): String {
         cachedDeviceId?.takeIf { it.isNotBlank() }?.let { return it }
 

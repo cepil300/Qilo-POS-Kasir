@@ -23,6 +23,7 @@ import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.data.repository.CloudFetchStatus
 import com.example.data.repository.PosRepository
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.createSupabaseClient
@@ -55,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -79,6 +81,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -268,7 +271,7 @@ data class ProfileReadDto(
     @SerialName("alamat_dan_telepon") val alamatDanTelepon: String = "",
     @SerialName("alamat_toko") val alamatToko: String? = null,
     @SerialName("no_telepon") val noTelepon: String? = null,
-    @SerialName("nama_pemilik") val namaPemilik: String = "Pemilik",
+    @SerialName("nama_pemilik") val namaPemilik: String? = null,
     @SerialName("header_tambahan") val headerTambahan: String? = null,
     @SerialName("footer_struk") val footerStruk: String? = null,
     @SerialName("catatan_struk") val catatanStruk: String? = null,
@@ -768,10 +771,16 @@ object SupabaseManager {
         "last_backup_at"
     )
 
+    private data class RemoteIdReverseRef(
+        val localId: Long = 0L,
+        val nameKey: String = ""
+    )
+
     private val unsupportedColumnsByTable = mutableMapOf<String, MutableSet<String>>()
     private val isoTimestampColumnsByTable = mutableMapOf<String, MutableSet<String>>()
     private val integerColumnsByTable = mutableMapOf<String, MutableSet<String>>()
     private val remoteIdCache = ConcurrentHashMap<String, String>()
+    private val remoteIdReverseCache = ConcurrentHashMap<String, RemoteIdReverseRef>()
 
     private fun normalizeUsername(raw: String): String = raw.trim().lowercase()
 
@@ -811,6 +820,62 @@ object SupabaseManager {
         val cleanNama = nama.trim().lowercase()
         if (cleanNama.isNotBlank()) {
             remoteIdCache["$table:$cleanUser:name:$cleanNama"] = cleanRemoteId
+        }
+        if (localId > 0L || nama.trim().isNotBlank()) {
+            remoteIdReverseCache["$table:$cleanUser:${cleanRemoteId.lowercase()}"] = RemoteIdReverseRef(
+                localId = localId,
+                nameKey = nama.trim()
+            )
+        }
+    }
+
+    private fun findLocalReferenceByRemoteId(
+        table: String,
+        userId: String,
+        remoteId: String
+    ): RemoteIdReverseRef? {
+        val cleanUser = userId.trim()
+        val cleanRemoteId = remoteId.trim().lowercase()
+        if (cleanUser.isBlank() || cleanRemoteId.isBlank()) return null
+        return remoteIdReverseCache["$table:$cleanUser:$cleanRemoteId"]
+    }
+
+    private fun evictRemoteId(
+        table: String,
+        userId: String,
+        localId: Long = 0L,
+        nama: String = "",
+        remoteId: String = ""
+    ) {
+        val cleanUser = userId.trim()
+        if (cleanUser.isBlank()) return
+        val resolvedIdKey = if (localId > 0L) "$table:$cleanUser:id:$localId" else null
+        val resolvedNameKey = nama.trim().lowercase().takeIf { it.isNotBlank() }?.let { "$table:$cleanUser:name:$it" }
+        val cleanRemote = remoteId.trim().takeIf { it.isNotBlank() }
+            ?: resolvedIdKey?.let { remoteIdCache[it] }
+            ?: resolvedNameKey?.let { remoteIdCache[it] }
+
+        if (resolvedIdKey != null) {
+            remoteIdCache.remove(resolvedIdKey)
+        }
+        if (resolvedNameKey != null) {
+            remoteIdCache.remove(resolvedNameKey)
+        }
+        if (!cleanRemote.isNullOrBlank()) {
+            val reverseKey = "$table:$cleanUser:${cleanRemote.lowercase()}"
+            val reverseRef = remoteIdReverseCache.remove(reverseKey)
+            if (reverseRef != null) {
+                if (reverseRef.localId > 0L) {
+                    remoteIdCache.remove("$table:$cleanUser:id:${reverseRef.localId}")
+                }
+                val revNama = reverseRef.nameKey.trim().lowercase()
+                if (revNama.isNotBlank()) {
+                    remoteIdCache.remove("$table:$cleanUser:name:$revNama")
+                }
+            }
+            remoteIdCache.entries.removeIf { (k, v) ->
+                k.startsWith("$table:$cleanUser:") && v.equals(cleanRemote, ignoreCase = true)
+            }
         }
     }
 
@@ -1255,11 +1320,17 @@ object SupabaseManager {
         updatedAt: Long
     ) {
         runCatchingCancellable {
+            val authEmail = resolveCurrentAuthEmail(supabase, refreshFromServer = false)
+            val effectiveEmail = authEmail ?: pengaturan.userEmail.trim()
             upsertSchemaResilient(
                 supabase = supabase,
                 table = "profiles",
                 items = listOf(
-                    pengaturan.toProfileDto(userId = userId, updatedAt = updatedAt)
+                    pengaturan.toProfileDto(
+                        userId = userId,
+                        updatedAt = updatedAt,
+                        emailOverride = effectiveEmail
+                    )
                 ),
                 onConflict = "id"
             )
@@ -1378,6 +1449,7 @@ object SupabaseManager {
                     userId = uid,
                     email = cleanEmail,
                     namaToko = cleanStore,
+                    namaPemilik = "Pemilik",
                     username = cleanUsername,
                     updatedAt = System.currentTimeMillis()
                 )
@@ -2088,20 +2160,12 @@ object SupabaseManager {
         }.mapFailureFriendly("Gagal menyinkronkan email ke profil")
     }
 
-    suspend fun syncAuthenticatedEmailIfChanged(
-        userId: String,
-        currentProfileEmail: String,
-        username: String = "",
-        context: Context? = null,
+    private suspend fun resolveCurrentAuthEmail(
+        supabase: SupabaseClient,
         refreshFromServer: Boolean = false
-    ): String? = withContext(Dispatchers.IO) {
-        val cleanUserId = userId.trim()
-        if (cleanUserId.isBlank() || cleanUserId.startsWith("local-skip") || !isConfigured()) {
-            return@withContext null
-        }
-        val supabase = clientLazy ?: return@withContext null
+    ): String? {
         runCatchingCancellable { supabase.auth.awaitInitialization() }
-        if (supabase.auth.currentSessionOrNull() == null) return@withContext null
+        if (supabase.auth.currentSessionOrNull() == null) return null
 
         val refreshedUser = if (refreshFromServer) {
             runCatchingCancellable {
@@ -2120,7 +2184,23 @@ object SupabaseManager {
             ?: supabase.auth.currentUserOrNull()
             ?: supabase.auth.currentSessionOrNull()?.user
         val authEmail = currentUser?.email?.trim().orEmpty()
-        if (authEmail.isBlank() || !emailRegex.matches(authEmail)) return@withContext null
+        return authEmail.takeIf { it.isNotBlank() && emailRegex.matches(it) }
+    }
+
+    suspend fun syncAuthenticatedEmailIfChanged(
+        userId: String,
+        currentProfileEmail: String,
+        username: String = "",
+        context: Context? = null,
+        refreshFromServer: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanUserId = userId.trim()
+        if (cleanUserId.isBlank() || cleanUserId.startsWith("local-skip") || !isConfigured()) {
+            return@withContext null
+        }
+        val supabase = clientLazy ?: return@withContext null
+        val authEmail = resolveCurrentAuthEmail(supabase, refreshFromServer = refreshFromServer)
+            ?: return@withContext null
 
         val remoteProfile = runCatchingCancellable {
             supabase.postgrest.from("profiles")
@@ -2148,6 +2228,7 @@ object SupabaseManager {
         stopRealtimeSync()
         runCatching {
             remoteIdCache.clear()
+            remoteIdReverseCache.clear()
             if (isConfigured()) {
                 clientLazy?.auth?.signOut()
             }
@@ -2424,6 +2505,11 @@ object SupabaseManager {
         }
     }
 
+    private data class TableRealtimeEvent(
+        val table: String,
+        val action: PostgresAction
+    )
+
     fun startRealtimeSync(repository: PosRepository, userId: String) {
         try {
             val cleanUserId = userId.trim()
@@ -2439,106 +2525,188 @@ object SupabaseManager {
                 activeRealtimeUserId = cleanUserId
 
                 realtimeSyncJob = realtimeScope.launch {
-                val pollingJob = launch {
-                    while (isActive) {
-                        delay(FOREGROUND_POLL_INTERVAL_MS)
-                        val latestPengaturan = runCatchingCancellable {
-                            repository.getPengaturanOnce()
-                        }.getOrNull()
-                        if (latestPengaturan != null &&
-                            latestPengaturan.userId.trim() == cleanUserId &&
-                            latestPengaturan.autoSyncEnabled
-                        ) {
-                            runCatchingCancellable {
-                                syncAllData(repository, userIdOverride = cleanUserId)
+                    val pollingJob = launch {
+                        while (isActive) {
+                            delay(FOREGROUND_POLL_INTERVAL_MS)
+                            val latestPengaturan = runCatchingCancellable {
+                                repository.getPengaturanOnce()
+                            }.getOrNull()
+                            if (latestPengaturan != null &&
+                                latestPengaturan.userId.trim() == cleanUserId &&
+                                latestPengaturan.autoSyncEnabled
+                            ) {
+                                runCatchingCancellable {
+                                    syncAllData(repository, userIdOverride = cleanUserId)
+                                }
                             }
                         }
                     }
-                }
 
-                val wsJob = launch {
-                    var backoffMs = 5_000L
-                    while (isActive) {
-                        val supabase = runCatchingCancellable { requireClient() }.getOrNull() ?: break
-                        val channel = supabase.channel("qilo_pos_sync_${cleanUserId}_${System.currentTimeMillis()}")
-                        synchronized(realtimeStateLock) {
-                            activeRealtimeChannel = channel
-                        }
-                        val triggerChannel = Channel<Unit>(Channel.CONFLATED)
-                        val menusFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
-                            table = "menus"
-                            filter("user_id", FilterOperator.EQ, cleanUserId)
-                        }
-                        val bahanFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
-                            table = "bahan_baku"
-                            filter("user_id", FilterOperator.EQ, cleanUserId)
-                        }
-                        val transaksiFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
-                            table = "transaksi"
-                            filter("user_id", FilterOperator.EQ, cleanUserId)
-                        }
-                        val holdOrdersFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
-                            table = "hold_orders"
-                            filter("user_id", FilterOperator.EQ, cleanUserId)
-                        }
-
-                        val collectorJob = launch {
-                            merge(menusFlow, bahanFlow, transaksiFlow, holdOrdersFlow).collect {
-                                triggerChannel.trySend(Unit)
+                    val wsJob = launch {
+                        var backoffMs = 5_000L
+                        while (isActive) {
+                            val supabase = runCatchingCancellable { requireClient() }.getOrNull() ?: break
+                            val channel = supabase.channel("qilo_pos_sync_${cleanUserId}_${System.currentTimeMillis()}")
+                            synchronized(realtimeStateLock) {
+                                activeRealtimeChannel = channel
                             }
-                        }
+                            val triggerChannel = Channel<Unit>(Channel.CONFLATED)
 
-                        val debouncerJob = launch {
-                            for (ignored in triggerChannel) {
-                                delay(REALTIME_DEBOUNCE_MS)
-                                while (triggerChannel.tryReceive().isSuccess) {
-                                    // Gabungkan burst perubahan realtime menjadi 1 sync
+                            fun userTableFlow(tableName: String) =
+                                channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                                    table = tableName
+                                    filter("user_id", FilterOperator.EQ, cleanUserId)
+                                }.map { TableRealtimeEvent(tableName, it) }
+
+                            val profilesFlow = channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                                table = "profiles"
+                                filter("id", FilterOperator.EQ, cleanUserId)
+                            }.map { TableRealtimeEvent("profiles", it) }
+
+                            val allTableFlows = listOf(
+                                profilesFlow,
+                                userTableFlow("karyawan"),
+                                userTableFlow("kategori"),
+                                userTableFlow("bahan_baku"),
+                                userTableFlow("menus"),
+                                userTableFlow("resep_menu"),
+                                userTableFlow("add_ons"),
+                                userTableFlow("resep_add_on"),
+                                userTableFlow("menu_add_on_cross_ref"),
+                                userTableFlow("transaksi"),
+                                userTableFlow("waste_log"),
+                                userTableFlow("pengeluaran_kas"),
+                                userTableFlow("shift_kasir"),
+                                userTableFlow("log_stok"),
+                                userTableFlow("hold_orders")
+                            )
+
+                            val collectorJob = launch {
+                                merge(*allTableFlows.toTypedArray()).collect { event ->
+                                    when (val action = event.action) {
+                                        is PostgresAction.Delete -> {
+                                            val oldRecord = action.oldRecord
+                                            val remoteId = oldRecord["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                            val reverseRef = if (remoteId.isNotBlank()) {
+                                                findLocalReferenceByRemoteId(event.table, cleanUserId, remoteId)
+                                            } else null
+                                            evictRemoteId(
+                                                table = event.table,
+                                                userId = cleanUserId,
+                                                localId = reverseRef?.localId ?: 0L,
+                                                nama = reverseRef?.nameKey.orEmpty(),
+                                                remoteId = remoteId
+                                            )
+                                            val latestPengaturan = runCatchingCancellable {
+                                                repository.getPengaturanOnce()
+                                            }.getOrNull()
+                                            if (latestPengaturan != null &&
+                                                latestPengaturan.userId.trim() == cleanUserId &&
+                                                latestPengaturan.autoSyncEnabled
+                                            ) {
+                                                runCatchingCancellable {
+                                                    repository.applyRemoteRealtimeDelete(
+                                                        table = event.table,
+                                                        oldRecord = oldRecord,
+                                                        resolvedLocalId = reverseRef?.localId ?: 0L,
+                                                        resolvedNameKey = reverseRef?.nameKey.orEmpty()
+                                                    )
+                                                }
+                                            }
+                                            triggerChannel.trySend(Unit)
+                                        }
+                                        is PostgresAction.Insert -> {
+                                            if (event.table == "profiles") {
+                                                val latestPengaturan = runCatchingCancellable {
+                                                    repository.getPengaturanOnce()
+                                                }.getOrNull()
+                                                if (latestPengaturan != null &&
+                                                    latestPengaturan.userId.trim() == cleanUserId &&
+                                                    latestPengaturan.autoSyncEnabled
+                                                ) {
+                                                    runCatchingCancellable {
+                                                        val dto = jsonFormat.decodeFromJsonElement<ProfileReadDto>(action.record)
+                                                        repository.applyRemoteProfileRealtimeUpdate(dto)
+                                                    }
+                                                }
+                                            }
+                                            triggerChannel.trySend(Unit)
+                                        }
+                                        is PostgresAction.Update -> {
+                                            if (event.table == "profiles") {
+                                                val latestPengaturan = runCatchingCancellable {
+                                                    repository.getPengaturanOnce()
+                                                }.getOrNull()
+                                                if (latestPengaturan != null &&
+                                                    latestPengaturan.userId.trim() == cleanUserId &&
+                                                    latestPengaturan.autoSyncEnabled
+                                                ) {
+                                                    runCatchingCancellable {
+                                                        val dto = jsonFormat.decodeFromJsonElement<ProfileReadDto>(action.record)
+                                                        repository.applyRemoteProfileRealtimeUpdate(dto)
+                                                    }
+                                                }
+                                            }
+                                            triggerChannel.trySend(Unit)
+                                        }
+                                        else -> {
+                                            triggerChannel.trySend(Unit)
+                                        }
+                                    }
                                 }
-                                val latestPengaturan = runCatchingCancellable {
-                                    repository.getPengaturanOnce()
-                                }.getOrNull()
-                                if (latestPengaturan != null &&
-                                    latestPengaturan.userId.trim() == cleanUserId &&
-                                    latestPengaturan.autoSyncEnabled
-                                ) {
-                                    runCatchingCancellable {
-                                        syncAllData(repository, userIdOverride = cleanUserId)
+                            }
+
+                            val debouncerJob = launch {
+                                for (ignored in triggerChannel) {
+                                    delay(REALTIME_DEBOUNCE_MS)
+                                    while (triggerChannel.tryReceive().isSuccess) {
+                                        // Gabungkan burst perubahan realtime menjadi 1 sync
+                                    }
+                                    val latestPengaturan = runCatchingCancellable {
+                                        repository.getPengaturanOnce()
+                                    }.getOrNull()
+                                    if (latestPengaturan != null &&
+                                        latestPengaturan.userId.trim() == cleanUserId &&
+                                        latestPengaturan.autoSyncEnabled
+                                    ) {
+                                        runCatchingCancellable {
+                                            syncAllData(repository, userIdOverride = cleanUserId)
+                                        }
+                                    }
+                                }
+                            }
+
+                            try {
+                                supabase.realtime.connect()
+                                channel.subscribe(blockUntilSubscribed = true)
+                                backoffMs = 5_000L
+                                collectorJob.join()
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (_: Throwable) {
+                                delay(backoffMs)
+                                backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
+                            } finally {
+                                collectorJob.cancel()
+                                debouncerJob.cancel()
+                                triggerChannel.close()
+                                runCatching { channel.unsubscribe() }
+                                runCatching { supabase.realtime.removeChannel(channel) }
+                                synchronized(realtimeStateLock) {
+                                    if (activeRealtimeChannel == channel) {
+                                        activeRealtimeChannel = null
                                     }
                                 }
                             }
                         }
+                    }
 
-                        try {
-                            supabase.realtime.connect()
-                            channel.subscribe(blockUntilSubscribed = true)
-                            backoffMs = 5_000L
-                            collectorJob.join()
-                        } catch (ce: CancellationException) {
-                            throw ce
-                        } catch (_: Throwable) {
-                            delay(backoffMs)
-                            backoffMs = (backoffMs * 2L).coerceAtMost(30_000L)
-                        } finally {
-                            collectorJob.cancel()
-                            debouncerJob.cancel()
-                            triggerChannel.close()
-                            runCatching { channel.unsubscribe() }
-                            runCatching { supabase.realtime.removeChannel(channel) }
-                            synchronized(realtimeStateLock) {
-                                if (activeRealtimeChannel == channel) {
-                                    activeRealtimeChannel = null
-                                }
-                            }
-                        }
+                    try {
+                        wsJob.join()
+                    } finally {
+                        pollingJob.cancel()
                     }
                 }
-
-                try {
-                    wsJob.join()
-                } finally {
-                    pollingJob.cancel()
-                }
-            }
             }
         } catch (e: Exception) {
             com.example.util.StartupCrashLogger.logException(null, "StartRealtimeSync", e)
@@ -2733,58 +2901,87 @@ object SupabaseManager {
         }
     }
 
+    private suspend fun deleteRemotePengeluaranKasInternal(
+        supabase: SupabaseClient,
+        userId: String,
+        localId: Long,
+        cloudId: String,
+        remoteId: String = "",
+        waktu: Long,
+        nominal: Long,
+        keterangan: String
+    ) {
+        val cleanUserId = userId.trim()
+        val cleanCloudId = cloudId.trim()
+        val cleanRemoteId = remoteId.trim()
+        val cleanKet = keterangan.trim()
+        val remoteList = supabase.postgrest.from("pengeluaran_kas")
+            .select { filter { eq("user_id", cleanUserId) } }
+            .decodeList<PengeluaranKasSyncDto>()
+
+        val targetIds = buildSet {
+            remoteList.filter { remote ->
+                val rWaktu = if (remote.waktu > 0L) remote.waktu else remote.tanggal
+                (cleanRemoteId.isNotBlank() && remote.id.equals(cleanRemoteId, ignoreCase = true)) ||
+                    (cleanCloudId.isNotBlank() &&
+                        (remote.cloudId.equals(cleanCloudId, ignoreCase = true) ||
+                            remote.id.equals(cleanCloudId, ignoreCase = true))) ||
+                    (localId > 0L && remote.localId == localId) ||
+                    (nominal > 0L && cleanKet.isNotBlank() &&
+                        remote.nominal == nominal &&
+                        remote.keterangan.trim().equals(cleanKet, ignoreCase = true) &&
+                        abs(rWaktu - waktu) <= 2000L)
+            }.forEach { if (it.id.isNotBlank()) add(it.id) }
+            if (cleanRemoteId.isNotBlank()) add(cleanRemoteId)
+            if (cleanCloudId.isNotBlank()) add(cleanCloudId)
+            if (localId > 0L) add(deterministicRemoteId("pengeluaran_kas", cleanUserId, localId))
+        }
+
+        for (rid in targetIds) {
+            supabase.postgrest.from("pengeluaran_kas").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("id", rid)
+                }
+            }
+            evictRemoteId("pengeluaran_kas", cleanUserId, localId = localId, remoteId = rid)
+        }
+        if (cleanCloudId.isNotBlank()) {
+            supabase.postgrest.from("pengeluaran_kas").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("cloud_id", cleanCloudId)
+                }
+            }
+        }
+        evictRemoteId("pengeluaran_kas", cleanUserId, localId = localId, remoteId = cleanRemoteId)
+    }
+
     suspend fun deleteRemotePengeluaranKas(userId: String, pengeluaran: PengeluaranKas) {
         val cleanUserId = userId.trim()
         if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 runCatchingCancellable {
-                    val supabase = requireClient()
-                    val remoteList = runCatchingCancellable {
-                        supabase.postgrest.from("pengeluaran_kas")
-                            .select { filter { eq("user_id", cleanUserId) } }
-                            .decodeList<PengeluaranKasSyncDto>()
-                    }.getOrDefault(emptyList())
-
-                    val targetIds = buildSet {
-                        remoteList.filter { remote ->
-                            val rWaktu = if (remote.waktu > 0L) remote.waktu else remote.tanggal
-                            (pengeluaran.cloudId.isNotBlank() &&
-                                (remote.cloudId.equals(pengeluaran.cloudId, ignoreCase = true) ||
-                                    remote.id.equals(pengeluaran.cloudId, ignoreCase = true))) ||
-                                (pengeluaran.id > 0L && remote.localId == pengeluaran.id) ||
-                                (remote.nominal == pengeluaran.nominal &&
-                                    remote.keterangan.trim().equals(pengeluaran.keterangan.trim(), ignoreCase = true) &&
-                                    abs(rWaktu - pengeluaran.waktu) <= 2000L)
-                        }.forEach { if (it.id.isNotBlank()) add(it.id) }
-                        if (pengeluaran.cloudId.isNotBlank()) {
-                            add(pengeluaran.cloudId)
-                        }
-                        if (pengeluaran.id > 0L) {
-                            add(deterministicRemoteId("pengeluaran_kas", cleanUserId, pengeluaran.id))
-                        }
-                    }
-
-                    for (rid in targetIds) {
-                        runCatchingCancellable {
-                            supabase.postgrest.from("pengeluaran_kas").delete {
-                                filter {
-                                    eq("user_id", cleanUserId)
-                                    eq("id", rid)
-                                }
-                            }
-                        }
-                    }
-                    if (pengeluaran.cloudId.isNotBlank()) {
-                        runCatchingCancellable {
-                            supabase.postgrest.from("pengeluaran_kas").delete {
-                                filter {
-                                    eq("user_id", cleanUserId)
-                                    eq("cloud_id", pengeluaran.cloudId)
-                                }
-                            }
-                        }
-                    }
+                    deleteRemotePengeluaranKasInternal(
+                        supabase = requireClient(),
+                        userId = cleanUserId,
+                        localId = pengeluaran.id,
+                        cloudId = pengeluaran.cloudId,
+                        waktu = pengeluaran.waktu,
+                        nominal = pengeluaran.nominal,
+                        keterangan = pengeluaran.keterangan
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.clearMatchingOnSuccess(
+                        userId = cleanUserId,
+                        table = "pengeluaran_kas",
+                        remoteIds = setOfNotNull(pengeluaran.cloudId.trim().takeIf { it.isNotBlank() }),
+                        cloudId = pengeluaran.cloudId.trim(),
+                        localId = pengeluaran.id,
+                        nameKey = pengeluaran.keterangan.trim(),
+                        timestampKey = pengeluaran.waktu
+                    )
                 }
             }
         }
@@ -2875,50 +3072,76 @@ object SupabaseManager {
         }
     }
 
+    private suspend fun deleteRemoteAddOnInternal(
+        supabase: SupabaseClient,
+        userId: String,
+        localAddOnId: Long,
+        nama: String,
+        remoteId: String = ""
+    ) {
+        val cleanUserId = userId.trim()
+        val cleanNama = nama.trim()
+        val cleanRemoteId = remoteId.trim()
+        val remoteAddOns = supabase.postgrest.from("add_ons")
+            .select { filter { eq("user_id", cleanUserId) } }
+            .decodeList<AddOnSyncDto>()
+        val targetIds = buildSet {
+            remoteAddOns.filter {
+                (cleanRemoteId.isNotBlank() && it.id.equals(cleanRemoteId, ignoreCase = true)) ||
+                    (localAddOnId > 0L && it.localId == localAddOnId) ||
+                    (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
+            }.forEach { if (it.id.isNotBlank()) add(it.id) }
+            if (cleanRemoteId.isNotBlank()) add(cleanRemoteId)
+            if (localAddOnId > 0L) add(deterministicRemoteId("add_ons", cleanUserId, localAddOnId))
+        }
+        for (rid in targetIds) {
+            runCatchingCancellable {
+                supabase.postgrest.from("resep_add_on").delete {
+                    filter {
+                        eq("user_id", cleanUserId)
+                        eq("add_on_id", rid)
+                    }
+                }
+            }
+            runCatchingCancellable {
+                supabase.postgrest.from("menu_add_on_cross_ref").delete {
+                    filter {
+                        eq("user_id", cleanUserId)
+                        eq("add_on_id", rid)
+                    }
+                }
+            }
+            supabase.postgrest.from("add_ons").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("id", rid)
+                }
+            }
+            evictRemoteId("add_ons", cleanUserId, localId = localAddOnId, nama = cleanNama, remoteId = rid)
+        }
+        evictRemoteId("add_ons", cleanUserId, localId = localAddOnId, nama = cleanNama, remoteId = cleanRemoteId)
+    }
+
     suspend fun deleteRemoteAddOn(userId: String, localAddOnId: Long, nama: String) {
         val cleanUserId = userId.trim()
         val cleanNama = nama.trim()
         if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
         withContext(Dispatchers.IO) {
-            runCatchingCancellable {
-                val supabase = requireClient()
-                val remoteAddOns = runCatchingCancellable {
-                    supabase.postgrest.from("add_ons")
-                        .select { filter { eq("user_id", cleanUserId) } }
-                        .decodeList<AddOnSyncDto>()
-                }.getOrDefault(emptyList())
-                val targetIds = buildSet {
-                    remoteAddOns.filter {
-                        (localAddOnId > 0L && it.localId == localAddOnId) ||
-                            (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
-                    }.forEach { if (it.id.isNotBlank()) add(it.id) }
-                    if (localAddOnId > 0L) add(deterministicRemoteId("add_ons", cleanUserId, localAddOnId))
-                }
-                for (rid in targetIds) {
-                    runCatchingCancellable {
-                        supabase.postgrest.from("resep_add_on").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("add_on_id", rid)
-                            }
-                        }
-                    }
-                    runCatchingCancellable {
-                        supabase.postgrest.from("menu_add_on_cross_ref").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("add_on_id", rid)
-                            }
-                        }
-                    }
-                    runCatchingCancellable {
-                        supabase.postgrest.from("add_ons").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("id", rid)
-                            }
-                        }
-                    }
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    deleteRemoteAddOnInternal(
+                        supabase = requireClient(),
+                        userId = cleanUserId,
+                        localAddOnId = localAddOnId,
+                        nama = cleanNama
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.clearMatchingOnSuccess(
+                        userId = cleanUserId,
+                        table = "add_ons",
+                        localId = localAddOnId,
+                        nameKey = cleanNama
+                    )
                 }
             }
         }
@@ -3004,65 +3227,93 @@ object SupabaseManager {
         }
     }
 
+    private suspend fun deleteRemoteHoldOrderInternal(
+        supabase: SupabaseClient,
+        userId: String,
+        localId: Long,
+        cloudId: String,
+        remoteId: String = "",
+        waktuHold: Long,
+        label: String
+    ) {
+        val cleanUserId = userId.trim()
+        val cleanCloudId = cloudId.trim()
+        val cleanRemoteId = remoteId.trim()
+        val cleanLabel = label.trim()
+        val remoteList = supabase.postgrest.from("hold_orders")
+            .select { filter { eq("user_id", cleanUserId) } }
+            .decodeList<HoldOrderSyncDto>()
+
+        val matchedRemoteIds = remoteList.filter { remote ->
+            val rWaktu = remote.resolvedWaktuHold()
+            val rLabel = remote.resolvedLabel()
+            (cleanRemoteId.isNotBlank() && remote.id.equals(cleanRemoteId, ignoreCase = true)) ||
+                (cleanCloudId.isNotBlank() &&
+                    (remote.cloudId.equals(cleanCloudId, ignoreCase = true) ||
+                        remote.id.equals(cleanCloudId, ignoreCase = true))) ||
+                (localId > 0L && remote.localId == localId &&
+                    (rWaktu <= 0L || abs(rWaktu - waktuHold) <= 2000L)) ||
+                (cleanLabel.isNotBlank() && abs(rWaktu - waktuHold) <= 2000L &&
+                    rLabel.equals(cleanLabel, ignoreCase = true))
+        }.mapNotNull { it.id.takeIf(String::isNotBlank) }.toMutableSet()
+
+        if (cleanRemoteId.isNotBlank()) matchedRemoteIds.add(cleanRemoteId)
+        if (cleanCloudId.isNotBlank()) matchedRemoteIds.add(cleanCloudId)
+        if (localId > 0L) {
+            val detId = deterministicRemoteId("hold_orders", cleanUserId, localId)
+            val collidesWithDifferentRemote = remoteList.any {
+                val rWaktu = it.resolvedWaktuHold()
+                it.id == detId && rWaktu > 0L && abs(rWaktu - waktuHold) > 2000L
+            }
+            if (!collidesWithDifferentRemote) {
+                matchedRemoteIds.add(detId)
+            }
+        }
+
+        for (rid in matchedRemoteIds) {
+            supabase.postgrest.from("hold_orders").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("id", rid)
+                }
+            }
+            evictRemoteId("hold_orders", cleanUserId, localId = localId, remoteId = rid)
+        }
+        if (cleanCloudId.isNotBlank()) {
+            supabase.postgrest.from("hold_orders").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("cloud_id", cleanCloudId)
+                }
+            }
+        }
+        evictRemoteId("hold_orders", cleanUserId, localId = localId, remoteId = cleanRemoteId)
+    }
+
     suspend fun deleteRemoteHoldOrder(userId: String, holdOrder: HoldOrder) {
         val cleanUserId = userId.trim()
         if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
         withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 runCatchingCancellable {
-                    val supabase = requireClient()
-                    val remoteList = runCatchingCancellable {
-                        supabase.postgrest.from("hold_orders")
-                            .select { filter { eq("user_id", cleanUserId) } }
-                            .decodeList<HoldOrderSyncDto>()
-                    }.getOrDefault(emptyList())
-
-                    val matchedRemoteIds = remoteList.filter { remote ->
-                        val rWaktu = remote.resolvedWaktuHold()
-                        val rLabel = remote.resolvedLabel()
-                        (holdOrder.cloudId.isNotBlank() &&
-                            (remote.cloudId.equals(holdOrder.cloudId, ignoreCase = true) ||
-                                remote.id.equals(holdOrder.cloudId, ignoreCase = true))) ||
-                            (holdOrder.id > 0L && remote.localId == holdOrder.id &&
-                                (rWaktu <= 0L || abs(rWaktu - holdOrder.waktuHold) <= 2000L)) ||
-                            (abs(rWaktu - holdOrder.waktuHold) <= 2000L &&
-                                rLabel.equals(holdOrder.namaPelangganAtauMeja.trim(), ignoreCase = true))
-                    }.mapNotNull { it.id.takeIf(String::isNotBlank) }.toMutableSet()
-
-                    if (holdOrder.cloudId.isNotBlank()) {
-                        matchedRemoteIds.add(holdOrder.cloudId)
-                    }
-                    if (holdOrder.id > 0L) {
-                        val detId = deterministicRemoteId("hold_orders", cleanUserId, holdOrder.id)
-                        val collidesWithDifferentRemote = remoteList.any {
-                            val rWaktu = it.resolvedWaktuHold()
-                            it.id == detId && rWaktu > 0L && abs(rWaktu - holdOrder.waktuHold) > 2000L
-                        }
-                        if (!collidesWithDifferentRemote) {
-                            matchedRemoteIds.add(detId)
-                        }
-                    }
-
-                    for (rid in matchedRemoteIds) {
-                        runCatchingCancellable {
-                            supabase.postgrest.from("hold_orders").delete {
-                                filter {
-                                    eq("user_id", cleanUserId)
-                                    eq("id", rid)
-                                }
-                            }
-                        }
-                    }
-                    if (holdOrder.cloudId.isNotBlank()) {
-                        runCatchingCancellable {
-                            supabase.postgrest.from("hold_orders").delete {
-                                filter {
-                                    eq("user_id", cleanUserId)
-                                    eq("cloud_id", holdOrder.cloudId)
-                                }
-                            }
-                        }
-                    }
+                    deleteRemoteHoldOrderInternal(
+                        supabase = requireClient(),
+                        userId = cleanUserId,
+                        localId = holdOrder.id,
+                        cloudId = holdOrder.cloudId,
+                        waktuHold = holdOrder.waktuHold,
+                        label = holdOrder.namaPelangganAtauMeja
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.clearMatchingOnSuccess(
+                        userId = cleanUserId,
+                        table = "hold_orders",
+                        remoteIds = setOfNotNull(holdOrder.cloudId.trim().takeIf { it.isNotBlank() }),
+                        cloudId = holdOrder.cloudId.trim(),
+                        localId = holdOrder.id,
+                        nameKey = holdOrder.namaPelangganAtauMeja.trim(),
+                        timestampKey = holdOrder.waktuHold
+                    )
                 }
             }
         }
@@ -3166,115 +3417,163 @@ object SupabaseManager {
         val remoteWasteLogs: List<WasteLogSyncDto>,
         val remoteLogStok: List<LogStokSyncDto>,
         val remoteShifts: List<ShiftKasirSyncDto>,
-        val holdOrdersFetchSucceeded: Boolean,
         val remoteHoldOrders: List<HoldOrderSyncDto>,
         val remotePengeluaranKas: List<PengeluaranKasSyncDto>,
-        val remoteTransaksi: List<TransaksiSyncDto>
-    )
+        val remoteTransaksi: List<TransaksiSyncDto>,
+        val profileFetchSucceeded: Boolean,
+        val karyawanFetchSucceeded: Boolean,
+        val kategoriFetchSucceeded: Boolean,
+        val bahanFetchSucceeded: Boolean,
+        val menusFetchSucceeded: Boolean,
+        val addOnsFetchSucceeded: Boolean,
+        val resepMenuFetchSucceeded: Boolean,
+        val resepAddOnFetchSucceeded: Boolean,
+        val menuAddOnRefsFetchSucceeded: Boolean,
+        val wasteLogsFetchSucceeded: Boolean,
+        val logStokFetchSucceeded: Boolean,
+        val shiftsFetchSucceeded: Boolean,
+        val holdOrdersFetchSucceeded: Boolean,
+        val pengeluaranKasFetchSucceeded: Boolean,
+        val transaksiFetchSucceeded: Boolean
+    ) {
+        fun toCloudFetchStatus(): CloudFetchStatus = CloudFetchStatus(
+            profileSucceeded = profileFetchSucceeded,
+            karyawanSucceeded = karyawanFetchSucceeded,
+            kategoriSucceeded = kategoriFetchSucceeded,
+            bahanSucceeded = bahanFetchSucceeded,
+            menusSucceeded = menusFetchSucceeded,
+            addOnsSucceeded = addOnsFetchSucceeded,
+            resepMenuSucceeded = resepMenuFetchSucceeded,
+            resepAddOnSucceeded = resepAddOnFetchSucceeded,
+            menuAddOnRefsSucceeded = menuAddOnRefsFetchSucceeded,
+            wasteLogsSucceeded = wasteLogsFetchSucceeded,
+            logStokSucceeded = logStokFetchSucceeded,
+            shiftsSucceeded = shiftsFetchSucceeded,
+            holdOrdersSucceeded = holdOrdersFetchSucceeded,
+            pengeluaranKasSucceeded = pengeluaranKasFetchSucceeded,
+            transaksiSucceeded = transaksiFetchSucceeded
+        )
+    }
 
     private suspend fun fetchCloudSyncSnapshot(
         supabase: SupabaseClient,
-        userId: String
+        userId: String,
+        pendingTombstones: List<SyncDeleteTombstone> = emptyList()
     ): CloudSyncSnapshot {
-        val remoteKategori = runCatchingCancellable {
+        val kategoriResult = runCatchingCancellable {
             supabase.postgrest.from("kategori")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<KategoriSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteBahan = runCatchingCancellable {
+        }
+        val bahanResult = runCatchingCancellable {
             supabase.postgrest.from("bahan_baku")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<BahanBakuSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteMenus = runCatchingCancellable {
+        }
+        val menusResult = runCatchingCancellable {
             supabase.postgrest.from("menus")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<MenuSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteAddOns = runCatchingCancellable {
+        }
+        val addOnsResult = runCatchingCancellable {
             supabase.postgrest.from("add_ons")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<AddOnSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteResep = runCatchingCancellable {
+        }
+        val resepResult = runCatchingCancellable {
             supabase.postgrest.from("resep_menu")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<ResepMenuSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteResepAddOn = runCatchingCancellable {
+        }
+        val resepAddOnResult = runCatchingCancellable {
             supabase.postgrest.from("resep_add_on")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<ResepAddOnSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteMenuAddOnRefs = runCatchingCancellable {
+        }
+        val menuAddOnRefsResult = runCatchingCancellable {
             supabase.postgrest.from("menu_add_on_cross_ref")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<MenuAddOnCrossRefSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteProfiles = runCatchingCancellable {
+        }
+        val profilesResult = runCatchingCancellable {
             supabase.postgrest.from("profiles")
                 .select { filter { eq("id", userId) } }
                 .decodeList<ProfileReadDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteKaryawan = runCatchingCancellable {
+        }
+        val karyawanResult = runCatchingCancellable {
             supabase.postgrest.from("karyawan")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<KaryawanSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteWasteLogs = runCatchingCancellable {
+        }
+        val wasteLogsResult = runCatchingCancellable {
             supabase.postgrest.from("waste_log")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<WasteLogSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteLogStok = runCatchingCancellable {
+        }
+        val logStokResult = runCatchingCancellable {
             supabase.postgrest.from("log_stok")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<LogStokSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteShifts = runCatchingCancellable {
+        }
+        val shiftsResult = runCatchingCancellable {
             supabase.postgrest.from("shift_kasir")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<ShiftKasirSyncDto>()
-        }.getOrDefault(emptyList())
-
+        }
         val holdOrdersResult = runCatchingCancellable {
             supabase.postgrest.from("hold_orders")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<HoldOrderSyncDto>()
         }
-
-        val remotePengeluaranKas = runCatchingCancellable {
+        val pengeluaranKasResult = runCatchingCancellable {
             supabase.postgrest.from("pengeluaran_kas")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<PengeluaranKasSyncDto>()
-        }.getOrDefault(emptyList())
-
-        val remoteTransaksi = runCatchingCancellable {
+        }
+        val transaksiResult = runCatchingCancellable {
             supabase.postgrest.from("transaksi")
                 .select { filter { eq("user_id", userId) } }
                 .decodeList<TransaksiSyncDto>()
-        }.getOrDefault(emptyList())
+        }
 
-        remoteKaryawan.forEach { cacheRemoteId("karyawan", userId, it.localId, it.nama, it.id) }
-        remoteKategori.forEach { cacheRemoteId("kategori", userId, it.localId, it.nama, it.id) }
-        remoteBahan.forEach { cacheRemoteId("bahan_baku", userId, it.localId, it.nama, it.id) }
-        remoteMenus.forEach { cacheRemoteId("menus", userId, it.localId, it.nama, it.id) }
-        remoteAddOns.forEach { cacheRemoteId("add_ons", userId, it.localId, it.nama, it.id) }
-        remoteShifts.forEach { cacheRemoteId("shift_kasir", userId, it.localId, "", it.id) }
+        val remoteKategori = kategoriResult.getOrDefault(emptyList())
+        val remoteBahan = bahanResult.getOrDefault(emptyList())
+        val remoteMenus = menusResult.getOrDefault(emptyList())
+        val remoteAddOns = addOnsResult.getOrDefault(emptyList())
+        val remoteResep = resepResult.getOrDefault(emptyList())
+        val remoteResepAddOn = resepAddOnResult.getOrDefault(emptyList())
+        val remoteMenuAddOnRefs = menuAddOnRefsResult.getOrDefault(emptyList())
+        val remoteProfiles = profilesResult.getOrDefault(emptyList())
+        val remoteKaryawan = karyawanResult.getOrDefault(emptyList())
+        val remoteWasteLogs = wasteLogsResult.getOrDefault(emptyList())
+        val remoteLogStok = logStokResult.getOrDefault(emptyList())
+        val remoteShifts = shiftsResult.getOrDefault(emptyList())
         val remoteHoldOrders = holdOrdersResult.getOrDefault(emptyList())
-        remoteHoldOrders.forEach { cacheRemoteId("hold_orders", userId, it.localId, "", it.id) }
-        remotePengeluaranKas.forEach { cacheRemoteId("pengeluaran_kas", userId, it.localId, "", it.id) }
+        val remotePengeluaranKas = pengeluaranKasResult.getOrDefault(emptyList())
+        val remoteTransaksi = transaksiResult.getOrDefault(emptyList())
+
+        remoteKaryawan
+            .filterNot { dto -> SyncDeleteTombstoneStore.matchesKaryawan(pendingTombstones, dto) }
+            .forEach { cacheRemoteId("karyawan", userId, it.localId, it.nama, it.id) }
+        remoteKategori
+            .filterNot { dto -> SyncDeleteTombstoneStore.matchesKategori(pendingTombstones, dto) }
+            .forEach { cacheRemoteId("kategori", userId, it.localId, it.nama, it.id) }
+        remoteBahan
+            .filterNot { dto -> SyncDeleteTombstoneStore.matchesBahan(pendingTombstones, dto) }
+            .forEach { cacheRemoteId("bahan_baku", userId, it.localId, it.nama, it.id) }
+        remoteMenus
+            .filterNot { dto -> SyncDeleteTombstoneStore.matchesMenu(pendingTombstones, dto) }
+            .forEach { cacheRemoteId("menus", userId, it.localId, it.nama, it.id) }
+        remoteAddOns
+            .filterNot { dto -> SyncDeleteTombstoneStore.matchesAddOn(pendingTombstones, dto) }
+            .forEach { cacheRemoteId("add_ons", userId, it.localId, it.nama, it.id) }
+        remoteShifts.forEach { cacheRemoteId("shift_kasir", userId, it.localId, "", it.id) }
+        remoteHoldOrders
+            .filterNot { dto -> SyncDeleteTombstoneStore.matchesHoldOrder(pendingTombstones, dto) }
+            .forEach { cacheRemoteId("hold_orders", userId, it.localId, it.resolvedLabel(), it.id) }
+        remotePengeluaranKas
+            .filterNot { dto -> SyncDeleteTombstoneStore.matchesPengeluaranKas(pendingTombstones, dto) }
+            .forEach { cacheRemoteId("pengeluaran_kas", userId, it.localId, it.keterangan, it.id) }
         remoteTransaksi.forEach { cacheRemoteId("transaksi", userId, it.localId, it.nomorStruk, it.id) }
 
         return CloudSyncSnapshot(
@@ -3290,11 +3589,120 @@ object SupabaseManager {
             remoteWasteLogs = remoteWasteLogs,
             remoteLogStok = remoteLogStok,
             remoteShifts = remoteShifts,
-            holdOrdersFetchSucceeded = holdOrdersResult.isSuccess,
             remoteHoldOrders = remoteHoldOrders,
             remotePengeluaranKas = remotePengeluaranKas,
-            remoteTransaksi = remoteTransaksi
+            remoteTransaksi = remoteTransaksi,
+            profileFetchSucceeded = profilesResult.isSuccess,
+            karyawanFetchSucceeded = karyawanResult.isSuccess,
+            kategoriFetchSucceeded = kategoriResult.isSuccess,
+            bahanFetchSucceeded = bahanResult.isSuccess,
+            menusFetchSucceeded = menusResult.isSuccess,
+            addOnsFetchSucceeded = addOnsResult.isSuccess,
+            resepMenuFetchSucceeded = resepResult.isSuccess,
+            resepAddOnFetchSucceeded = resepAddOnResult.isSuccess,
+            menuAddOnRefsFetchSucceeded = menuAddOnRefsResult.isSuccess,
+            wasteLogsFetchSucceeded = wasteLogsResult.isSuccess,
+            logStokFetchSucceeded = logStokResult.isSuccess,
+            shiftsFetchSucceeded = shiftsResult.isSuccess,
+            holdOrdersFetchSucceeded = holdOrdersResult.isSuccess,
+            pengeluaranKasFetchSucceeded = pengeluaranKasResult.isSuccess,
+            transaksiFetchSucceeded = transaksiResult.isSuccess
         )
+    }
+
+    private suspend fun flushPendingDeleteTombstones(
+        supabase: SupabaseClient,
+        userId: String
+    ) {
+        val cleanUserId = userId.trim()
+        if (cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
+        val tombstones = SyncDeleteTombstoneStore.getTombstones(cleanUserId)
+        for (tombstone in tombstones) {
+            when (tombstone.table) {
+                "kategori" -> runCatchingCancellable {
+                    deleteRemoteKategoriInternal(
+                        supabase = supabase,
+                        userId = cleanUserId,
+                        nama = tombstone.nameKey,
+                        localKategoriId = tombstone.localId,
+                        remoteId = tombstone.remoteId
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.removeTombstone(cleanUserId, tombstone.id)
+                }
+                "menus" -> runCatchingCancellable {
+                    deleteRemoteMenuInternal(
+                        supabase = supabase,
+                        userId = cleanUserId,
+                        localMenuId = tombstone.localId,
+                        nama = tombstone.nameKey,
+                        remoteId = tombstone.remoteId
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.removeTombstone(cleanUserId, tombstone.id)
+                }
+                "bahan_baku" -> runCatchingCancellable {
+                    deleteRemoteBahanInternal(
+                        supabase = supabase,
+                        userId = cleanUserId,
+                        localBahanId = tombstone.localId,
+                        nama = tombstone.nameKey,
+                        remoteId = tombstone.remoteId
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.removeTombstone(cleanUserId, tombstone.id)
+                }
+                "karyawan" -> runCatchingCancellable {
+                    deleteRemoteKaryawanInternal(
+                        supabase = supabase,
+                        userId = cleanUserId,
+                        localKaryawanId = tombstone.localId,
+                        nama = tombstone.nameKey,
+                        remoteId = tombstone.remoteId
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.removeTombstone(cleanUserId, tombstone.id)
+                }
+                "add_ons" -> runCatchingCancellable {
+                    deleteRemoteAddOnInternal(
+                        supabase = supabase,
+                        userId = cleanUserId,
+                        localAddOnId = tombstone.localId,
+                        nama = tombstone.nameKey,
+                        remoteId = tombstone.remoteId
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.removeTombstone(cleanUserId, tombstone.id)
+                }
+                "pengeluaran_kas" -> runCatchingCancellable {
+                    deleteRemotePengeluaranKasInternal(
+                        supabase = supabase,
+                        userId = cleanUserId,
+                        localId = tombstone.localId,
+                        cloudId = tombstone.cloudId,
+                        remoteId = tombstone.remoteId,
+                        waktu = tombstone.timestampKey,
+                        nominal = tombstone.secondaryId.toLongOrNull() ?: 0L,
+                        keterangan = tombstone.nameKey
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.removeTombstone(cleanUserId, tombstone.id)
+                }
+                "hold_orders" -> runCatchingCancellable {
+                    deleteRemoteHoldOrderInternal(
+                        supabase = supabase,
+                        userId = cleanUserId,
+                        localId = tombstone.localId,
+                        cloudId = tombstone.cloudId,
+                        remoteId = tombstone.remoteId,
+                        waktuHold = tombstone.timestampKey,
+                        label = tombstone.nameKey
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.removeTombstone(cleanUserId, tombstone.id)
+                }
+            }
+        }
     }
 
     private suspend fun syncPendingOfflineTransactionsAndDeltas(
@@ -3864,7 +4272,33 @@ object SupabaseManager {
                 val userId = (userIdOverride ?: pengaturan.userId).trim()
                 require(userId.isNotBlank()) { "Akun toko belum login ke Supabase." }
 
-                val snapshot = fetchCloudSyncSnapshot(supabase, userId)
+                val authEmail = resolveCurrentAuthEmail(supabase, refreshFromServer = true)
+                if (!authEmail.isNullOrBlank()) {
+                    if (!authEmail.equals(pengaturan.userEmail.trim(), ignoreCase = true)) {
+                        repository.updateLocalUserEmail(authEmail)
+                    }
+                }
+
+                flushPendingDeleteTombstones(supabase, userId)
+                val pendingTombstones = SyncDeleteTombstoneStore.getTombstones(userId)
+
+                val snapshot = fetchCloudSyncSnapshot(
+                    supabase = supabase,
+                    userId = userId,
+                    pendingTombstones = pendingTombstones
+                )
+                if (!authEmail.isNullOrBlank()) {
+                    val remoteProfileEmail = snapshot.remoteProfiles.firstOrNull()?.email?.trim().orEmpty()
+                    if (!authEmail.equals(remoteProfileEmail, ignoreCase = true)) {
+                        syncEmailToProfile(
+                            userId = userId,
+                            confirmedEmail = authEmail,
+                            username = pengaturan.username.ifBlank { snapshot.remoteProfiles.firstOrNull()?.username.orEmpty() },
+                            context = null
+                        )
+                    }
+                }
+
                 repository.mergePulledCloudUpdates(
                     remoteProfile = snapshot.remoteProfiles.firstOrNull(),
                     remoteMenus = snapshot.remoteMenus,
@@ -3881,6 +4315,8 @@ object SupabaseManager {
                     remoteLogStok = snapshot.remoteLogStok,
                     remoteHoldOrders = snapshot.remoteHoldOrders,
                     remoteTransaksi = snapshot.remoteTransaksi,
+                    fetchStatus = snapshot.toCloudFetchStatus(),
+                    pendingTombstones = pendingTombstones,
                     pruneMissingSyncedHoldOrders = snapshot.holdOrdersFetchSucceeded
                 )
 
@@ -3891,15 +4327,15 @@ object SupabaseManager {
                     remoteTransaksi = snapshot.remoteTransaksi
                 )
 
+                val pushStartedAt = System.currentTimeMillis()
                 val latestPengaturan = repository.getPengaturanOnce()
-                val now = System.currentTimeMillis()
                 pushMasterAndRecipesToCloud(
                     supabase = supabase,
                     repository = repository,
                     userId = userId,
                     snapshot = snapshot,
                     latestPengaturan = latestPengaturan,
-                    now = now,
+                    now = pushStartedAt,
                     rpcAdjustedBahanIds = rpcAdjustedBahanIds,
                     rpcAdjustedMenuIds = rpcAdjustedMenuIds
                 )
@@ -3909,11 +4345,11 @@ object SupabaseManager {
                     userId = userId,
                     snapshot = snapshot,
                     latestPengaturan = latestPengaturan,
-                    now = now
+                    now = pushStartedAt
                 )
 
-                repository.updateLastSyncTime(now)
-                now
+                repository.updateLastSyncTime(pushStartedAt)
+                pushStartedAt
             }.mapFailureFriendly("Sinkronisasi gagal")
         }
     }
@@ -4080,21 +4516,121 @@ object SupabaseManager {
         }
     }
 
-    suspend fun deleteRemoteKategori(userId: String, nama: String) {
+    private suspend fun deleteRemoteKategoriInternal(
+        supabase: SupabaseClient,
+        userId: String,
+        nama: String,
+        localKategoriId: Long = 0L,
+        remoteId: String = ""
+    ) {
         val cleanUserId = userId.trim()
         val cleanNama = nama.trim()
-        if (!isConfigured() || cleanUserId.isBlank() || cleanNama.isBlank()) return
-        withContext(Dispatchers.IO) {
-            runCatchingCancellable {
-                val supabase = requireClient()
-                supabase.postgrest.from("kategori").delete {
-                    filter {
-                        eq("user_id", cleanUserId)
-                        ilike("nama", cleanNama)
-                    }
+        val cleanRemoteId = remoteId.trim()
+        val remoteKategori = supabase.postgrest.from("kategori")
+            .select { filter { eq("user_id", cleanUserId) } }
+            .decodeList<KategoriSyncDto>()
+        val targetIds = buildSet {
+            remoteKategori.filter {
+                (cleanRemoteId.isNotBlank() && it.id.equals(cleanRemoteId, ignoreCase = true)) ||
+                    (localKategoriId > 0L && it.localId == localKategoriId) ||
+                    (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
+            }.forEach { if (it.id.isNotBlank()) add(it.id) }
+            if (cleanRemoteId.isNotBlank()) add(cleanRemoteId)
+            if (localKategoriId > 0L) add(deterministicRemoteId("kategori", cleanUserId, localKategoriId))
+        }
+        for (rid in targetIds) {
+            supabase.postgrest.from("kategori").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("id", rid)
+                }
+            }
+            evictRemoteId("kategori", cleanUserId, localId = localKategoriId, nama = cleanNama, remoteId = rid)
+        }
+        if (cleanNama.isNotBlank()) {
+            supabase.postgrest.from("kategori").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    ilike("nama", cleanNama)
                 }
             }
         }
+        evictRemoteId("kategori", cleanUserId, localId = localKategoriId, nama = cleanNama, remoteId = cleanRemoteId)
+    }
+
+    suspend fun deleteRemoteKategori(userId: String, nama: String, localKategoriId: Long = 0L) {
+        val cleanUserId = userId.trim()
+        val cleanNama = nama.trim()
+        if (!isConfigured() || cleanUserId.isBlank() || (cleanNama.isBlank() && localKategoriId <= 0L)) return
+        withContext(Dispatchers.IO) {
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    deleteRemoteKategoriInternal(
+                        supabase = requireClient(),
+                        userId = cleanUserId,
+                        nama = cleanNama,
+                        localKategoriId = localKategoriId
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.clearMatchingOnSuccess(
+                        userId = cleanUserId,
+                        table = "kategori",
+                        localId = localKategoriId,
+                        nameKey = cleanNama
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun deleteRemoteMenuInternal(
+        supabase: SupabaseClient,
+        userId: String,
+        localMenuId: Long,
+        nama: String,
+        remoteId: String = ""
+    ) {
+        val cleanUserId = userId.trim()
+        val cleanNama = nama.trim()
+        val cleanRemoteId = remoteId.trim()
+        val remoteMenus = supabase.postgrest.from("menus")
+            .select { filter { eq("user_id", cleanUserId) } }
+            .decodeList<MenuSyncDto>()
+        val targetIds = buildSet {
+            remoteMenus.filter {
+                (cleanRemoteId.isNotBlank() && it.id.equals(cleanRemoteId, ignoreCase = true)) ||
+                    (localMenuId > 0L && it.localId == localMenuId) ||
+                    (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
+            }.forEach { if (it.id.isNotBlank()) add(it.id) }
+            if (cleanRemoteId.isNotBlank()) add(cleanRemoteId)
+            if (localMenuId > 0L) add(deterministicRemoteId("menus", cleanUserId, localMenuId))
+        }
+        for (rid in targetIds) {
+            runCatchingCancellable {
+                supabase.postgrest.from("resep_menu").delete {
+                    filter {
+                        eq("user_id", cleanUserId)
+                        eq("menu_id", rid)
+                    }
+                }
+            }
+            runCatchingCancellable {
+                supabase.postgrest.from("menu_add_on_cross_ref").delete {
+                    filter {
+                        eq("user_id", cleanUserId)
+                        eq("menu_id", rid)
+                    }
+                }
+            }
+            supabase.postgrest.from("menus").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("id", rid)
+                }
+            }
+            evictRemoteId("menus", cleanUserId, localId = localMenuId, nama = cleanNama, remoteId = rid)
+        }
+        evictRemoteId("menus", cleanUserId, localId = localMenuId, nama = cleanNama, remoteId = cleanRemoteId)
     }
 
     suspend fun deleteRemoteMenu(userId: String, localMenuId: Long, nama: String) {
@@ -4102,46 +4638,74 @@ object SupabaseManager {
         val cleanNama = nama.trim()
         if (!isConfigured() || cleanUserId.isBlank()) return
         withContext(Dispatchers.IO) {
-            runCatchingCancellable {
-                val supabase = requireClient()
-                val remoteMenus = supabase.postgrest.from("menus")
-                    .select { filter { eq("user_id", cleanUserId) } }
-                    .decodeList<MenuSyncDto>()
-                val targetIds = buildSet {
-                    remoteMenus.filter {
-                        (localMenuId > 0L && it.localId == localMenuId) ||
-                            (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
-                    }.forEach { if (it.id.isNotBlank()) add(it.id) }
-                    if (localMenuId > 0L) add(deterministicRemoteId("menus", cleanUserId, localMenuId))
-                }
-                for (rid in targetIds) {
-                    runCatchingCancellable {
-                        supabase.postgrest.from("resep_menu").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("menu_id", rid)
-                            }
-                        }
-                    }
-                    runCatchingCancellable {
-                        supabase.postgrest.from("menu_add_on_cross_ref").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("menu_id", rid)
-                            }
-                        }
-                    }
-                    runCatchingCancellable {
-                        supabase.postgrest.from("menus").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("id", rid)
-                            }
-                        }
-                    }
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    deleteRemoteMenuInternal(
+                        supabase = requireClient(),
+                        userId = cleanUserId,
+                        localMenuId = localMenuId,
+                        nama = cleanNama
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.clearMatchingOnSuccess(
+                        userId = cleanUserId,
+                        table = "menus",
+                        localId = localMenuId,
+                        nameKey = cleanNama
+                    )
                 }
             }
         }
+    }
+
+    private suspend fun deleteRemoteBahanInternal(
+        supabase: SupabaseClient,
+        userId: String,
+        localBahanId: Long,
+        nama: String,
+        remoteId: String = ""
+    ) {
+        val cleanUserId = userId.trim()
+        val cleanNama = nama.trim()
+        val cleanRemoteId = remoteId.trim()
+        val remoteBahan = supabase.postgrest.from("bahan_baku")
+            .select { filter { eq("user_id", cleanUserId) } }
+            .decodeList<BahanBakuSyncDto>()
+        val targetIds = buildSet {
+            remoteBahan.filter {
+                (cleanRemoteId.isNotBlank() && it.id.equals(cleanRemoteId, ignoreCase = true)) ||
+                    (localBahanId > 0L && it.localId == localBahanId) ||
+                    (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
+            }.forEach { if (it.id.isNotBlank()) add(it.id) }
+            if (cleanRemoteId.isNotBlank()) add(cleanRemoteId)
+            if (localBahanId > 0L) add(deterministicRemoteId("bahan_baku", cleanUserId, localBahanId))
+        }
+        for (rid in targetIds) {
+            runCatchingCancellable {
+                supabase.postgrest.from("resep_menu").delete {
+                    filter {
+                        eq("user_id", cleanUserId)
+                        eq("bahan_baku_id", rid)
+                    }
+                }
+            }
+            runCatchingCancellable {
+                supabase.postgrest.from("resep_add_on").delete {
+                    filter {
+                        eq("user_id", cleanUserId)
+                        eq("bahan_baku_id", rid)
+                    }
+                }
+            }
+            supabase.postgrest.from("bahan_baku").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("id", rid)
+                }
+            }
+            evictRemoteId("bahan_baku", cleanUserId, localId = localBahanId, nama = cleanNama, remoteId = rid)
+        }
+        evictRemoteId("bahan_baku", cleanUserId, localId = localBahanId, nama = cleanNama, remoteId = cleanRemoteId)
     }
 
     suspend fun deleteRemoteBahan(userId: String, localBahanId: Long, nama: String) {
@@ -4149,46 +4713,58 @@ object SupabaseManager {
         val cleanNama = nama.trim()
         if (!isConfigured() || cleanUserId.isBlank()) return
         withContext(Dispatchers.IO) {
-            runCatchingCancellable {
-                val supabase = requireClient()
-                val remoteBahan = supabase.postgrest.from("bahan_baku")
-                    .select { filter { eq("user_id", cleanUserId) } }
-                    .decodeList<BahanBakuSyncDto>()
-                val targetIds = buildSet {
-                    remoteBahan.filter {
-                        (localBahanId > 0L && it.localId == localBahanId) ||
-                            (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
-                    }.forEach { if (it.id.isNotBlank()) add(it.id) }
-                    if (localBahanId > 0L) add(deterministicRemoteId("bahan_baku", cleanUserId, localBahanId))
-                }
-                for (rid in targetIds) {
-                    runCatchingCancellable {
-                        supabase.postgrest.from("resep_menu").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("bahan_baku_id", rid)
-                            }
-                        }
-                    }
-                    runCatchingCancellable {
-                        supabase.postgrest.from("resep_add_on").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("bahan_baku_id", rid)
-                            }
-                        }
-                    }
-                    runCatchingCancellable {
-                        supabase.postgrest.from("bahan_baku").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("id", rid)
-                            }
-                        }
-                    }
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    deleteRemoteBahanInternal(
+                        supabase = requireClient(),
+                        userId = cleanUserId,
+                        localBahanId = localBahanId,
+                        nama = cleanNama
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.clearMatchingOnSuccess(
+                        userId = cleanUserId,
+                        table = "bahan_baku",
+                        localId = localBahanId,
+                        nameKey = cleanNama
+                    )
                 }
             }
         }
+    }
+
+    private suspend fun deleteRemoteKaryawanInternal(
+        supabase: SupabaseClient,
+        userId: String,
+        localKaryawanId: Long,
+        nama: String,
+        remoteId: String = ""
+    ) {
+        val cleanUserId = userId.trim()
+        val cleanNama = nama.trim()
+        val cleanRemoteId = remoteId.trim()
+        val remoteKaryawan = supabase.postgrest.from("karyawan")
+            .select { filter { eq("user_id", cleanUserId) } }
+            .decodeList<KaryawanSyncDto>()
+        val targetIds = buildSet {
+            remoteKaryawan.filter {
+                (cleanRemoteId.isNotBlank() && it.id.equals(cleanRemoteId, ignoreCase = true)) ||
+                    (localKaryawanId > 0L && it.localId == localKaryawanId) ||
+                    (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
+            }.forEach { if (it.id.isNotBlank()) add(it.id) }
+            if (cleanRemoteId.isNotBlank()) add(cleanRemoteId)
+            if (localKaryawanId > 0L) add(deterministicRemoteId("karyawan", cleanUserId, localKaryawanId))
+        }
+        for (rid in targetIds) {
+            supabase.postgrest.from("karyawan").delete {
+                filter {
+                    eq("user_id", cleanUserId)
+                    eq("id", rid)
+                }
+            }
+            evictRemoteId("karyawan", cleanUserId, localId = localKaryawanId, nama = cleanNama, remoteId = rid)
+        }
+        evictRemoteId("karyawan", cleanUserId, localId = localKaryawanId, nama = cleanNama, remoteId = cleanRemoteId)
     }
 
     suspend fun deleteRemoteKaryawan(userId: String, localKaryawanId: Long, nama: String) {
@@ -4196,29 +4772,21 @@ object SupabaseManager {
         val cleanNama = nama.trim()
         if (!isConfigured() || cleanUserId.isBlank()) return
         withContext(Dispatchers.IO) {
-            runCatchingCancellable {
-                val supabase = requireClient()
-                val remoteKaryawan = runCatchingCancellable {
-                    supabase.postgrest.from("karyawan")
-                        .select { filter { eq("user_id", cleanUserId) } }
-                        .decodeList<KaryawanSyncDto>()
-                }.getOrDefault(emptyList())
-                val targetIds = buildSet {
-                    remoteKaryawan.filter {
-                        (localKaryawanId > 0L && it.localId == localKaryawanId) ||
-                            (cleanNama.isNotBlank() && it.nama.trim().equals(cleanNama, ignoreCase = true))
-                    }.forEach { if (it.id.isNotBlank()) add(it.id) }
-                    if (localKaryawanId > 0L) add(deterministicRemoteId("karyawan", cleanUserId, localKaryawanId))
-                }
-                for (rid in targetIds) {
-                    runCatchingCancellable {
-                        supabase.postgrest.from("karyawan").delete {
-                            filter {
-                                eq("user_id", cleanUserId)
-                                eq("id", rid)
-                            }
-                        }
-                    }
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    deleteRemoteKaryawanInternal(
+                        supabase = requireClient(),
+                        userId = cleanUserId,
+                        localKaryawanId = localKaryawanId,
+                        nama = cleanNama
+                    )
+                }.onSuccess {
+                    SyncDeleteTombstoneStore.clearMatchingOnSuccess(
+                        userId = cleanUserId,
+                        table = "karyawan",
+                        localId = localKaryawanId,
+                        nameKey = cleanNama
+                    )
                 }
             }
         }
@@ -4226,10 +4794,11 @@ object SupabaseManager {
 
     private fun PengaturanToko.toProfileDto(
         userId: String,
-        updatedAt: Long
+        updatedAt: Long,
+        emailOverride: String = userEmail
     ): ProfileDto = ProfileDto(
         id = userId,
-        email = userEmail,
+        email = emailOverride.trim().ifBlank { userEmail },
         namaToko = namaToko,
         alamatDanTelepon = alamatDanTelepon,
         namaPemilik = resolvedNamaPemilik(),

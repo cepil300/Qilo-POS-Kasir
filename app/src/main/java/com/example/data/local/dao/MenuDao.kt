@@ -65,6 +65,9 @@ interface MenuDao {
     @Query("SELECT * FROM add_on WHERE id = :addOnId")
     suspend fun getAddOnById(addOnId: Long): AddOn?
 
+    @Query("SELECT * FROM resep_menu ORDER BY id ASC")
+    suspend fun getAllResepMenuOnce(): List<ResepMenu>
+
     @Query("SELECT * FROM resep_add_on ORDER BY id ASC")
     suspend fun getAllResepAddOnOnce(): List<ResepAddOn>
 
@@ -120,11 +123,20 @@ interface MenuDao {
     @Query("DELETE FROM resep_menu WHERE menuId = :menuId")
     suspend fun deleteResepMenuByMenuId(menuId: Long)
 
+    @Query("DELETE FROM resep_menu WHERE menuId = :menuId AND bahanId = :bahanId")
+    suspend fun deleteResepMenuItem(menuId: Long, bahanId: Long)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertMenuAddOnRefs(refs: List<MenuAddOnCrossRef>)
 
     @Query("DELETE FROM menu_add_on_cross_ref WHERE menuId = :menuId")
     suspend fun deleteMenuAddOnRefsByMenuId(menuId: Long)
+
+    @Query("DELETE FROM menu_add_on_cross_ref WHERE addOnId = :addOnId")
+    suspend fun deleteMenuAddOnRefsByAddOnId(addOnId: Long)
+
+    @Query("DELETE FROM menu_add_on_cross_ref WHERE menuId = :menuId AND addOnId = :addOnId")
+    suspend fun deleteMenuAddOnRef(menuId: Long, addOnId: Long)
 
     @Insert
     suspend fun insertAddOn(addOn: AddOn): Long
@@ -140,6 +152,9 @@ interface MenuDao {
 
     @Query("DELETE FROM resep_add_on WHERE addOnId = :addOnId")
     suspend fun deleteResepAddOnByAddOnId(addOnId: Long)
+
+    @Query("DELETE FROM resep_add_on WHERE addOnId = :addOnId AND bahanId = :bahanId")
+    suspend fun deleteResepAddOnItem(addOnId: Long, bahanId: Long)
 
     @Transaction
     suspend fun saveMenuWithResep(

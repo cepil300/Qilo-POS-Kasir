@@ -634,6 +634,13 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun updateNamaPemilik(namaBaru: String, onSuccess: () -> Unit = {}) {
+        val current = uiState.value.pengaturan
+        if (!current.activeRole.equals("OWNER", ignoreCase = true)) {
+            draftState.update {
+                it.copy(feedbackMessage = "Hanya mode Pemilik yang dapat mengubah Nama Pemilik.")
+            }
+            return
+        }
         val cleanName = namaBaru.trim()
         if (cleanName.isBlank()) {
             draftState.update { it.copy(feedbackMessage = "Nama pemilik tidak boleh kosong.") }
@@ -641,6 +648,16 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
         viewModelScope.launch {
             autoSaveJob?.cancel()
+            val fresh = repository.getPengaturanOnce()
+            if (!fresh.activeRole.equals("OWNER", ignoreCase = true)) {
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        feedbackMessage = "Hanya mode Pemilik yang dapat mengubah Nama Pemilik."
+                    )
+                }
+                return@launch
+            }
             val updated = repository.updateNamaPemilik(cleanName)
             if (updated) {
                 draftState.update {
@@ -780,18 +797,16 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onNamaTokoChange(value: String) = updatePengaturanField({ it.copy(namaToko = value) })
-    fun onNamaPemilikChange(value: String) = updatePengaturanField({ current ->
-        val isOwnerActive = current.activeRole != "KARYAWAN" || !current.hasOwnerPin()
-        val resolvedActiveName = if (isOwnerActive) {
-            value.trim().ifBlank { "Pemilik" }
-        } else {
-            current.activeKaryawanNama
-        }
-        current.copy(
-            namaPemilik = value,
-            activeKaryawanNama = resolvedActiveName
-        )
-    })
+    fun onNamaPemilikChange(value: String) {
+        if (!uiState.value.pengaturan.activeRole.equals("OWNER", ignoreCase = true)) return
+        updatePengaturanField({ current ->
+            val resolvedActiveName = value.trim().ifBlank { "Pemilik" }
+            current.copy(
+                namaPemilik = value,
+                activeKaryawanNama = resolvedActiveName
+            )
+        })
+    }
     fun onAlamatChange(value: String) = updatePengaturanField({ it.copy(alamatDanTelepon = value) })
     fun onHeaderTambahanChange(value: String) = updatePengaturanField({ it.copy(headerTambahan = value) })
     fun onFooterStrukChange(value: String) = updatePengaturanField({ it.copy(footerStruk = value) })
@@ -808,12 +823,16 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun saveStrukSettingsNow() {
         autoSaveJob?.cancel()
         val current = uiState.value.pengaturan
+        val isOwnerMode = current.activeRole.equals("OWNER", ignoreCase = true)
         val cleanOwnerName = current.resolvedNamaPemilik()
-        val isOwnerActive = current.activeRole != "KARYAWAN" || !current.hasOwnerPin()
-        val normalized = current.copy(
-            namaPemilik = cleanOwnerName,
-            activeKaryawanNama = if (isOwnerActive) cleanOwnerName else current.activeKaryawanNama
-        )
+        val normalized = if (isOwnerMode) {
+            current.copy(
+                namaPemilik = cleanOwnerName,
+                activeKaryawanNama = cleanOwnerName
+            )
+        } else {
+            current
+        }
         viewModelScope.launch {
             draftState.update { it.copy(isSavingStruk = true) }
             repository.saveUserPengaturan(normalized)

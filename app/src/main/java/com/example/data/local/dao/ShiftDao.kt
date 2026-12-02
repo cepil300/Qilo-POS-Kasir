@@ -1,6 +1,7 @@
 package com.example.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Update
@@ -36,6 +37,9 @@ interface ShiftDao {
 
     @Update
     suspend fun updateShift(shift: ShiftKasir)
+
+    @Delete
+    suspend fun deleteShift(shift: ShiftKasir)
 
     @Query("DELETE FROM shift_kasir")
     suspend fun deleteAllShifts()

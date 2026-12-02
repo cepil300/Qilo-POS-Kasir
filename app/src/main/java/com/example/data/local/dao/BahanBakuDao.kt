@@ -51,6 +51,9 @@ interface BahanBakuDao {
     @Insert
     suspend fun insertLogWaste(logWaste: LogWaste): Long
 
+    @Delete
+    suspend fun deleteLogWaste(logWaste: LogWaste)
+
     @Query("SELECT * FROM log_waste ORDER BY waktu DESC")
     fun getAllLogWaste(): Flow<List<LogWaste>>
 
@@ -62,6 +65,9 @@ interface BahanBakuDao {
 
     @Insert
     suspend fun insertLogStok(logStok: LogStok): Long
+
+    @Delete
+    suspend fun deleteLogStok(logStok: LogStok)
 
     @Query("SELECT * FROM log_stok ORDER BY waktu DESC")
     fun getAllLogStok(): Flow<List<LogStok>>

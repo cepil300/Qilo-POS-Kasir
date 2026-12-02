@@ -1552,12 +1552,16 @@ private fun CloudSyncPanel(
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
-    val isOwnerRole = p.activeRole == "OWNER"
+    val isOwnerRole = p.activeRole.equals("OWNER", ignoreCase = true)
     val isCloudAccount = p.userId.isNotBlank() && !p.userId.startsWith("local-skip")
 
     var showConfirmLogout by remember { mutableStateOf(false) }
     var showChangeEmailDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showEditOwnerNameDialog by remember { mutableStateOf(false) }
+    var ownerNameDialogInput by remember(p.namaPemilik) {
+        mutableStateOf(p.resolvedNamaPemilik())
+    }
 
     LaunchedEffect(p.userId) {
         if (isCloudAccount) {
@@ -1593,6 +1597,66 @@ private fun CloudSyncPanel(
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp
                     )
+
+                    Surface(
+                        onClick = {
+                            ownerNameDialogInput = p.resolvedNamaPemilik()
+                            showEditOwnerNameDialog = true
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = CanvasWhite,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("account_owner_name_row")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MintContainer,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Person,
+                                        contentDescription = "Nama Pemilik",
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Nama Pemilik",
+                                    color = InkDark,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    text = p.resolvedNamaPemilik(),
+                                    color = InkMuted,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "Ubah Nama Pemilik",
+                                tint = InkMuted
+                            )
+                        }
+                    }
 
                     Surface(
                         onClick = {
@@ -1950,6 +2014,61 @@ private fun CloudSyncPanel(
                     context = context
                 ) {
                     showChangePasswordDialog = false
+                }
+            }
+        )
+    }
+
+    if (showEditOwnerNameDialog && isOwnerRole) {
+        AlertDialog(
+            onDismissRequest = { showEditOwnerNameDialog = false },
+            containerColor = CanvasWhite,
+            title = {
+                Text(
+                    text = "Ubah Nama Pemilik",
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Nama Pemilik ditampilkan pada profil akun, laporan shift, dan status mode aktif.",
+                        color = InkMuted,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = ownerNameDialogInput,
+                        onValueChange = { ownerNameDialogInput = it },
+                        label = { Text("Nama Pemilik") },
+                        placeholder = { Text("Misal: Pemilik / Budi") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("account_owner_name_dialog_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateNamaPemilik(ownerNameDialogInput) {
+                            showEditOwnerNameDialog = false
+                        }
+                    },
+                    enabled = ownerNameDialogInput.trim().isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    modifier = Modifier.testTag("account_owner_name_dialog_save_button")
+                ) {
+                    Text("Simpan", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditOwnerNameDialog = false }) {
+                    Text("Batal", color = InkMuted)
                 }
             }
         )
@@ -2829,6 +2948,7 @@ private fun ProfilTokoPanel(
 
     @Composable
     fun StoreDetailsFormCard(modifier: Modifier = Modifier) {
+        val isOwnerRole = p.activeRole.equals("OWNER", ignoreCase = true)
         QiloElevatedCard(modifier = modifier) {
             QiloCardHeader(
                 icon = Icons.Outlined.Storefront,
@@ -2836,7 +2956,17 @@ private fun ProfilTokoPanel(
                 subtitle = "Ditampilkan di header aplikasi, laporan & struk pelanggan"
             )
 
-            if (isPortrait) {
+            if (!isOwnerRole) {
+                OutlinedTextField(
+                    value = p.namaToko,
+                    onValueChange = viewModel::onNamaTokoChange,
+                    label = { Text("Nama Coffee Shop") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profil_store_name_input")
+                )
+            } else if (isPortrait) {
                 OutlinedTextField(
                     value = p.namaPemilik,
                     onValueChange = viewModel::onNamaPemilikChange,
@@ -5520,8 +5650,11 @@ private fun OwnerPinSubPanel(
             }
         }
 
+        val isOwnerRole = uiState.pengaturan.activeRole.equals("OWNER", ignoreCase = true)
         if (isPortrait) {
-            OwnerNameCard()
+            if (isOwnerRole) {
+                OwnerNameCard()
+            }
             OwnerPinCard()
             if (hasOwnerPin) {
                 SecurityQuestionCard()
@@ -5532,16 +5665,22 @@ private fun OwnerPinSubPanel(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                Column(
-                    modifier = Modifier.weight(0.46f),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    OwnerNameCard()
-                    if (hasOwnerPin) {
-                        SecurityQuestionCard()
+                if (isOwnerRole || hasOwnerPin) {
+                    Column(
+                        modifier = Modifier.weight(0.46f),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        if (isOwnerRole) {
+                            OwnerNameCard()
+                        }
+                        if (hasOwnerPin) {
+                            SecurityQuestionCard()
+                        }
                     }
+                    OwnerPinCard(modifier = Modifier.weight(0.54f))
+                } else {
+                    OwnerPinCard(modifier = Modifier.fillMaxWidth())
                 }
-                OwnerPinCard(modifier = Modifier.weight(0.54f))
             }
         }
     }

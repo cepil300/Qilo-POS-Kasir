@@ -68,6 +68,18 @@ interface TransaksiDao {
     @Update
     suspend fun updateTransaksi(transaksi: Transaksi)
 
+    @Delete
+    suspend fun deleteTransaksi(transaksi: Transaksi)
+
+    @Query("DELETE FROM detail_transaksi WHERE transaksiId = :transaksiId")
+    suspend fun deleteDetailsByTransaksiId(transaksiId: Long)
+
+    @Transaction
+    suspend fun deleteTransaksiWithDetails(transaksi: Transaksi) {
+        deleteDetailsByTransaksiId(transaksi.id)
+        deleteTransaksi(transaksi)
+    }
+
     @Insert
     suspend fun insertDetails(details: List<DetailTransaksi>)
 
