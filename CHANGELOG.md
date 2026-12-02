@@ -1,3 +1,7 @@
+## v1.0.18 (2026-12-02)
+
+- Fitur baru: Menambahkan deletion mendukung untuk DAO dan sync types
+
 ## v1.0.17 (2026-12-01)
 
 - Penyempurnaan: Memperbarui UI tata letak dan pengaturan
