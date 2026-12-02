@@ -117,7 +117,7 @@ import com.example.util.CurrencyFormatter
 import kotlinx.coroutines.launch
 import java.io.File
 
-private const val WEB_DASHBOARD_URL = "https://qilopos.web.id/"
+private const val WEB_DASHBOARD_URL = "https://dashboard.qilopos.web.id/"
 
 @Composable
 fun BerandaScreen(
@@ -1057,31 +1057,19 @@ private fun WebDashboardButton(
                 )
             }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Buka Dashboard Web",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "qilopos.web.id",
-                    color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Text(
+                text = "Buka Dashboard Web",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
 
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = "Buka Dashboard Web qilopos.web.id",
+                contentDescription = "Buka Dashboard Web",
                 tint = Color.White,
                 modifier = Modifier.size(20.dp)
             )

@@ -53,7 +53,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -531,6 +531,15 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        private val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val uuidExpr =
+                    "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || substr('89ab', (abs(random()) % 4) + 1, 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
+                db.execSQL("ALTER TABLE menu ADD COLUMN cloudId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE menu SET cloudId = $uuidExpr WHERE cloudId = ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -560,7 +569,8 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_19_20,
                         MIGRATION_20_21,
                         MIGRATION_21_22,
-                        MIGRATION_22_23
+                        MIGRATION_22_23,
+                        MIGRATION_23_24
                     )
                     .fallbackToDestructiveMigration(true)
                     .fallbackToDestructiveMigrationOnDowngrade(true)
@@ -687,6 +697,7 @@ private suspend fun seedInitialData(db: AppDatabase) {
     )
     menuDao.insertMenu(
         Menu(
+            cloudId = java.util.UUID.randomUUID().toString(),
             nama = "Dummy Snack Ciki",
             kategori = "Makanan",
             hargaJual = 5000L,

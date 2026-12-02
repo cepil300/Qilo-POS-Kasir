@@ -38,8 +38,6 @@ import com.example.ui.viewmodel.PengaturanPage
 import com.example.ui.viewmodel.PengaturanViewModel
 import com.example.util.DeviceIdentityManager
 import kotlinx.coroutines.test.runTest
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -90,7 +88,7 @@ class TwoWaySyncAndOwnerTest {
     }
 
     @Test
-    fun `profile pull and realtime update sync namaPemilik without overwriting custom namaToko or device role`() = runTest {
+    fun `profile pull updates sync namaPemilik without overwriting custom namaToko or device role`() = runTest {
         val t1 = 1_796_100_000_000L
         repository.savePengaturan(
             PengaturanToko(
@@ -125,22 +123,24 @@ class TwoWaySyncAndOwnerTest {
         assertEquals("KARYAWAN", afterPull.activeRole)
         assertEquals("Kasir Andi", afterPull.activeKaryawanNama)
 
-        repository.applyRemoteProfileRealtimeUpdate(
-            ProfileReadDto(
+        repository.mergePulledCloudUpdates(
+            remoteProfile = ProfileReadDto(
                 id = "user-cloud-1",
                 email = "owner@kopinusantara.id",
                 username = "kopinusantara",
                 namaToko = "Kopi Nusantara",
                 namaPemilik = "Siti Rahma",
                 updatedAt = t1 + 10_000L
-            )
+            ),
+            remoteMenus = emptyList(),
+            remoteBahan = emptyList()
         )
 
-        val afterRealtime = repository.getPengaturanOnce()
-        assertEquals("Siti Rahma", afterRealtime.namaPemilik)
-        assertEquals("Kopi Nusantara", afterRealtime.namaToko)
-        assertEquals("KARYAWAN", afterRealtime.activeRole)
-        assertEquals("Kasir Andi", afterRealtime.activeKaryawanNama)
+        val afterSecondPull = repository.getPengaturanOnce()
+        assertEquals("Siti Rahma", afterSecondPull.namaPemilik)
+        assertEquals("Kopi Nusantara", afterSecondPull.namaToko)
+        assertEquals("KARYAWAN", afterSecondPull.activeRole)
+        assertEquals("Kasir Andi", afterSecondPull.activeKaryawanNama)
     }
 
     @Test
@@ -341,12 +341,24 @@ class TwoWaySyncAndOwnerTest {
     }
 
     @Test
-    fun `realtime delete and void transaction propagation apply across tables`() = runTest {
+    fun `pulled delete pruning and void transaction propagation apply across tables`() = runTest {
         val t1 = 1_796_400_000_000L
-        val katId = db.kategoriDao().insertKategori(Kategori(nama = "Dessert", urutan = 0))
-        val bahanId = db.bahanBakuDao().insertBahan(BahanBaku(nama = "Coklat", satuan = "gram", stok = 500.0, hargaModalPerSatuan = 30.0))
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = "user-pull-delete",
+                lastSyncTime = t1 + 500L,
+                updatedAt = t1 + 500L
+            )
+        )
+        val katId = db.kategoriDao().insertKategori(Kategori(nama = "Dessert", urutan = 0, updatedAt = t1))
+        val bahanId = db.bahanBakuDao().insertBahan(BahanBaku(nama = "Coklat", satuan = "gram", stok = 500.0, hargaModalPerSatuan = 30.0, updatedAt = t1))
         val menuId = db.menuDao().saveMenuWithResep(null, "Brownies", "Dessert", 22000L, listOf(bahanId to 50.0))
+        val savedMenu = db.menuDao().getMenuById(menuId)!!
+        db.menuDao().updateMenu(savedMenu.copy(updatedAt = t1))
         val addOnId = db.menuDao().saveAddOnWithResep(null, "Keju", 4000L, listOf(bahanId to 10.0))
+        val savedAddOn = db.menuDao().getAllAddOnsOnce().first { it.id == addOnId }
+        db.menuDao().updateAddOn(savedAddOn.copy(updatedAt = t1))
         val trxId = db.transaksiDao().insertTransaksi(
             Transaksi(
                 waktuTransaksi = t1,
@@ -359,7 +371,7 @@ class TwoWaySyncAndOwnerTest {
                 metodePembayaran = "Cash",
                 uangDiterima = 22000L,
                 kembalian = 0L,
-                isSynced = false,
+                isSynced = true,
                 cloudId = "trx-void-1",
                 nomorStruk = "Q-999"
             )
@@ -387,21 +399,27 @@ class TwoWaySyncAndOwnerTest {
         assertTrue(voided.isVoid)
         assertEquals("Salah input", voided.alasanVoid)
 
-        assertFalse(repository.applyRemoteRealtimeDelete("resep_menu", buildJsonObject { }, resolvedLocalId = 0L, resolvedNameKey = ""))
-        assertTrue(repository.applyRemoteRealtimeDelete("menus", buildJsonObject { put("id", "r-menu") }, resolvedLocalId = menuId, resolvedNameKey = "Brownies"))
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = emptyList(),
+            remoteBahan = emptyList(),
+            remoteKategori = emptyList(),
+            remoteAddOns = emptyList(),
+            remoteTransaksi = emptyList(),
+            fetchStatus = CloudFetchStatus(
+                kategoriSucceeded = true,
+                bahanSucceeded = true,
+                menusSucceeded = true,
+                addOnsSucceeded = true,
+                transaksiSucceeded = true
+            )
+        )
         assertTrue(db.menuDao().getMenuById(menuId) == null)
-
-        assertTrue(repository.applyRemoteRealtimeDelete("add_ons", buildJsonObject { put("nama", "Keju") }, resolvedLocalId = addOnId, resolvedNameKey = "Keju"))
         assertTrue(db.menuDao().getAllAddOnsOnce().isEmpty())
-
-        assertTrue(repository.applyRemoteRealtimeDelete("bahan_baku", buildJsonObject { put("local_id", bahanId) }, resolvedLocalId = 0L, resolvedNameKey = ""))
         assertTrue(db.bahanBakuDao().getAllBahanOnce().isEmpty())
-
-        assertTrue(repository.applyRemoteRealtimeDelete("kategori", buildJsonObject { put("nama", "Dessert") }, resolvedLocalId = katId, resolvedNameKey = "Dessert"))
         assertTrue(db.kategoriDao().getAllKategoriOnce().isEmpty())
-
-        assertTrue(repository.applyRemoteRealtimeDelete("transaksi", buildJsonObject { put("cloud_id", "trx-void-1") }, resolvedLocalId = trxId, resolvedNameKey = "Q-999"))
         assertTrue(db.transaksiDao().getAllTransaksiWithDetailsOnce().isEmpty())
+        assertTrue(katId > 0L)
     }
 
     @Test
@@ -453,18 +471,18 @@ class TwoWaySyncAndOwnerTest {
 
         viewModel.openPage(PengaturanPage.CLOUD_SYNC)
         composeRule.waitForIdle()
-        composeRule.onAllNodesWithTag("account_owner_name_row").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("account_change_username_button").assertCountEquals(0)
 
         kotlinx.coroutines.runBlocking {
             repository.switchToOwner("123456")
         }
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             org.robolectric.shadows.ShadowLooper.idleMainLooper()
-            composeRule.onAllNodesWithTag("account_owner_name_row").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithTag("account_change_username_button").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("account_owner_name_row").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("account_change_username_button").performScrollTo().assertIsDisplayed()
         viewModel.openPage(PengaturanPage.PROFIL_TOKO)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profil_owner_name_input").performScrollTo().assertIsDisplayed()
@@ -480,4 +498,177 @@ class TwoWaySyncAndOwnerTest {
         assertEquals("Bu Ani", updated.namaPemilik)
         assertEquals("Bu Ani", updated.activeKaryawanNama)
     }
+
+    @Test
+    fun `renaming menu Kopi A to Kopi B preserves cloudId and isActive without resurrecting Kopi A`() = runTest {
+        val baseTime = 1_796_500_000_000L
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = "user-rename-1",
+                autoSyncEnabled = false,
+                lastSyncTime = baseTime,
+                updatedAt = baseTime
+            )
+        )
+
+        val menuId = repository.saveMenuWithResep(
+            menuId = null,
+            nama = "Kopi A",
+            kategori = "Kopi",
+            hargaJual = 18000L,
+            komposisi = emptyList()
+        )
+        val initialMenu = db.menuDao().getMenuById(menuId)!!
+        assertTrue(initialMenu.cloudId.isNotBlank())
+        db.menuDao().updateMenu(
+            initialMenu.copy(
+                isActive = false,
+                updatedAt = baseTime - 5_000L
+            )
+        )
+        val originalCloudId = initialMenu.cloudId
+
+        // Rename "Kopi A" -> "Kopi B"
+        repository.saveMenuWithResep(
+            menuId = menuId,
+            nama = "Kopi B",
+            kategori = "Kopi",
+            hargaJual = 20000L,
+            komposisi = emptyList()
+        )
+        val renamedMenu = db.menuDao().getMenuById(menuId)!!
+        assertEquals("Kopi B", renamedMenu.nama)
+        assertEquals(originalCloudId, renamedMenu.cloudId)
+        assertFalse(renamedMenu.isActive)
+
+        // Simulate stale cloud pull still carrying "Kopi A" while push is pending
+        repository.markMenuPendingPush(menuId, renamedMenu.updatedAt)
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = listOf(
+                MenuSyncDto(
+                    id = originalCloudId,
+                    cloudId = originalCloudId,
+                    userId = "user-rename-1",
+                    localId = 0L,
+                    nama = "Kopi A",
+                    kategori = "Kopi",
+                    hargaJual = 18000L,
+                    isActive = true,
+                    updatedAt = renamedMenu.updatedAt + 60_000L
+                )
+            ),
+            remoteBahan = emptyList(),
+            fetchStatus = CloudFetchStatus(menusSucceeded = true)
+        )
+
+        var menusAfterStale = db.menuDao().getAllMenusOnce()
+        assertEquals(1, menusAfterStale.size)
+        assertEquals("Kopi B", menusAfterStale.first().nama)
+        assertTrue(menusAfterStale.none { it.nama == "Kopi A" })
+
+        // Push finished; now another device pull delivers updated "Kopi B" matched by cloud_id (with localId = 0)
+        repository.clearMenuPendingPush(menuId, renamedMenu.updatedAt)
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = listOf(
+                MenuSyncDto(
+                    id = "remote-row-uuid-99",
+                    cloudId = originalCloudId,
+                    userId = "user-rename-1",
+                    localId = 0L,
+                    nama = "Kopi B",
+                    kategori = "Kopi",
+                    hargaJual = 22000L,
+                    isActive = true,
+                    updatedAt = renamedMenu.updatedAt + 120_000L
+                )
+            ),
+            remoteBahan = emptyList(),
+            fetchStatus = CloudFetchStatus(menusSucceeded = true)
+        )
+
+        val menusAfterRemoteUpdate = db.menuDao().getAllMenusOnce()
+        assertEquals(1, menusAfterRemoteUpdate.size)
+        assertEquals(menuId, menusAfterRemoteUpdate.first().id)
+        assertEquals("Kopi B", menusAfterRemoteUpdate.first().nama)
+        assertEquals(22000L, menusAfterRemoteUpdate.first().hargaJual)
+        assertTrue(menusAfterRemoteUpdate.first().isActive)
+    }
+
+    @Test
+    fun `first login import isolates tables and matches menu delete tombstones by cloudId`() = runTest {
+        val now = 1_796_600_000_000L
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = "user-first-login",
+                autoSyncEnabled = false
+            )
+        )
+
+        val menuToDeleteId = repository.saveMenuWithResep(null, "Menu Hapus", "Kopi", 15000L, emptyList())
+        val menuToDelete = db.menuDao().getMenuById(menuToDeleteId)!!
+        val deletedCloudId = menuToDelete.cloudId
+        repository.deleteMenu(menuToDelete)
+
+        val warnings = repository.importPulledCloudDataWithReport(
+            remoteProfile = ProfileReadDto(
+                id = "user-first-login",
+                email = "owner@qilo.id",
+                username = "ownerqilo",
+                namaToko = "Kedai Pertama",
+                namaPemilik = "Pak Eko",
+                updatedAt = now
+            ),
+            remoteMenus = listOf(
+                MenuSyncDto(
+                    id = deletedCloudId,
+                    cloudId = deletedCloudId,
+                    userId = "user-first-login",
+                    nama = "Menu Lama Renamed",
+                    kategori = "Kopi",
+                    hargaJual = 15000L,
+                    updatedAt = now
+                ),
+                MenuSyncDto(
+                    id = "cloud-kopi-b",
+                    cloudId = "cloud-kopi-b",
+                    userId = "user-first-login",
+                    nama = "Kopi B",
+                    kategori = "Kopi",
+                    hargaJual = 21000L,
+                    updatedAt = now
+                )
+            ),
+            remoteBahan = listOf(
+                BahanBakuSyncDto(
+                    id = "cloud-susu-1",
+                    userId = "user-first-login",
+                    nama = "Susu Segar",
+                    satuan = "ml",
+                    stok = 1000.0,
+                    hargaModalPerSatuan = 20.0,
+                    updatedAt = now
+                )
+            ),
+            remoteTransaksi = emptyList(),
+            fetchStatus = CloudFetchStatus(
+                menusSucceeded = true,
+                bahanSucceeded = true,
+                transaksiSucceeded = true
+            )
+        )
+
+        assertTrue(warnings.isEmpty())
+        val menus = db.menuDao().getAllMenusOnce()
+        assertEquals(listOf("Kopi B"), menus.map { it.nama })
+        assertEquals("cloud-kopi-b", menus.first().cloudId)
+        assertEquals(1, db.bahanBakuDao().getAllBahanOnce().size)
+        val settings = repository.getPengaturanOnce()
+        assertEquals("Kedai Pertama", settings.namaToko)
+        assertEquals("Pak Eko", settings.namaPemilik)
+    }
 }
+

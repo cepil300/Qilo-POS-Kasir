@@ -104,6 +104,7 @@ data class KasirUiState(
     val pengaturanToko: PengaturanToko = PengaturanToko(),
     val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
     val isHoldListDialogOpen: Boolean = false,
+    val isSyncingCloud: Boolean = false,
     val feedbackMessage: String? = null
 ) {
     val subtotal: Long
@@ -189,6 +190,7 @@ private data class KasirDraftState(
     val isProcessingCheckout: Boolean = false,
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
     val isHoldListDialogOpen: Boolean = false,
+    val isSyncingCloud: Boolean = false,
     val feedbackMessage: String? = null
 )
 
@@ -298,6 +300,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             pengaturanToko = pengaturanToko,
             shiftSummary = shiftSummary,
             isHoldListDialogOpen = draft.isHoldListDialogOpen,
+            isSyncingCloud = draft.isSyncingCloud,
             feedbackMessage = draft.feedbackMessage
         )
     }.stateIn(
@@ -328,6 +331,36 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun dismissHoldListDialog() {
         draftState.update { it.copy(isHoldListDialogOpen = false) }
+    }
+
+    fun syncCloudNow() {
+        if (draftState.value.isSyncingCloud) return
+        val currentUserId = uiState.value.pengaturanToko.userId.trim()
+        if (currentUserId.isBlank()) {
+            draftState.update {
+                it.copy(feedbackMessage = "Akun toko belum login ke Supabase.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            draftState.update { it.copy(isSyncingCloud = true) }
+            val result = repository.syncCloudNow()
+            result.onSuccess {
+                draftState.update {
+                    it.copy(
+                        isSyncingCloud = false,
+                        feedbackMessage = "Sinkronisasi cloud berhasil diselesaikan."
+                    )
+                }
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isSyncingCloud = false,
+                        feedbackMessage = err.message ?: "Gagal menyinkronkan data ke cloud."
+                    )
+                }
+            }
+        }
     }
 
     fun openPaymentScreen() {

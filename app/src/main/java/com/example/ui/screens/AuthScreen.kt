@@ -120,6 +120,7 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var isSkipping by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var infoMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showForgotPasswordDialog by remember { mutableStateOf(false) }
 
@@ -171,6 +172,7 @@ fun AuthScreen(
         }
 
         errorMessage = null
+        infoMessage = null
         isLoading = true
         statusMessage = if (selectedTab == AuthTab.LOGIN) {
             "Memverifikasi akun & menyinkronkan data toko..."
@@ -186,7 +188,11 @@ fun AuthScreen(
                     context = context
                 )
                 res.onSuccess { authData ->
-                    onLoginSuccess(authData.userId, authData.email, authData.username)
+                    if (!authData.hasActiveSession) {
+                        errorMessage = "Sesi login belum aktif. Periksa konfirmasi email lalu coba masuk kembali."
+                    } else {
+                        onLoginSuccess(authData.userId, authData.email, authData.username)
+                    }
                 }.onFailure { err ->
                     errorMessage = err.message ?: "Gagal masuk. Periksa username/email dan password Anda."
                 }
@@ -199,7 +205,14 @@ fun AuthScreen(
                     context = context
                 )
                 res.onSuccess { authData ->
-                    onRegisterSuccess(authData.userId, authData.email, cleanStore, authData.username)
+                    if (!authData.hasActiveSession) {
+                        selectedTab = AuthTab.LOGIN
+                        loginIdentifier = authData.email.ifBlank { cleanUsername }
+                        password = ""
+                        infoMessage = "Pendaftaran berhasil! Verifikasi email '${authData.email}' terlebih dahulu sebelum masuk."
+                    } else {
+                        onRegisterSuccess(authData.userId, authData.email, cleanStore, authData.username)
+                    }
                 }.onFailure { err ->
                     errorMessage = err.message ?: "Gagal mendaftar toko baru."
                 }
@@ -282,6 +295,7 @@ fun AuthScreen(
                     onToggleShowPassword = { showPassword = !showPassword },
                     isLoading = isLoading,
                     statusMessage = statusMessage,
+                    infoMessage = infoMessage,
                     errorMessage = errorMessage,
                     isSupabaseConfigured = isSupabaseConfigured,
                     onSubmit = ::submitAuth,
@@ -316,6 +330,7 @@ fun AuthScreen(
                                 AuthTab.LOGIN
                             }
                             errorMessage = null
+                            infoMessage = null
                         },
                         enabled = !isLoading && !isSkipping,
                         modifier = Modifier
@@ -417,6 +432,7 @@ private fun AuthHeroFormCard(
     onToggleShowPassword: () -> Unit,
     isLoading: Boolean,
     statusMessage: String?,
+    infoMessage: String?,
     errorMessage: String?,
     isSupabaseConfigured: Boolean,
     onSubmit: () -> Unit,
@@ -711,14 +727,19 @@ private fun AuthHeroFormCard(
                 }
             }
 
-            if (isLoading && !statusMessage.isNullOrBlank()) {
+            val visibleStatusBanner = when {
+                isLoading && !statusMessage.isNullOrBlank() -> statusMessage
+                !isLoading && !infoMessage.isNullOrBlank() -> infoMessage
+                else -> null
+            }
+            if (!visibleStatusBanner.isNullOrBlank()) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MintContainer,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = statusMessage,
+                        text = visibleStatusBanner,
                         color = EmeraldDeep,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,

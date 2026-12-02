@@ -1556,12 +1556,9 @@ private fun CloudSyncPanel(
     val isCloudAccount = p.userId.isNotBlank() && !p.userId.startsWith("local-skip")
 
     var showConfirmLogout by remember { mutableStateOf(false) }
+    var showChangeUsernameDialog by remember { mutableStateOf(false) }
     var showChangeEmailDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
-    var showEditOwnerNameDialog by remember { mutableStateOf(false) }
-    var ownerNameDialogInput by remember(p.namaPemilik) {
-        mutableStateOf(p.resolvedNamaPemilik())
-    }
 
     LaunchedEffect(p.userId) {
         if (isCloudAccount) {
@@ -1600,16 +1597,20 @@ private fun CloudSyncPanel(
 
                     Surface(
                         onClick = {
-                            ownerNameDialogInput = p.resolvedNamaPemilik()
-                            showEditOwnerNameDialog = true
+                            viewModel.clearAccountActionFeedback()
+                            showChangeUsernameDialog = true
                         },
+                        enabled = isCloudAccount && !uiState.isChangingUsername && !uiState.isChangingEmail && !uiState.isChangingPassword,
                         shape = RoundedCornerShape(14.dp),
                         color = CanvasWhite,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isCloudAccount) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
-                            .testTag("account_owner_name_row")
+                            .testTag("account_change_username_button")
                     ) {
                         Row(
                             modifier = Modifier
@@ -1626,7 +1627,7 @@ private fun CloudSyncPanel(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.Person,
-                                        contentDescription = "Nama Pemilik",
+                                        contentDescription = "Ganti Username",
                                         tint = EmeraldPrimary,
                                         modifier = Modifier.size(18.dp)
                                     )
@@ -1637,13 +1638,17 @@ private fun CloudSyncPanel(
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
-                                    text = "Nama Pemilik",
-                                    color = InkDark,
+                                    text = "Ganti Username",
+                                    color = if (isCloudAccount) InkDark else InkMuted,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp
                                 )
                                 Text(
-                                    text = p.resolvedNamaPemilik(),
+                                    text = if (isCloudAccount) {
+                                        p.username.takeIf { it.isNotBlank() }?.let { "@$it" } ?: "Perbarui username akun"
+                                    } else {
+                                        "Login akun cloud untuk mengganti username"
+                                    },
                                     color = InkMuted,
                                     fontSize = 12.sp,
                                     maxLines = 1,
@@ -1652,7 +1657,7 @@ private fun CloudSyncPanel(
                             }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "Ubah Nama Pemilik",
+                                contentDescription = "Ganti Username",
                                 tint = InkMuted
                             )
                         }
@@ -1663,7 +1668,7 @@ private fun CloudSyncPanel(
                             viewModel.clearAccountActionFeedback()
                             showChangeEmailDialog = true
                         },
-                        enabled = isCloudAccount && !uiState.isChangingEmail && !uiState.isChangingPassword,
+                        enabled = isCloudAccount && !uiState.isChangingEmail && !uiState.isChangingPassword && !uiState.isChangingUsername,
                         shape = RoundedCornerShape(14.dp),
                         color = CanvasWhite,
                         border = BorderStroke(
@@ -1731,7 +1736,7 @@ private fun CloudSyncPanel(
                             viewModel.clearAccountActionFeedback()
                             showChangePasswordDialog = true
                         },
-                        enabled = isCloudAccount && !uiState.isChangingPassword && !uiState.isChangingEmail,
+                        enabled = isCloudAccount && !uiState.isChangingPassword && !uiState.isChangingEmail && !uiState.isChangingUsername,
                         shape = RoundedCornerShape(14.dp),
                         color = CanvasWhite,
                         border = BorderStroke(
@@ -2019,60 +2024,187 @@ private fun CloudSyncPanel(
         )
     }
 
-    if (showEditOwnerNameDialog && isOwnerRole) {
-        AlertDialog(
-            onDismissRequest = { showEditOwnerNameDialog = false },
-            containerColor = CanvasWhite,
-            title = {
-                Text(
-                    text = "Ubah Nama Pemilik",
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "Nama Pemilik ditampilkan pada profil akun, laporan shift, dan status mode aktif.",
-                        color = InkMuted,
-                        fontSize = 12.sp
-                    )
-                    OutlinedTextField(
-                        value = ownerNameDialogInput,
-                        onValueChange = { ownerNameDialogInput = it },
-                        label = { Text("Nama Pemilik") },
-                        placeholder = { Text("Misal: Pemilik / Budi") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("account_owner_name_dialog_input")
-                    )
+    if (showChangeUsernameDialog && isOwnerRole) {
+        ChangeUsernameDialog(
+            currentUsername = p.username,
+            isLoading = uiState.isChangingUsername,
+            errorMessage = uiState.accountActionError,
+            onDismiss = {
+                if (!uiState.isChangingUsername) {
+                    viewModel.clearAccountActionFeedback()
+                    showChangeUsernameDialog = false
                 }
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        viewModel.updateNamaPemilik(ownerNameDialogInput) {
-                            showEditOwnerNameDialog = false
-                        }
-                    },
-                    enabled = ownerNameDialogInput.trim().isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                    modifier = Modifier.testTag("account_owner_name_dialog_save_button")
-                ) {
-                    Text("Simpan", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEditOwnerNameDialog = false }) {
-                    Text("Batal", color = InkMuted)
+            onSubmit = { newUsername ->
+                viewModel.clearAccountActionFeedback()
+                viewModel.changeUsername(newUsername = newUsername, context = context) {
+                    showChangeUsernameDialog = false
                 }
             }
         )
     }
+}
+
+@Composable
+private fun ChangeUsernameDialog(
+    currentUsername: String,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onDismiss: () -> Unit,
+    onSubmit: (String) -> Unit
+) {
+    var newUsernameInput by remember { mutableStateOf("") }
+    val cleanNewUsername = newUsernameInput.trim().lowercase()
+    val cleanCurrentUsername = currentUsername.trim().lowercase()
+    val isUsernameValidFormat = remember(cleanNewUsername) {
+        Regex("^[a-z0-9._-]{3,30}$").matches(cleanNewUsername)
+    }
+    val isDifferentFromCurrent = cleanCurrentUsername.isBlank() || cleanNewUsername != cleanCurrentUsername
+    val canSubmit = !isLoading && cleanNewUsername.isNotBlank() && isUsernameValidFormat && isDifferentFromCurrent
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CanvasWhite,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Person,
+                    contentDescription = null,
+                    tint = EmeraldPrimary
+                )
+                Text(
+                    text = "Ganti Username Akun",
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = if (cleanCurrentUsername.isNotBlank()) "@$cleanCurrentUsername" else "-",
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = false,
+                    label = { Text("Username Saat Ini") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("change_username_current_display")
+                )
+
+                OutlinedTextField(
+                    value = newUsernameInput,
+                    onValueChange = { raw ->
+                        newUsernameInput = raw.filter { !it.isWhitespace() }.lowercase()
+                    },
+                    label = { Text("Username Baru") },
+                    placeholder = { Text("contoh: kopiqilo") },
+                    singleLine = true,
+                    enabled = !isLoading,
+                    isError = newUsernameInput.isNotBlank() && (!isUsernameValidFormat || !isDifferentFromCurrent),
+                    supportingText = when {
+                        newUsernameInput.isNotBlank() && !isUsernameValidFormat -> {
+                            { Text("Minimal 3-30 karakter (huruf kecil, angka, titik, _ atau -).") }
+                        }
+                        newUsernameInput.isNotBlank() && !isDifferentFromCurrent -> {
+                            { Text("Username baru harus berbeda dari username saat ini.") }
+                        }
+                        else -> null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("change_username_new_input")
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MintContainer,
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = EmeraldDeep,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Username digunakan untuk masuk ke akun cloud bersama password Anda.",
+                            color = EmeraldDeep,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                }
+
+                if (!errorMessage.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = TerracottaContainer,
+                        border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            text = errorMessage,
+                            color = TerracottaRed,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(cleanNewUsername) },
+                enabled = canSubmit,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = EmeraldPrimary,
+                    contentColor = Color.White
+                ),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("change_username_submit_button")
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Menyimpan...", fontWeight = FontWeight.Bold)
+                } else {
+                    Text("Simpan", fontWeight = FontWeight.Bold)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isLoading,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("change_username_cancel_button")
+            ) {
+                Text("Batal", color = InkMuted, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    )
 }
 
 @Composable

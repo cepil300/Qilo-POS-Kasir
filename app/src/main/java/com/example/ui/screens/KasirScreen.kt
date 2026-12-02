@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
@@ -76,6 +77,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -271,7 +273,9 @@ fun KasirScreen(
                         showCountBadge = true,
                         holdCount = uiState.holdOrders.size,
                         onOpenHoldList = viewModel::openHoldListDialog,
-                        showLandscapeHoldButton = true
+                        showLandscapeHoldButton = true,
+                        isSyncingCloud = uiState.isSyncingCloud,
+                        onSyncClick = viewModel::syncCloudNow
                     )
 
                     MenuBrowserContent(
@@ -423,7 +427,9 @@ private fun KasirCategoryAndViewStrip(
     showCountBadge: Boolean,
     holdCount: Int,
     onOpenHoldList: () -> Unit,
-    showLandscapeHoldButton: Boolean
+    showLandscapeHoldButton: Boolean,
+    isSyncingCloud: Boolean = false,
+    onSyncClick: () -> Unit = {}
 ) {
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
@@ -665,6 +671,37 @@ private fun KasirCategoryAndViewStrip(
         }
 
         if (showLandscapeHoldButton) {
+            Surface(
+                onClick = onSyncClick,
+                enabled = !isSyncingCloud,
+                shape = RoundedCornerShape(12.dp),
+                color = if (isSyncingCloud) MintContainer else CanvasWhite,
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isSyncingCloud) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .size(46.dp)
+                    .testTag("kasir_sync_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (isSyncingCloud) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = EmeraldDeep
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = "Sinkronkan Data Cloud",
+                            tint = InkDark,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
             Surface(
                 onClick = onOpenHoldList,
                 shape = RoundedCornerShape(12.dp),

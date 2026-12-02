@@ -47,6 +47,12 @@ interface MenuDao {
     @Query("SELECT * FROM menu WHERE id = :menuId")
     suspend fun getMenuById(menuId: Long): Menu?
 
+    @Query("SELECT * FROM menu WHERE cloudId != '' AND LOWER(cloudId) = LOWER(:cloudId) LIMIT 1")
+    suspend fun getMenuByCloudId(cloudId: String): Menu?
+
+    @Query("UPDATE menu SET cloudId = :cloudId WHERE id = :menuId")
+    suspend fun updateMenuCloudId(menuId: Long, cloudId: String)
+
     @Transaction
     @Query("SELECT * FROM add_on WHERE isActive = 1 ORDER BY nama ASC")
     fun getAllAddOnWithResep(): Flow<List<AddOnWithResep>>

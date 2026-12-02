@@ -11,6 +11,7 @@ import androidx.room.Relation
 @Entity(tableName = "menu")
 data class Menu(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val cloudId: String = "",
     val nama: String,
     val kategori: String = "Kopi",
     val hargaJual: Long,

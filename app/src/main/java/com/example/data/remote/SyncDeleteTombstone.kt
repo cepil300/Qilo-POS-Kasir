@@ -108,17 +108,20 @@ object SyncDeleteTombstoneStore {
         userId: String,
         table: String,
         localId: Long = 0L,
+        cloudId: String = "",
         nameKey: String = ""
     ) {
         val cleanUserId = userId.trim()
         val cleanTable = table.trim().lowercase()
+        val cleanCloud = cloudId.trim()
         val cleanName = nameKey.trim()
         if (cleanUserId.isBlank() || cleanTable.isBlank()) return
         synchronized(lock) {
             val current = readLocked(cleanUserId).toMutableList()
             val changed = current.removeAll { t ->
                 t.table == cleanTable && (
-                    (localId > 0L && t.localId == localId) ||
+                    (cleanCloud.isNotBlank() && (t.cloudId.equals(cleanCloud, ignoreCase = true) || t.remoteId.equals(cleanCloud, ignoreCase = true))) ||
+                        (localId > 0L && t.localId == localId) ||
                         (cleanName.isNotBlank() && t.nameKey.equals(cleanName, ignoreCase = true))
                     )
             }
@@ -183,14 +186,17 @@ object SyncDeleteTombstoneStore {
                 )
         }
 
-    fun matchesMenu(tombstones: List<SyncDeleteTombstone>, dto: MenuSyncDto): Boolean =
-        tombstones.any { t ->
+    fun matchesMenu(tombstones: List<SyncDeleteTombstone>, dto: MenuSyncDto): Boolean {
+        val remoteCloud = dto.cloudId.trim().ifBlank { dto.id.trim() }
+        return tombstones.any { t ->
             t.table == "menus" && (
-                (dto.id.isNotBlank() && t.remoteId.equals(dto.id, ignoreCase = true)) ||
+                (dto.id.isNotBlank() && (t.remoteId.equals(dto.id, ignoreCase = true) || t.cloudId.equals(dto.id, ignoreCase = true))) ||
+                    (remoteCloud.isNotBlank() && (t.cloudId.equals(remoteCloud, ignoreCase = true) || t.remoteId.equals(remoteCloud, ignoreCase = true))) ||
                     (dto.localId > 0L && t.localId == dto.localId) ||
                     (dto.nama.isNotBlank() && t.nameKey.equals(dto.nama.trim(), ignoreCase = true))
                 )
         }
+    }
 
     fun matchesAddOn(tombstones: List<SyncDeleteTombstone>, dto: AddOnSyncDto): Boolean =
         tombstones.any { t ->

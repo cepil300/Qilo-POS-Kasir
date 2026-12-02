@@ -952,4 +952,49 @@ class SupabaseSyncResilienceTest {
             warnings[1].warningMessage
         )
     }
+
+    @Test
+    fun menuSyncDtoCloudId_andConciseSyncErrorFormatting_workCleanly() {
+        val dtoWithCloudId = json.decodeFromString<MenuSyncDto>(
+            """{"id":"row-uuid-1","cloud_id":"stable-menu-uuid","user_id":"u-1","nama":"Kopi B","kategori":"Kopi","harga_jual":22000}"""
+        )
+        assertEquals("stable-menu-uuid", dtoWithCloudId.cloudId)
+        assertEquals("stable-menu-uuid", dtoWithCloudId.resolvedCloudId())
+
+        val dtoFallbackId = json.decodeFromString<MenuSyncDto>(
+            """{"id":"row-uuid-2","user_id":"u-1","nama":"Kopi Susu"}"""
+        )
+        assertEquals("row-uuid-2", dtoFallbackId.resolvedCloudId())
+
+        val encoded = json.encodeToJsonElement(
+            MenuSyncDto(id = "row-uuid-1", cloudId = "stable-menu-uuid", userId = "u-1", nama = "Kopi B")
+        ).jsonObject
+        assertEquals("stable-menu-uuid", encoded["cloud_id"]?.jsonPrimitive?.content)
+
+        assertEquals(
+            "sesi/token login belum aktif",
+            SupabaseManager.conciseSyncError(IllegalStateException("JWT expired (401 Unauthorized)\nURL: https://example.supabase.co"))
+        )
+        assertEquals(
+            "koneksi internet tidak terjangkau",
+            SupabaseManager.conciseSyncError(IllegalStateException("Unable to resolve host example.supabase.co"))
+        )
+        assertEquals(
+            "izin akses ditolak server (RLS)",
+            SupabaseManager.conciseSyncError(IllegalStateException("new row violates row-level security policy for table menus (42501)"))
+        )
+        assertEquals(
+            "koneksi aman (SSL) ke server gagal",
+            SupabaseManager.conciseSyncError(IllegalStateException("javax.net.ssl.SSLHandshakeException: Chain validation failed"))
+        )
+        assertEquals(
+            "server sedang sibuk atau gangguan sementara",
+            SupabaseManager.conciseSyncError(IllegalStateException("HTTP 503 Service Unavailable"))
+        )
+        assertEquals(
+            "Sebagian data gagal sinkron (menus: timeout; bahan_baku: RLS)",
+            SupabaseManager.formatAggregatedSyncError(listOf("menus: timeout", "menus: timeout", "bahan_baku: RLS"))
+        )
+    }
 }
+

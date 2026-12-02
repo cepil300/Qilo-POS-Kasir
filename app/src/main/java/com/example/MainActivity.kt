@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.outlined.Coffee
@@ -352,60 +353,27 @@ class MainActivity : FragmentActivity() {
             DisposableEffect(
                 lifecycleOwner,
                 pengaturanOrNull != null,
-                pengaturan.userId,
-                pengaturan.autoSyncEnabled
+                pengaturan.userId
             ) {
                 val isCloudUser = pengaturanOrNull != null &&
                     pengaturan.userId.isNotBlank() &&
                     !pengaturan.userId.startsWith("local-skip")
-                val shouldRunRealtime = isCloudUser && pengaturan.autoSyncEnabled
-
-                try {
-                    if (shouldRunRealtime &&
-                        lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                    ) {
-                        SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
-                    } else {
-                        SupabaseManager.stopRealtimeSync()
-                    }
-                } catch (e: Exception) {
-                    StartupCrashLogger.logException(context, "RealtimeSyncCompose", e)
-                }
 
                 val observer = LifecycleEventObserver { _, event ->
-                    try {
-                        when (event) {
-                            Lifecycle.Event.ON_START -> {
-                                if (isCloudUser) {
-                                    rootScope.launch(Dispatchers.IO) {
-                                        runCatching {
-                                            repository.syncAuthEmailIfChanged(
-                                                context = context,
-                                                refreshFromServer = true
-                                            )
-                                        }
-                                    }
-                                }
-                                if (shouldRunRealtime) {
-                                    SupabaseManager.startRealtimeSync(repository, pengaturan.userId)
-                                }
+                    if (event == Lifecycle.Event.ON_START && isCloudUser) {
+                        rootScope.launch(Dispatchers.IO) {
+                            runCatching {
+                                repository.syncAuthEmailIfChanged(
+                                    context = context,
+                                    refreshFromServer = true
+                                )
                             }
-                            Lifecycle.Event.ON_STOP -> {
-                                SupabaseManager.stopRealtimeSync()
-                            }
-                            else -> Unit
                         }
-                    } catch (e: Exception) {
-                        StartupCrashLogger.logException(context, "RealtimeSyncLifecycle", e)
                     }
                 }
                 lifecycleOwner.lifecycle.addObserver(observer)
                 onDispose {
                     lifecycleOwner.lifecycle.removeObserver(observer)
-                    try {
-                        SupabaseManager.stopRealtimeSync()
-                    } catch (_: Exception) {
-                    }
                 }
             }
 
@@ -469,17 +437,25 @@ class MainActivity : FragmentActivity() {
                                 isSessionUnlocked = true
                             },
                             onRegisterSuccess = { uid, email, namaToko, username ->
-                                repository.completeCloudRegister(
+                                val syncRes = repository.completeCloudRegister(
                                     userId = uid,
                                     email = email,
                                     namaToko = namaToko,
                                     username = username
                                 )
-                                Toast.makeText(
-                                    context,
-                                    "Akun toko '$namaToko' berhasil dibuat!",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+                                syncRes.onSuccess {
+                                    Toast.makeText(
+                                        context,
+                                        "Akun toko '$namaToko' berhasil dibuat!",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(
+                                        context,
+                                        "Akun toko '$namaToko' dibuat, namun sinkronisasi awal tertunda: ${err.message ?: "Periksa koneksi"}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                                 isSessionUnlocked = true
                             },
                             onSkipLogin = {
@@ -955,7 +931,9 @@ fun KopiKasirPosApp(
                                 roleLabel = roleLabel,
                                 isKaryawanMode = isKaryawanMode,
                                 holdCount = kasirState.holdOrders.size,
+                                isSyncingCloud = kasirState.isSyncingCloud,
                                 onModeClick = ::onOpenModeBadge,
+                                onSyncClick = kasirViewModel::syncCloudNow,
                                 onHoldClick = kasirViewModel::openHoldListDialog
                             )
                         }
@@ -1403,7 +1381,9 @@ private fun PortraitRoleStatusBar(
     roleLabel: String,
     isKaryawanMode: Boolean,
     holdCount: Int,
+    isSyncingCloud: Boolean,
     onModeClick: () -> Unit,
+    onSyncClick: () -> Unit,
     onHoldClick: () -> Unit
 ) {
     Surface(
@@ -1438,7 +1418,7 @@ private fun PortraitRoleStatusBar(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         onClick = onModeClick,
@@ -1464,13 +1444,44 @@ private fun PortraitRoleStatusBar(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = if (isKaryawanMode) "Kasir: $roleLabel" else "Mode: Pemilik",
+                                text = if (isKaryawanMode) "Kasir: $roleLabel" else "Pemilik",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onSyncClick,
+                        enabled = !isSyncingCloud,
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSyncingCloud) MintContainer else CanvasWhite,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSyncingCloud) EmeraldPrimary.copy(alpha = 0.45f) else BorderLight
+                        ),
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("kasir_sync_button")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isSyncingCloud) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = EmeraldDeep
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = "Sinkronkan Data Cloud",
+                                    tint = InkDark,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
                         }
                     }
 

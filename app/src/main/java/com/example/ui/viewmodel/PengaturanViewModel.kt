@@ -78,6 +78,7 @@ data class PengaturanUiState(
     val isLoggingOutCloud: Boolean = false,
     val isChangingEmail: Boolean = false,
     val isChangingPassword: Boolean = false,
+    val isChangingUsername: Boolean = false,
     val accountActionError: String? = null,
     val accountActionSuccess: String? = null,
     val shouldRecreateApp: Boolean = false,
@@ -102,6 +103,7 @@ private data class PengaturanDraft(
     val isLoggingOutCloud: Boolean = false,
     val isChangingEmail: Boolean = false,
     val isChangingPassword: Boolean = false,
+    val isChangingUsername: Boolean = false,
     val accountActionError: String? = null,
     val accountActionSuccess: String? = null,
     val shouldRecreateApp: Boolean = false,
@@ -147,6 +149,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             isLoggingOutCloud = draft.isLoggingOutCloud,
             isChangingEmail = draft.isChangingEmail,
             isChangingPassword = draft.isChangingPassword,
+            isChangingUsername = draft.isChangingUsername,
             accountActionError = draft.accountActionError,
             accountActionSuccess = draft.accountActionSuccess,
             shouldRecreateApp = draft.shouldRecreateApp,
@@ -296,12 +299,90 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    fun changeUsername(
+        newUsername: String,
+        context: Context? = null,
+        onSuccess: (String) -> Unit = {}
+    ) {
+        if (draftState.value.isChangingUsername || draftState.value.isChangingEmail || draftState.value.isChangingPassword) return
+        val current = uiState.value.pengaturan
+        if (current.activeRole != "OWNER") {
+            draftState.update {
+                it.copy(accountActionError = "Hanya Pemilik (OWNER) yang dapat mengganti username akun.")
+            }
+            return
+        }
+        if (current.userId.isBlank() || current.userId.startsWith("local-skip")) {
+            draftState.update {
+                it.copy(accountActionError = "Akun lokal (Skip Login) tidak terhubung ke cloud.")
+            }
+            return
+        }
+
+        val cleanUsername = newUsername.trim().lowercase()
+        val usernamePattern = Regex("^[a-z0-9._-]{3,30}$")
+        if (cleanUsername.isBlank()) {
+            draftState.update { it.copy(accountActionError = "Username baru wajib diisi.") }
+            return
+        }
+        if (!usernamePattern.matches(cleanUsername)) {
+            draftState.update {
+                it.copy(accountActionError = "Username minimal 3-30 karakter (huruf kecil, angka, titik, _ atau -, tanpa spasi).")
+            }
+            return
+        }
+        if (current.username.isNotBlank() && cleanUsername == current.username.trim().lowercase()) {
+            draftState.update {
+                it.copy(accountActionError = "Username baru harus berbeda dari username saat ini.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            draftState.update {
+                it.copy(
+                    isChangingUsername = true,
+                    accountActionError = null,
+                    accountActionSuccess = null
+                )
+            }
+            val result = SupabaseManager.updateAccountUsername(
+                expectedUserId = current.userId,
+                newUsername = cleanUsername,
+                currentUsername = current.username,
+                fallbackEmail = current.userEmail,
+                context = context
+            )
+            result.onSuccess { updatedUsername ->
+                repository.updateLocalUsername(updatedUsername)
+                val msg = "Username akun berhasil diperbarui menjadi @$updatedUsername."
+                draftState.update {
+                    it.copy(
+                        editedPengaturan = null,
+                        isChangingUsername = false,
+                        accountActionError = null,
+                        accountActionSuccess = msg,
+                        feedbackMessage = msg
+                    )
+                }
+                onSuccess(updatedUsername)
+            }.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isChangingUsername = false,
+                        accountActionError = err.message ?: "Gagal memperbarui username akun."
+                    )
+                }
+            }
+        }
+    }
+
     fun changeEmail(
         newEmail: String,
         context: Context? = null,
         onSuccess: (String) -> Unit = {}
     ) {
-        if (draftState.value.isChangingEmail) return
+        if (draftState.value.isChangingEmail || draftState.value.isChangingUsername || draftState.value.isChangingPassword) return
         val current = uiState.value.pengaturan
         if (current.activeRole != "OWNER") {
             draftState.update {
@@ -376,7 +457,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         context: Context? = null,
         onSuccess: () -> Unit = {}
     ) {
-        if (draftState.value.isChangingPassword) return
+        if (draftState.value.isChangingPassword || draftState.value.isChangingEmail || draftState.value.isChangingUsername) return
         val current = uiState.value.pengaturan
         if (current.activeRole != "OWNER") {
             draftState.update {

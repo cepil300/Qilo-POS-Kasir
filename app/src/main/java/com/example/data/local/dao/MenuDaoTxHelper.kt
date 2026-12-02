@@ -7,6 +7,7 @@ import com.example.data.local.entity.Menu
 import com.example.data.local.entity.MenuAddOnCrossRef
 import com.example.data.local.entity.ResepAddOn
 import com.example.data.local.entity.ResepMenu
+import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -182,7 +183,7 @@ internal object MenuDaoTxHelper {
         val targetId = params.menuId ?: return 0L
         val now = System.currentTimeMillis()
         val previousMenu = dao.getMenuById(targetId)
-        dao.updateMenu(buildUpdatedMenuEntity(targetId, params, now))
+        dao.updateMenu(buildUpdatedMenuEntity(previousMenu, targetId, params, now))
         dao.deleteResepMenuByMenuId(targetId)
         dao.deleteMenuAddOnRefsByMenuId(targetId)
         val restockLog = buildUpdateProdukJadiLog(targetId, previousMenu, params, now)
@@ -228,6 +229,7 @@ internal object MenuDaoTxHelper {
     ): Menu {
         require(existing.isProdukJadi) { "Menu ini bukan produk jadi" }
         return existing.copy(
+            cloudId = existing.cloudId.trim().ifBlank { UUID.randomUUID().toString() },
             nama = cleanNama,
             stokLangsung = stokBaru,
             hppLangsung = hppBaru,
@@ -237,6 +239,7 @@ internal object MenuDaoTxHelper {
     }
 
     private fun buildNewMenuEntity(params: SaveMenuParams, now: Long): Menu = Menu(
+        cloudId = UUID.randomUUID().toString(),
         nama = params.cleanNama,
         kategori = params.kategori,
         hargaJual = params.hargaJual,
@@ -248,11 +251,18 @@ internal object MenuDaoTxHelper {
         updatedAt = now
     )
 
-    private fun buildUpdatedMenuEntity(targetId: Long, params: SaveMenuParams, now: Long): Menu = Menu(
+    private fun buildUpdatedMenuEntity(
+        previousMenu: Menu?,
+        targetId: Long,
+        params: SaveMenuParams,
+        now: Long
+    ): Menu = Menu(
         id = targetId,
+        cloudId = previousMenu?.cloudId?.trim()?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
         nama = params.cleanNama,
         kategori = params.kategori,
         hargaJual = params.hargaJual,
+        isActive = previousMenu?.isActive ?: true,
         hasAddOn = params.hasAddOn,
         isProdukJadi = params.isProdukJadi,
         stokLangsung = params.cleanStok,
