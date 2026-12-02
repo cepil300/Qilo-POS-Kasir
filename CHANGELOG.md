@@ -1,3 +1,7 @@
+## v1.0.19 (2026-12-02)
+
+- Fitur baru: Add cloudId to Menu entity and remove Realtime
+
 ## v1.0.18 (2026-12-02)
 
 - Fitur baru: Menambahkan deletion mendukung untuk DAO dan sync types
