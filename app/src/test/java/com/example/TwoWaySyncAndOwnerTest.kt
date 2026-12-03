@@ -766,7 +766,11 @@ class TwoWaySyncAndOwnerTest {
             onCloudSyncWarning = { warningOnSuccess = it }
         )
 
-        assertTrue(completed.transaksi.isSynced)
+        // Instant local commit returns before async cloud push completes
+        assertFalse(completed.transaksi.isSynced)
+        repository.awaitBackgroundSyncForTest()
+        val syncedAfterBg = db.transaksiDao().getTransaksiWithDetailsById(completed.transaksi.id)!!
+        assertTrue(syncedAfterBg.transaksi.isSynced)
         assertEquals(completed.transaksi.cloudId, pushedTrxCloudId)
         assertEquals(-18.0, pushedBahanDelta!!, 1e-6)
         assertEquals("hold-checkout-1", deletedHoldCloudId)
@@ -774,7 +778,7 @@ class TwoWaySyncAndOwnerTest {
         assertEquals(1, flushedPendingCount)
         assertTrue(warningOnSuccess == null)
 
-        // When cloud push fails, local checkout still succeeds with isSynced=false and surfaces warning
+        // When cloud push fails, local checkout still succeeds with isSynced=false and surfaces warning asynchronously
         repository.checkoutPushOverrideForTest = { _, _, _, _, _, _ ->
             Result.failure(IllegalStateException("koneksi internet tidak terjangkau"))
         }
@@ -801,6 +805,7 @@ class TwoWaySyncAndOwnerTest {
             onCloudSyncWarning = { warningOnFailure = it }
         )
 
+        repository.awaitBackgroundSyncForTest()
         assertFalse(failedSyncCheckout.transaksi.isSynced)
         assertEquals("koneksi internet tidak terjangkau", warningOnFailure)
     }

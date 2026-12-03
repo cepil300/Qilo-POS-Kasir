@@ -60,14 +60,16 @@ import com.example.util.DeviceIdentityManager
 import com.example.util.StartupCrashLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -108,12 +110,30 @@ class PosRepository(
     private val connectivityCheck: (() -> Boolean)? = null
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val checkoutSyncMutex = Mutex()
+    private val backgroundSyncJobs = ConcurrentHashMap.newKeySet<Job>()
     private val pendingMenuPushUpdatedAt = ConcurrentHashMap<Long, Long>()
     private val inFlightMenuUploads = ConcurrentHashMap<Long, AtomicInteger>()
     private val inFlightBahanUploads = ConcurrentHashMap<Long, AtomicInteger>()
     private val activeSyncCounter = AtomicInteger(0)
     private val _isSyncingCloud = MutableStateFlow(false)
     val isSyncingCloudFlow: StateFlow<Boolean> = _isSyncingCloud.asStateFlow()
+
+    @Volatile
+    internal var lastBackgroundSyncJobForTest: Job? = null
+
+    @Volatile
+    internal var lastBackgroundCheckoutWarningForTest: String? = null
+
+    internal suspend fun awaitBackgroundSyncForTest() {
+        while (true) {
+            val pendingJobs = backgroundSyncJobs.toList().filter { it.isActive }
+            val latest = lastBackgroundSyncJobForTest
+            if (pendingJobs.isEmpty() && (latest == null || !latest.isActive)) break
+            pendingJobs.forEach { it.join() }
+            latest?.join()
+        }
+    }
 
     private suspend fun <T> withSyncTracking(block: suspend () -> T): T {
         if (activeSyncCounter.incrementAndGet() > 0) {
@@ -1449,14 +1469,16 @@ class PosRepository(
             nomorMeja = nomorMeja,
             pajakPersen = pajakPersen,
             serviceChargePersen = serviceChargePersen,
-            nominalTunaiSplitInput = nominalTunaiSplitInput
+            nominalTunaiSplitInput = nominalTunaiSplitInput,
+            activeShiftDeviceId = deviceId
         )
         return pushAffectedStocksAndTransaksi(
             twd = twd,
             includeStocks = true,
             isVoidReturn = false,
             deletedHoldOrder = holdToDelete,
-            onCloudSyncWarning = onCloudSyncWarning
+            onCloudSyncWarning = onCloudSyncWarning,
+            awaitCloudSync = false
         )
     }
 
@@ -1471,13 +1493,15 @@ class PosRepository(
             transaksiId = transaksiId,
             alasan = alasan,
             voidOleh = voidOleh,
-            kembalikanStok = kembalikanStok
+            kembalikanStok = kembalikanStok,
+            activeShiftDeviceId = deviceId
         )
         return pushAffectedStocksAndTransaksi(
             twd = twd,
             includeStocks = kembalikanStok,
             isVoidReturn = true,
-            onCloudSyncWarning = onCloudSyncWarning
+            onCloudSyncWarning = onCloudSyncWarning,
+            awaitCloudSync = true
         )
     }
 
@@ -1486,7 +1510,8 @@ class PosRepository(
         includeStocks: Boolean,
         isVoidReturn: Boolean = false,
         deletedHoldOrder: HoldOrder? = null,
-        onCloudSyncWarning: ((String) -> Unit)? = null
+        onCloudSyncWarning: ((String) -> Unit)? = null,
+        awaitCloudSync: Boolean = false
     ): TransaksiWithDetails {
         val pengaturan = getPengaturanOnce()
         val bahanDeltas = linkedMapOf<Long, Double>()
@@ -1509,7 +1534,7 @@ class PosRepository(
         val updatedBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
         val updatedMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
 
-        val updatedShift = refreshActiveShiftLiveTotals()
+        val updatedShift = shiftDao.getActiveShiftOnce(deviceId)
         val canPushViaTestOverride = checkoutPushOverrideForTest != null &&
             pengaturan.userId.isNotBlank() &&
             !pengaturan.userId.startsWith("local-skip") &&
@@ -1537,80 +1562,130 @@ class PosRepository(
                     needsFullRowUpsert = fullUpsertForVoidOffline
                 )
             }
+            if (updatedShift != null) {
+                PendingSyncStore.markPending(
+                    userId = pengaturan.userId,
+                    table = PendingSyncStore.TABLE_SHIFT,
+                    localId = updatedShift.id,
+                    cloudId = updatedShift.cloudId,
+                    updatedAt = updatedShift.updatedAt.coerceAtLeast(System.currentTimeMillis())
+                )
+            }
         }
 
         if (!willSyncImmediatelyOnline) {
             // Offline-first: return immediately after saving local Room + pending_sync flags
+            return twd
+        }
+
+        lastBackgroundCheckoutWarningForTest = null
+        val backgroundJob = syncScope.launch(Dispatchers.IO) {
+            withSyncTracking {
+                checkoutSyncMutex.withLock {
+                    val completedOutcome = withTimeoutOrNull(7_000L) {
+                        var warning: String? = null
+                        var pushTrxSucceeded = true
+                        var fullUpsertedBahanIds = emptySet<Long>()
+                        var fullUpsertedMenuIds = emptySet<Long>()
+
+                        val overridePush = checkoutPushOverrideForTest
+                        if (overridePush != null) {
+                            val freshBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
+                            val freshMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
+                            val pushRes = overridePush.invoke(
+                                pengaturan.userId,
+                                twd,
+                                freshBahan,
+                                freshMenus,
+                                bahanDeltas,
+                                menuDeltas
+                            )
+                            pushTrxSucceeded = pushRes.isSuccess
+                            warning = pushRes.exceptionOrNull()?.let { err ->
+                                StartupCrashLogger.logException(null, "PushCheckoutOrVoid", err)
+                                err.message ?: SupabaseManager.conciseSyncError(err)
+                            }
+                        } else {
+                            val currentLocal = transaksiDao.getTransaksiWithDetailsById(twd.transaksi.id)
+                            if (currentLocal != null && (!currentLocal.transaksi.isSynced || isVoidReturn)) {
+                                val freshBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
+                                val freshMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
+                                val pushRes = SupabaseManager.pushCheckoutOrVoidWithReport(
+                                    repository = this@PosRepository,
+                                    userId = pengaturan.userId,
+                                    transaksiWithDetails = currentLocal,
+                                    updatedBahan = freshBahan,
+                                    updatedProdukJadiMenus = freshMenus,
+                                    bahanDeltas = bahanDeltas,
+                                    menuDeltas = menuDeltas
+                                )
+                                pushTrxSucceeded = pushRes.isSuccess
+                                pushRes.getOrNull()?.let { report ->
+                                    fullUpsertedBahanIds = report.fullUpsertedBahanIds
+                                    fullUpsertedMenuIds = report.fullUpsertedMenuIds
+                                }
+                                warning = pushRes.exceptionOrNull()?.let { err ->
+                                    StartupCrashLogger.logException(null, "PushCheckoutOrVoid", err)
+                                    err.message ?: SupabaseManager.conciseSyncError(err)
+                                }
+                            }
+                        }
+
+                        if (deletedHoldOrder != null) {
+                            val holdRes = holdDeleteOverrideForTest?.invoke(pengaturan.userId, deletedHoldOrder)
+                                ?: SupabaseManager.deleteRemoteHoldOrder(pengaturan.userId, deletedHoldOrder)
+                            holdRes.onFailure { err ->
+                                StartupCrashLogger.logException(null, "DeleteRemoteHoldOrderCheckout", err)
+                            }
+                        }
+                        if (updatedShift != null) {
+                            val latestShift = shiftDao.getActiveShiftOnce(deviceId) ?: updatedShift
+                            val shiftRes = shiftPushOverrideForTest?.invoke(pengaturan.userId, latestShift)
+                                ?: SupabaseManager.pushShiftKasir(pengaturan.userId, latestShift)
+                            shiftRes.onFailure { err ->
+                                StartupCrashLogger.logException(null, "PushShiftCheckout", err)
+                            }
+                        }
+
+                        val remainingUnsynced = transaksiDao.getUnsyncedTransaksiOnce()
+                            .filter { it.id != twd.transaksi.id }
+                        if (remainingUnsynced.isNotEmpty() && pushTrxSucceeded) {
+                            val flushRes = pendingFlushOverrideForTest?.invoke(pengaturan.userId)
+                                ?: SupabaseManager.pushPendingUnsyncedTransaksi(
+                                    repository = this@PosRepository,
+                                    userId = pengaturan.userId,
+                                    skipDeltaForBahanIds = fullUpsertedBahanIds,
+                                    skipDeltaForMenuIds = fullUpsertedMenuIds
+                                )
+                            flushRes.onFailure { err ->
+                                StartupCrashLogger.logException(null, "PushPendingOfflineOnCheckout", err)
+                            }
+                        }
+                        warning to true
+                    }
+
+                    val timedOut = completedOutcome == null
+                    val trxSyncWarning = completedOutcome?.first
+                    if (!trxSyncWarning.isNullOrBlank()) {
+                        lastBackgroundCheckoutWarningForTest = trxSyncWarning
+                        onCloudSyncWarning?.invoke(trxSyncWarning)
+                    } else if (timedOut) {
+                        val timeoutMsg = "Koneksi internet lambat, transaksi disimpan lokal & disinkronkan di latar belakang."
+                        lastBackgroundCheckoutWarningForTest = timeoutMsg
+                        onCloudSyncWarning?.invoke(timeoutMsg)
+                    }
+                }
+            }
+        }
+        backgroundSyncJobs.add(backgroundJob)
+        lastBackgroundSyncJobForTest = backgroundJob
+        backgroundJob.invokeOnCompletion { backgroundSyncJobs.remove(backgroundJob) }
+
+        if (awaitCloudSync) {
+            backgroundJob.join()
             return transaksiDao.getTransaksiWithDetailsById(twd.transaksi.id) ?: twd
         }
-
-        val uploadDeferred = syncScope.async {
-            val pushTrxResult = checkoutPushOverrideForTest?.invoke(
-                pengaturan.userId,
-                twd,
-                updatedBahan,
-                updatedMenus,
-                bahanDeltas,
-                menuDeltas
-            ) ?: SupabaseManager.pushCheckoutOrVoid(
-                repository = this@PosRepository,
-                userId = pengaturan.userId,
-                transaksiWithDetails = twd,
-                updatedBahan = updatedBahan,
-                updatedProdukJadiMenus = updatedMenus,
-                bahanDeltas = bahanDeltas,
-                menuDeltas = menuDeltas
-            )
-
-            val trxSyncWarning = pushTrxResult.exceptionOrNull()?.let { err ->
-                StartupCrashLogger.logException(null, "PushCheckoutOrVoid", err)
-                err.message ?: SupabaseManager.conciseSyncError(err)
-            }
-
-            if (deletedHoldOrder != null) {
-                val holdRes = holdDeleteOverrideForTest?.invoke(pengaturan.userId, deletedHoldOrder)
-                    ?: SupabaseManager.deleteRemoteHoldOrder(pengaturan.userId, deletedHoldOrder)
-                holdRes.onFailure { err ->
-                    StartupCrashLogger.logException(null, "DeleteRemoteHoldOrderCheckout", err)
-                }
-            }
-            if (updatedShift != null) {
-                val shiftRes = shiftPushOverrideForTest?.invoke(pengaturan.userId, updatedShift)
-                    ?: SupabaseManager.pushShiftKasir(pengaturan.userId, updatedShift)
-                shiftRes.onFailure { err ->
-                    StartupCrashLogger.logException(null, "PushShiftCheckout", err)
-                }
-            }
-
-            val remainingUnsynced = transaksiDao.getUnsyncedTransaksiOnce()
-                .filter { it.id != twd.transaksi.id }
-            if (remainingUnsynced.isNotEmpty() && pushTrxResult.isSuccess) {
-                val flushRes = pendingFlushOverrideForTest?.invoke(pengaturan.userId)
-                    ?: SupabaseManager.pushPendingUnsyncedTransaksi(
-                        repository = this@PosRepository,
-                        userId = pengaturan.userId
-                    )
-                flushRes.onFailure { err ->
-                    StartupCrashLogger.logException(null, "PushPendingOfflineOnCheckout", err)
-                }
-            }
-
-            trxSyncWarning
-        }
-
-        val completedWithinTimeout = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(3_000L) {
-                uploadDeferred.await() to true
-            }
-        }
-        val timedOut = completedWithinTimeout == null
-        val syncWarning = completedWithinTimeout?.first
-        if (!syncWarning.isNullOrBlank()) {
-            onCloudSyncWarning?.invoke(syncWarning)
-        } else if (timedOut) {
-            onCloudSyncWarning?.invoke("Koneksi internet lambat, transaksi disimpan lokal & disinkronkan di latar belakang.")
-        }
-        return transaksiDao.getTransaksiWithDetailsById(twd.transaksi.id) ?: twd
+        return twd
     }
 
     suspend fun stockOpnameMassal(
@@ -2024,18 +2099,42 @@ class PosRepository(
     suspend fun getAllTransaksiWithDetailsOnce(): List<TransaksiWithDetails> =
         transaksiDao.getAllTransaksiWithDetailsOnce()
 
+    suspend fun getUnsyncedTransaksiWithDetailsOnce(): List<TransaksiWithDetails> =
+        transaksiDao.getUnsyncedTransaksiWithDetailsOnce()
+
     suspend fun markTransaksiSynced(ids: List<Long>) {
         if (ids.isNotEmpty()) {
             transaksiDao.markTransaksiSynced(ids)
         }
     }
 
+    private suspend fun hasOtherUnsyncedDeltaForItem(
+        targetPotonganId: Long,
+        excludeTransaksiId: Long
+    ): Boolean {
+        val others = transaksiDao.getUnsyncedTransaksiWithDetailsOnce()
+            .filter { it.transaksi.id != excludeTransaksiId }
+        if (others.isEmpty()) return false
+        return others.any { twd ->
+            twd.details.any { detail ->
+                PotonganBahanItem.fromJson(detail.rincianPotongBahan).any { pot ->
+                    pot.bahanId == targetPotonganId && pot.jumlahTerpotong > 0.0
+                }
+            }
+        }
+    }
+
     suspend fun updateLocalBahanStokFromServer(
         bahanId: Long,
         newStock: Double,
-        updatedAt: Long = System.currentTimeMillis()
+        updatedAt: Long = System.currentTimeMillis(),
+        expectedLocalUpdatedAt: Long = 0L,
+        excludeTransaksiId: Long = 0L
     ) {
         if (bahanId <= 0L) return
+        val current = bahanBakuDao.getBahanById(bahanId) ?: return
+        if (expectedLocalUpdatedAt > 0L && current.updatedAt > expectedLocalUpdatedAt) return
+        if (hasOtherUnsyncedDeltaForItem(targetPotonganId = bahanId, excludeTransaksiId = excludeTransaksiId)) return
         bahanBakuDao.updateStokAbsolute(
             bahanId = bahanId,
             stokBaru = newStock,
@@ -2046,9 +2145,14 @@ class PosRepository(
     suspend fun updateLocalMenuStokFromServer(
         menuId: Long,
         newStock: Double,
-        updatedAt: Long = System.currentTimeMillis()
+        updatedAt: Long = System.currentTimeMillis(),
+        expectedLocalUpdatedAt: Long = 0L,
+        excludeTransaksiId: Long = 0L
     ) {
         if (menuId <= 0L) return
+        val current = menuDao.getMenuById(menuId) ?: return
+        if (expectedLocalUpdatedAt > 0L && current.updatedAt > expectedLocalUpdatedAt) return
+        if (hasOtherUnsyncedDeltaForItem(targetPotonganId = -menuId, excludeTransaksiId = excludeTransaksiId)) return
         menuDao.updateStokLangsung(
             menuId = menuId,
             stokBaru = newStock,

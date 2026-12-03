@@ -6,6 +6,8 @@ import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.effectiveQris
+import com.example.data.local.entity.effectiveTunai
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,7 +26,8 @@ internal data class CheckoutParams(
     val nomorMeja: String,
     val pajakPersen: Double,
     val serviceChargePersen: Double,
-    val nominalTunaiSplitInput: Long
+    val nominalTunaiSplitInput: Long,
+    val activeShiftDeviceId: String = ""
 )
 
 private class CheckoutStockSnapshot(
@@ -54,7 +57,8 @@ internal object TransaksiDaoTxHelper {
         transaksiId: Long,
         alasan: String,
         voidOleh: String,
-        kembalikanStok: Boolean
+        kembalikanStok: Boolean,
+        activeShiftDeviceId: String = ""
     ): TransaksiWithDetails {
         val twd = dao.getTransaksiWithDetailsById(transaksiId)
             ?: throw IllegalArgumentException("Transaksi tidak ditemukan")
@@ -73,6 +77,7 @@ internal object TransaksiDaoTxHelper {
             waktu = now,
             voidOleh = cleanOleh
         )
+        refreshActiveShiftInTx(dao, activeShiftDeviceId, now)
 
         return dao.getTransaksiWithDetailsById(transaksiId)
             ?: buildFallbackVoidedTransaksi(twd, cleanAlasan, now, cleanOleh)
@@ -87,7 +92,47 @@ internal object TransaksiDaoTxHelper {
         val now = System.currentTimeMillis()
         deductCheckoutStock(dao, snapshot, now)
         val prepared = buildCheckoutRecords(params, snapshot, now)
-        return persistCheckoutRecords(dao, prepared, params.holdOrderId)
+        val saved = persistCheckoutRecords(dao, prepared, params.holdOrderId)
+        refreshActiveShiftInTx(dao, params.activeShiftDeviceId, now)
+        return saved
+    }
+
+    private suspend fun refreshActiveShiftInTx(
+        dao: TransaksiDao,
+        deviceId: String,
+        now: Long
+    ) {
+        val cleanDeviceId = deviceId.trim()
+        val active = dao.findActiveShiftForTx(cleanDeviceId) ?: return
+        if (active.status != "BUKA") return
+        val sales = dao.getTransaksiSinceOnce(active.waktuBuka)
+            .filter { !it.transaksi.isVoid }
+        val pengeluaran = dao.getPengeluaranSinceOnce(active.waktuBuka)
+        val penjualanTunai = sales.sumOf { it.transaksi.effectiveTunai() }
+        val penjualanQris = sales.sumOf { it.transaksi.effectiveQris() }
+        val kasKecilCash = pengeluaran
+            .filter { !it.metodePembayaran.equals("QRIS", ignoreCase = true) }
+            .sumOf { it.nominal }
+        val uangDiharapkan = active.modalAwal + penjualanTunai - kasKecilCash
+        val resolvedDeviceId = active.deviceId.ifBlank { cleanDeviceId }
+        if (penjualanTunai != active.totalPenjualanTunai ||
+            penjualanQris != active.totalPenjualanQris ||
+            kasKecilCash != active.totalKasKecilCash ||
+            uangDiharapkan != active.uangDiharapkan ||
+            sales.size != active.jumlahTransaksi ||
+            resolvedDeviceId != active.deviceId
+        ) {
+            dao.updateShiftTotalsInTx(
+                shiftId = active.id,
+                penjualanTunai = penjualanTunai,
+                penjualanQris = penjualanQris,
+                kasKecilCash = kasKecilCash,
+                uangDiharapkan = uangDiharapkan,
+                jumlahTransaksi = sales.size,
+                resolvedDeviceId = resolvedDeviceId,
+                updatedAt = now
+            )
+        }
     }
 
     suspend fun clearAllTransaksiData(dao: TransaksiDao) {

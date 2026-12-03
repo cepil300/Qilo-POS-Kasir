@@ -11,6 +11,7 @@ import com.example.data.local.entity.DetailTransaksi
 import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengeluaranKas
+import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +42,10 @@ interface TransaksiDao {
 
     @Query("SELECT * FROM transaksi WHERE isSynced = 0 ORDER BY waktuTransaksi ASC")
     suspend fun getUnsyncedTransaksiOnce(): List<Transaksi>
+
+    @Transaction
+    @Query("SELECT * FROM transaksi WHERE isSynced = 0 ORDER BY waktuTransaksi ASC")
+    suspend fun getUnsyncedTransaksiWithDetailsOnce(): List<TransaksiWithDetails>
 
     @Query("SELECT * FROM transaksi WHERE nomorStruk = :nomorStruk LIMIT 1")
     suspend fun getTransaksiByNomorStruk(nomorStruk: String): Transaksi?
@@ -150,18 +155,45 @@ interface TransaksiDao {
     @Query("UPDATE transaksi SET isVoid = 1, alasanVoid = :alasan, waktuVoid = :waktu, voidOleh = :voidOleh, isSynced = 0 WHERE id = :id")
     suspend fun markTransaksiVoid(id: Long, alasan: String, waktu: Long, voidOleh: String)
 
+    @Query("SELECT * FROM shift_kasir WHERE status = 'BUKA' AND (:deviceId = '' OR deviceId = :deviceId OR deviceId = '') ORDER BY waktuBuka DESC LIMIT 1")
+    suspend fun findActiveShiftForTx(deviceId: String): ShiftKasir?
+
+    @Query("""
+        UPDATE shift_kasir
+        SET totalPenjualanTunai = :penjualanTunai,
+            totalPenjualanQris = :penjualanQris,
+            totalKasKecilCash = :kasKecilCash,
+            uangDiharapkan = :uangDiharapkan,
+            jumlahTransaksi = :jumlahTransaksi,
+            deviceId = :resolvedDeviceId,
+            updatedAt = :updatedAt
+        WHERE id = :shiftId
+    """)
+    suspend fun updateShiftTotalsInTx(
+        shiftId: Long,
+        penjualanTunai: Long,
+        penjualanQris: Long,
+        kasKecilCash: Long,
+        uangDiharapkan: Long,
+        jumlahTransaksi: Int,
+        resolvedDeviceId: String,
+        updatedAt: Long
+    )
+
     @Transaction
     suspend fun voidTransaksi(
         transaksiId: Long,
         alasan: String,
         voidOleh: String,
-        kembalikanStok: Boolean
+        kembalikanStok: Boolean,
+        activeShiftDeviceId: String = ""
     ): TransaksiWithDetails = TransaksiDaoTxHelper.voidTransaksi(
         dao = this,
         transaksiId = transaksiId,
         alasan = alasan,
         voidOleh = voidOleh,
-        kembalikanStok = kembalikanStok
+        kembalikanStok = kembalikanStok,
+        activeShiftDeviceId = activeShiftDeviceId
     )
 
     /**
@@ -171,6 +203,7 @@ interface TransaksiDao {
      * 3. Kurangi stok bahan baku dan stokLangsung produk jadi di database.
      * 4. Hitung HPP akurat, pajak, service charge, serta metode bayar (termasuk Split Tunai + QRIS).
      * 5. Hapus HoldOrder jika checkout berasal dari pesanan yang di-hold.
+     * 6. Perbarui saldo shift_kasir aktif dalam satu transaksi database.
      */
     @Transaction
     suspend fun prosesCheckout(
@@ -186,7 +219,8 @@ interface TransaksiDao {
         nomorMeja: String = "",
         pajakPersen: Double = 0.0,
         serviceChargePersen: Double = 0.0,
-        nominalTunaiSplitInput: Long = 0L
+        nominalTunaiSplitInput: Long = 0L,
+        activeShiftDeviceId: String = ""
     ): TransaksiWithDetails = TransaksiDaoTxHelper.prosesCheckout(
         dao = this,
         params = CheckoutParams(
@@ -202,7 +236,8 @@ interface TransaksiDao {
             nomorMeja = nomorMeja,
             pajakPersen = pajakPersen,
             serviceChargePersen = serviceChargePersen,
-            nominalTunaiSplitInput = nominalTunaiSplitInput
+            nominalTunaiSplitInput = nominalTunaiSplitInput,
+            activeShiftDeviceId = activeShiftDeviceId
         )
     )
 

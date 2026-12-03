@@ -91,7 +91,10 @@ import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PairedPrinterDevice
 import com.example.util.PdfReceiptGenerator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 @Composable
@@ -488,6 +491,27 @@ fun ReceiptSuccessDialog(
 ) {
     val context = LocalContext.current
     var showPrinterPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(transaksiWithDetails.transaksi.id, pengaturanToko.defaultPrinterAddress) {
+        val targetAddress = pengaturanToko.defaultPrinterAddress.trim()
+        if (targetAddress.isBlank()) return@LaunchedEffect
+        if (!BluetoothPrinterHelper.hasBluetoothPermission(context)) return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            withTimeoutOrNull(6_000L) {
+                BluetoothPrinterHelper.getPairedPrinters(context)
+                    .getOrNull()
+                    ?.firstOrNull { it.address.equals(targetAddress, ignoreCase = true) }
+                    ?.let { printer ->
+                        BluetoothPrinterHelper.printReceipt58mm(
+                            context = context,
+                            printer = printer,
+                            transaksiWithDetails = transaksiWithDetails,
+                            pengaturan = pengaturanToko
+                        )
+                    }
+            }
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,

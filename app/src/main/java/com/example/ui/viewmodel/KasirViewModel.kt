@@ -18,6 +18,7 @@ import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
 import com.example.util.CurrencyFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.math.floor
 import kotlin.math.roundToLong
@@ -797,8 +799,11 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun checkout() {
+        if (draftState.value.isProcessingCheckout) return
         val state = uiState.value
         if (!state.canCheckout) return
+
+        draftState.update { it.copy(isProcessingCheckout = true) }
 
         val lineRequests = state.cartItems.map { item ->
             CheckoutLineRequest(
@@ -820,25 +825,24 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         }
 
         viewModelScope.launch {
-            draftState.update { it.copy(isProcessingCheckout = true) }
             try {
-                var cloudSyncWarning: String? = null
-                val result = repository.prosesCheckout(
-                    items = lineRequests,
-                    tipeDiskon = state.tipeDiskon.name,
-                    nilaiDiskon = state.nilaiDiskonParsed,
-                    metodePembayaran = state.metodePembayaran.label,
-                    uangDiterimaInput = state.uangDiterimaParsed,
-                    namaPelanggan = state.namaPelangganAktif,
-                    holdOrderId = state.activeHoldOrderId,
-                    namaKasir = kasirAktif,
-                    tipePesanan = state.tipePesanan.label,
-                    nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else "",
-                    pajakPersen = state.pajakPersen,
-                    serviceChargePersen = state.serviceChargePersen,
-                    nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L,
-                    onCloudSyncWarning = { warning -> cloudSyncWarning = warning }
-                )
+                val result = withContext(Dispatchers.IO) {
+                    repository.prosesCheckout(
+                        items = lineRequests,
+                        tipeDiskon = state.tipeDiskon.name,
+                        nilaiDiskon = state.nilaiDiskonParsed,
+                        metodePembayaran = state.metodePembayaran.label,
+                        uangDiterimaInput = state.uangDiterimaParsed,
+                        namaPelanggan = state.namaPelangganAktif,
+                        holdOrderId = state.activeHoldOrderId,
+                        namaKasir = kasirAktif,
+                        tipePesanan = state.tipePesanan.label,
+                        nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else "",
+                        pajakPersen = state.pajakPersen,
+                        serviceChargePersen = state.serviceChargePersen,
+                        nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L
+                    )
+                }
                 draftState.update {
                     it.copy(
                         cartItems = emptyList(),
@@ -852,10 +856,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                         metodePembayaran = PaymentMethod.TUNAI,
                         isPaymentScreenOpen = false,
                         isProcessingCheckout = false,
-                        lastCompletedTransaksi = result,
-                        feedbackMessage = cloudSyncWarning?.let { msg ->
-                            "Transaksi tersimpan lokal, gagal sinkron ke cloud: $msg"
-                        } ?: it.feedbackMessage
+                        lastCompletedTransaksi = result
                     )
                 }
             } catch (e: Exception) {

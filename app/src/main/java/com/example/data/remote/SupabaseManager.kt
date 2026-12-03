@@ -96,6 +96,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlin.time.Duration.Companion.seconds
 
 internal object FlexibleEpochMillisSerializer : KSerializer<Long> {
     override val descriptor: SerialDescriptor =
@@ -1063,6 +1064,7 @@ object SupabaseManager {
                     supabaseUrl = normalizedSupabaseUrl(),
                     supabaseKey = BuildConfig.SUPABASE_ANON_KEY.trim()
                 ) {
+                    requestTimeout = 7.seconds
                     defaultSerializer = KotlinXSerializer(jsonFormat)
                     install(Auth) {
                         scheme = "qilopos"
@@ -3340,7 +3342,9 @@ object SupabaseManager {
         repository: PosRepository,
         userId: String,
         bahanList: List<BahanBaku>,
-        deltasByBahanId: Map<Long, Double>
+        deltasByBahanId: Map<Long, Double>,
+        excludeTransaksiId: Long = 0L,
+        outFullUpsertedIds: MutableSet<Long>? = null
     ): Set<Long> {
         val syncedIds = mutableSetOf<Long>()
         val fallbackList = mutableListOf<BahanBaku>()
@@ -3417,7 +3421,9 @@ object SupabaseManager {
                     repository.updateLocalBahanStokFromServer(
                         bahanId = bahan.id,
                         newStock = resolvedServerStock,
-                        updatedAt = System.currentTimeMillis()
+                        updatedAt = System.currentTimeMillis(),
+                        expectedLocalUpdatedAt = bahan.updatedAt,
+                        excludeTransaksiId = excludeTransaksiId
                     )
                     PendingSyncStore.clearPendingIfNotNewer(
                         userId = userId,
@@ -3453,6 +3459,7 @@ object SupabaseManager {
                     val rid = remoteById.getOrNull(idx).orEmpty()
                     markRemoteRowConfirmed(userId, "bahan_baku", rid)
                     syncedIds.add(upserted.id)
+                    outFullUpsertedIds?.add(upserted.id)
                     PendingSyncStore.clearPendingIfNotNewer(
                         userId = userId,
                         table = PendingSyncStore.TABLE_BAHAN,
@@ -3475,7 +3482,9 @@ object SupabaseManager {
         repository: PosRepository,
         userId: String,
         menuList: List<Menu>,
-        deltasByMenuId: Map<Long, Double>
+        deltasByMenuId: Map<Long, Double>,
+        excludeTransaksiId: Long = 0L,
+        outFullUpsertedIds: MutableSet<Long>? = null
     ): Set<Long> {
         val syncedIds = mutableSetOf<Long>()
         val fallbackList = mutableListOf<Menu>()
@@ -3561,7 +3570,9 @@ object SupabaseManager {
                     repository.updateLocalMenuStokFromServer(
                         menuId = menu.id,
                         newStock = resolvedServerStock,
-                        updatedAt = System.currentTimeMillis()
+                        updatedAt = System.currentTimeMillis(),
+                        expectedLocalUpdatedAt = menu.updatedAt,
+                        excludeTransaksiId = excludeTransaksiId
                     )
                     repository.clearMenuPendingPush(menu.id, menu.updatedAt)
                 } else {
@@ -3607,6 +3618,7 @@ object SupabaseManager {
                     val rid = remoteIds.getOrNull(idx).orEmpty()
                     markRemoteRowConfirmed(userId, "menus", rid)
                     syncedIds.add(upserted.id)
+                    outFullUpsertedIds?.add(upserted.id)
                     repository.clearMenuPendingPush(upserted.id, upserted.updatedAt)
                 }
                 if (res.errors.isNotEmpty()) {
@@ -4792,6 +4804,11 @@ object SupabaseManager {
         }
     }
 
+    internal data class CheckoutPushReport(
+        val fullUpsertedBahanIds: Set<Long> = emptySet(),
+        val fullUpsertedMenuIds: Set<Long> = emptySet()
+    )
+
     suspend fun pushCheckoutOrVoid(
         repository: PosRepository,
         userId: String,
@@ -4800,10 +4817,28 @@ object SupabaseManager {
         updatedProdukJadiMenus: List<Menu>,
         bahanDeltas: Map<Long, Double> = emptyMap(),
         menuDeltas: Map<Long, Double> = emptyMap()
-    ): Result<Unit> {
+    ): Result<Unit> = pushCheckoutOrVoidWithReport(
+        repository = repository,
+        userId = userId,
+        transaksiWithDetails = transaksiWithDetails,
+        updatedBahan = updatedBahan,
+        updatedProdukJadiMenus = updatedProdukJadiMenus,
+        bahanDeltas = bahanDeltas,
+        menuDeltas = menuDeltas
+    ).map { Unit }
+
+    internal suspend fun pushCheckoutOrVoidWithReport(
+        repository: PosRepository,
+        userId: String,
+        transaksiWithDetails: TransaksiWithDetails,
+        updatedBahan: List<BahanBaku>,
+        updatedProdukJadiMenus: List<Menu>,
+        bahanDeltas: Map<Long, Double> = emptyMap(),
+        menuDeltas: Map<Long, Double> = emptyMap()
+    ): Result<CheckoutPushReport> {
         val cleanUserId = userId.trim()
         if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
-            return Result.success(Unit)
+            return Result.success(CheckoutPushReport())
         }
         return withContext(Dispatchers.IO) {
             syncMutex.withLock {
@@ -4819,6 +4854,8 @@ object SupabaseManager {
                         userId = cleanUserId,
                         remoteId = trxRemoteId
                     )
+                    val fullUpsertedBahanIds = mutableSetOf<Long>()
+                    val fullUpsertedMenuIds = mutableSetOf<Long>()
 
                     val outcome = executeCheckoutOrVoidSync(
                         updatedBahanCount = updatedBahan.size,
@@ -4831,7 +4868,9 @@ object SupabaseManager {
                                         repository = repository,
                                         userId = cleanUserId,
                                         bahanList = updatedBahan,
-                                        deltasByBahanId = bahanDeltas
+                                        deltasByBahanId = bahanDeltas,
+                                        excludeTransaksiId = transaksiWithDetails.transaksi.id,
+                                        outFullUpsertedIds = fullUpsertedBahanIds
                                     )
                                 } else {
                                     val remoteIds = mutableListOf<String>()
@@ -4849,6 +4888,7 @@ object SupabaseManager {
                                     )
                                     res.succeededIndices.forEach { idx ->
                                         val upserted = updatedBahan.getOrNull(idx) ?: return@forEach
+                                        fullUpsertedBahanIds.add(upserted.id)
                                         remoteIds.getOrNull(idx)?.let { rid ->
                                             markRemoteRowConfirmed(cleanUserId, "bahan_baku", rid)
                                         }
@@ -4873,7 +4913,9 @@ object SupabaseManager {
                                         repository = repository,
                                         userId = cleanUserId,
                                         menuList = updatedProdukJadiMenus,
-                                        deltasByMenuId = menuDeltas
+                                        deltasByMenuId = menuDeltas,
+                                        excludeTransaksiId = transaksiWithDetails.transaksi.id,
+                                        outFullUpsertedIds = fullUpsertedMenuIds
                                     )
                                 } else {
                                     val remoteIds = mutableListOf<String>()
@@ -4897,6 +4939,7 @@ object SupabaseManager {
                                     )
                                     res.succeededIndices.forEach { idx ->
                                         val upserted = updatedProdukJadiMenus.getOrNull(idx) ?: return@forEach
+                                        fullUpsertedMenuIds.add(upserted.id)
                                         remoteIds.getOrNull(idx)?.let { rid ->
                                             markRemoteRowConfirmed(cleanUserId, "menus", rid)
                                         }
@@ -4923,6 +4966,10 @@ object SupabaseManager {
                         }
                     )
                     outcome.getOrThrow()
+                    CheckoutPushReport(
+                        fullUpsertedBahanIds = fullUpsertedBahanIds,
+                        fullUpsertedMenuIds = fullUpsertedMenuIds
+                    )
                 }.onFailure { err ->
                     com.example.util.StartupCrashLogger.logException(null, "PushCheckoutOrVoid", err)
                 }
@@ -4932,7 +4979,9 @@ object SupabaseManager {
 
     suspend fun pushPendingUnsyncedTransaksi(
         repository: PosRepository,
-        userId: String
+        userId: String,
+        skipDeltaForBahanIds: Set<Long> = emptySet(),
+        skipDeltaForMenuIds: Set<Long> = emptySet()
     ): Result<Int> {
         val cleanUserId = userId.trim()
         if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
@@ -4942,8 +4991,7 @@ object SupabaseManager {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
-                    val unsyncedCount = repository.getAllTransaksiWithDetailsOnce()
-                        .count { !it.transaksi.isSynced }
+                    val unsyncedCount = repository.getUnsyncedTransaksiWithDetailsOnce().size
                     if (unsyncedCount == 0) return@runCatchingCancellable 0
 
                     val remoteTransaksiRaw = withAuthSessionRetry(supabase, cleanUserId) {
@@ -4962,7 +5010,9 @@ object SupabaseManager {
                         repository = repository,
                         userId = cleanUserId,
                         remoteTransaksi = remoteTransaksi,
-                        syncErrors = syncErrors
+                        syncErrors = syncErrors,
+                        skipDeltaForBahanIds = skipDeltaForBahanIds,
+                        skipDeltaForMenuIds = skipDeltaForMenuIds
                     )
                     if (syncErrors.isNotEmpty()) {
                         throw IllegalStateException(formatAggregatedSyncError(syncErrors))
@@ -5313,8 +5363,7 @@ object SupabaseManager {
         skipDeltaForBahanIds: Set<Long> = emptySet(),
         skipDeltaForMenuIds: Set<Long> = emptySet()
     ): Pair<Set<Long>, Set<Long>> {
-        val unsyncedTransaksi = repository.getAllTransaksiWithDetailsOnce()
-            .filter { !it.transaksi.isSynced }
+        val unsyncedTransaksi = repository.getUnsyncedTransaksiWithDetailsOnce()
         if (unsyncedTransaksi.isEmpty()) return emptySet<Long>() to emptySet()
 
         val (rawPendingBahanDeltas, rawPendingMenuDeltas) = collectPendingOfflineStockDeltas(
