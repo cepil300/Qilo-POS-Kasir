@@ -1,3 +1,8 @@
+## v1.0.21 (2026-12-03)
+
+- Sistem rilis: Meningkatkan versi naikkan workflow reliability
+- Sistem rilis: Rename output APK dan memperbarui unduhan link
+
 ## v1.0.20 (2026-12-03)
 
 - Sistem rilis: Rename output APK dan memperbarui unduhan link
