@@ -1,0 +1,18 @@
+name: Sisakan Latest Release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hapus semua release selain Latest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST=$(gh release view -R ${{ github.repository }} --json tagName -q '.tagName')
+          echo "Menyisakan release: $LATEST"
+          gh release list -R ${{ github.repository }} --limit 1000 --json tagName -q ".[].tagName | select(. != \"$LATEST\")" | xargs -r -n1 gh release delete -R ${{ github.repository }} -y --cleanup-tag
