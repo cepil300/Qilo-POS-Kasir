@@ -1,3 +1,7 @@
+## v1.0.25 (2026-12-03)
+
+- Fitur baru: Menambahkan Supabase Realtime dan sync improvements
+
 ## v1.0.24 (2026-12-03)
 
 - Pemeliharaan: Memperbarui Supabase key dan Gradle JVM args
