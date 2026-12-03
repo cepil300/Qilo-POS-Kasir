@@ -1789,7 +1789,18 @@ class PosRepository(
                 isLocalDefaultOwner || (forceOwnerNameUpdate && isRemoteNewer)
             }
 
-        if (!isRemoteNewer && !shouldUpdateStore && !shouldUpdateUsername && !shouldUpdateOwnerName) return
+        val remoteQrisPayload = remoteProfile.qrisStaticPayload?.trim()
+        val shouldUpdateQrisPayload = !remoteQrisPayload.isNullOrBlank() &&
+            initialPengaturan.qrisStaticPayload.isBlank()
+
+        if (!isRemoteNewer && !shouldUpdateStore && !shouldUpdateUsername && !shouldUpdateOwnerName && !shouldUpdateQrisPayload) return
+
+        val resolvedQrisPayload = when {
+            remoteQrisPayload == null -> initialPengaturan.qrisStaticPayload
+            isRemoteNewer -> remoteQrisPayload
+            initialPengaturan.qrisStaticPayload.isBlank() -> remoteQrisPayload
+            else -> initialPengaturan.qrisStaticPayload
+        }
 
         val resolvedNamaPemilik = if (shouldUpdateOwnerName) {
             remoteOwnerRaw
@@ -1844,6 +1855,7 @@ class PosRepository(
                 ownerPin = resolvedOwnerPin,
                 securityQuestion = resolvedQuestion,
                 securityAnswer = resolvedAnswer,
+                qrisStaticPayload = resolvedQrisPayload,
                 pajakPersen = if (isRemoteNewer) (remoteProfile.pajakPersen ?: initialPengaturan.pajakPersen).coerceIn(0.0, 100.0) else initialPengaturan.pajakPersen,
                 serviceChargePersen = if (isRemoteNewer) (remoteProfile.serviceChargePersen ?: initialPengaturan.serviceChargePersen).coerceIn(0.0, 100.0) else initialPengaturan.serviceChargePersen,
                 shiftUseModalAwal = if (isRemoteNewer) remoteProfile.shiftUseModalAwal ?: initialPengaturan.shiftUseModalAwal else initialPengaturan.shiftUseModalAwal,

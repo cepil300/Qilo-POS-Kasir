@@ -129,6 +129,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.json)
+  implementation(libs.zxing.core)
   implementation(platform(libs.supabase.bom))
   implementation(libs.supabase.gotrue)
   implementation(libs.supabase.postgrest)

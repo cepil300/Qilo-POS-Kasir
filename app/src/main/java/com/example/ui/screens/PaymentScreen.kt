@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -110,6 +113,7 @@ import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.OrderType
 import com.example.ui.viewmodel.PaymentMethod
 import com.example.util.CurrencyFormatter
+import com.example.util.QrisDynamicGenerator
 import java.io.File
 import kotlinx.coroutines.delay
 
@@ -119,8 +123,30 @@ fun PaymentScreen(
     viewModel: KasirViewModel,
     modifier: Modifier = Modifier
 ) {
+    var showQrisEntryConfirmDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uiState.isPaymentScreenOpen, uiState.metodePembayaran) {
+        if (!uiState.isPaymentScreenOpen ||
+            (uiState.metodePembayaran != PaymentMethod.QRIS && uiState.metodePembayaran != PaymentMethod.SPLIT)
+        ) {
+            showQrisEntryConfirmDialog = false
+        }
+    }
+
+    val onPrimaryPayClick: () -> Unit = {
+        if (uiState.metodePembayaran == PaymentMethod.QRIS || uiState.metodePembayaran == PaymentMethod.SPLIT) {
+            showQrisEntryConfirmDialog = true
+        } else {
+            viewModel.checkout()
+        }
+    }
+
     BackHandler {
-        viewModel.closePaymentScreen()
+        if (showQrisEntryConfirmDialog) {
+            showQrisEntryConfirmDialog = false
+        } else {
+            viewModel.closePaymentScreen()
+        }
     }
 
     val totalQty = uiState.cartItems.sumOf { it.qty }
@@ -321,7 +347,7 @@ fun PaymentScreen(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             HorizontalDivider(color = BorderLight)
                             Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
+                                ConfirmPaymentButton(uiState = uiState, onClick = onPrimaryPayClick)
                             }
                         }
                     }
@@ -544,7 +570,7 @@ fun PaymentScreen(
                                         .background(SubtleGrayBg)
                                         .padding(14.dp)
                                 ) {
-                                    ConfirmPaymentButton(uiState = uiState, onClick = viewModel::checkout)
+                                    ConfirmPaymentButton(uiState = uiState, onClick = onPrimaryPayClick)
                                 }
                             }
                         }
@@ -552,6 +578,134 @@ fun PaymentScreen(
                 }
             }
         }
+    }
+
+    if (showQrisEntryConfirmDialog) {
+        val isSplit = uiState.metodePembayaran == PaymentMethod.SPLIT
+        val qrisAmount = if (isSplit) uiState.nominalQrisSplit else uiState.totalBayar
+        AlertDialog(
+            onDismissRequest = { showQrisEntryConfirmDialog = false },
+            containerColor = CanvasWhite,
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(AmberWarningContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.QrCode2,
+                        contentDescription = null,
+                        tint = AmberWarning,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            },
+            title = {
+                Text(
+                    text = "Apakah Pembayaran QRIS Sudah Masuk?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                    textAlign = TextAlign.Center
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = if (isSplit) {
+                            "Pastikan pembayaran Campuran berikut sudah diterima lengkap sebelum transaksi diselesaikan:"
+                        } else {
+                            "Pastikan pembayaran QRIS pelanggan sudah masuk ke rekening / aplikasi merchant Anda sebelum menyelesaikan transaksi:"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkDark
+                    )
+                    Surface(
+                        color = MintContainer.copy(alpha = 0.72f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (isSplit) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("Tunai", style = MaterialTheme.typography.bodySmall, color = InkMuted)
+                                    Text(
+                                        text = CurrencyFormatter.formatRupiah(uiState.nominalTunaiSplitParsed),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkDark
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isSplit) "QRIS Masuk" else "Nominal QRIS",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldDeep
+                                )
+                                Text(
+                                    text = CurrencyFormatter.formatRupiah(qrisAmount),
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    color = EmeraldPrimary
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "Silakan cek notifikasi atau mutasi pembayaran masuk di aplikasi merchant.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InkMuted
+                    )
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = { showQrisEntryConfirmDialog = false },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("qris_entry_confirm_cancel_button")
+                ) {
+                    Text("Belum, Cek Lagi", fontWeight = FontWeight.SemiBold, color = InkDark)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showQrisEntryConfirmDialog = false
+                        viewModel.checkout()
+                    },
+                    enabled = uiState.canCheckout,
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("qris_entry_confirm_proceed_button")
+                ) {
+                    Text("Ya, Sudah Masuk", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 
@@ -973,6 +1127,12 @@ private fun PaymentMethodAndCashControls(
         }
 
         PaymentMethod.QRIS -> {
+            StoreQrisPreviewCard(
+                qrisStaticPayload = uiState.pengaturanToko.qrisStaticPayload,
+                qrisPath = uiState.pengaturanToko.qrisImagePath,
+                amountToShow = uiState.totalBayar
+            )
+
             Surface(
                 color = MintContainer.copy(alpha = 0.72f),
                 shape = RoundedCornerShape(14.dp),
@@ -1013,21 +1173,8 @@ private fun PaymentMethodAndCashControls(
                         style = MaterialTheme.typography.bodySmall,
                         color = InkDark
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 24.sp,
-                        color = EmeraldPrimary
-                    )
                 }
             }
-
-            StoreQrisPreviewCard(
-                qrisPath = uiState.pengaturanToko.qrisImagePath,
-                amountToShow = uiState.totalBayar
-            )
         }
 
         PaymentMethod.SPLIT -> {
@@ -1145,25 +1292,6 @@ private fun PaymentMethodAndCashControls(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Bayar Tunai",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = InkDark
-                        )
-                        Text(
-                            text = CurrencyFormatter.formatRupiah(uiState.nominalTunaiSplitParsed),
-                            fontFamily = JetBrainsMonoFamily,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            color = InkDark
-                        )
-                    }
-                    HorizontalDivider(color = BorderLight)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
                             text = "Sisa via QRIS",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
@@ -1193,6 +1321,7 @@ private fun PaymentMethodAndCashControls(
             }
 
             StoreQrisPreviewCard(
+                qrisStaticPayload = uiState.pengaturanToko.qrisStaticPayload,
                 qrisPath = uiState.pengaturanToko.qrisImagePath,
                 amountToShow = uiState.nominalQrisSplit
             )
@@ -1200,12 +1329,20 @@ private fun PaymentMethodAndCashControls(
     }
 }
 
+private data class ResolvedPaymentQrisState(
+    val bitmap: ImageBitmap? = null,
+    val isDynamic: Boolean = false,
+    val merchantName: String? = null,
+    val fallbackWarning: String? = null
+)
+
 @Composable
 private fun StoreQrisPreviewCard(
+    qrisStaticPayload: String,
     qrisPath: String,
     amountToShow: Long
 ) {
-    val qrisBitmap: ImageBitmap? = remember(qrisPath) {
+    val staticFileBitmap: ImageBitmap? = remember(qrisPath) {
         if (qrisPath.isBlank()) {
             null
         } else {
@@ -1219,14 +1356,56 @@ private fun StoreQrisPreviewCard(
             }.getOrNull()
         }
     }
-    var showZoomDialog by remember { mutableStateOf(false) }
 
-    if (qrisBitmap != null) {
+    val qrisState = remember(qrisStaticPayload, amountToShow, staticFileBitmap) {
+        val cleanPayload = QrisDynamicGenerator.normalizeRawPayload(qrisStaticPayload)
+        if (cleanPayload.isNotBlank() && amountToShow > 0L) {
+            val validation = QrisDynamicGenerator.validatePayload(cleanPayload)
+            val dynamicResult = QrisDynamicGenerator.toDynamicQris(cleanPayload, amountToShow)
+            val dynamicBitmap = dynamicResult.getOrNull()?.let { dynamicString ->
+                QrisDynamicGenerator.generateQrBitmap(dynamicString, 720)?.asImageBitmap()
+            }
+            if (dynamicBitmap != null) {
+                ResolvedPaymentQrisState(
+                    bitmap = dynamicBitmap,
+                    isDynamic = true,
+                    merchantName = validation.merchantName
+                )
+            } else {
+                ResolvedPaymentQrisState(
+                    bitmap = staticFileBitmap,
+                    isDynamic = false,
+                    merchantName = validation.merchantName,
+                    fallbackWarning = dynamicResult.exceptionOrNull()?.message
+                        ?: "Gagal membuat QRIS dinamis. Menampilkan gambar QRIS statis."
+                )
+            }
+        } else if (cleanPayload.isNotBlank() && amountToShow <= 0L) {
+            ResolvedPaymentQrisState(
+                bitmap = staticFileBitmap,
+                isDynamic = false,
+                fallbackWarning = "Masukkan nominal pembayaran QRIS yang valid untuk membuat QR dinamis."
+            )
+        } else {
+            ResolvedPaymentQrisState(
+                bitmap = staticFileBitmap,
+                isDynamic = false
+            )
+        }
+    }
+
+    var showZoomDialog by remember { mutableStateOf(false) }
+    val displayBitmap = qrisState.bitmap
+
+    if (displayBitmap != null) {
         Surface(
             onClick = { showZoomDialog = true },
             color = CanvasWhite,
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (qrisState.isDynamic) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("payment_qris_image")
@@ -1243,12 +1422,45 @@ private fun StoreQrisPreviewCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "QRIS Toko",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = if (qrisState.isDynamic) "QRIS Dinamis" else "QRIS Statis Toko",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = InkDark
+                            )
+                            if (qrisState.isDynamic) {
+                                Surface(
+                                    color = MintContainer,
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("dynamic_qris_badge")
+                                ) {
+                                    Text(
+                                        text = "Nominal Otomatis",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = EmeraldDeep,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        val merchantLabel = qrisState.merchantName
+                        if (!merchantLabel.isNullOrBlank()) {
+                            Text(
+                                text = merchantLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
                     Surface(
                         color = MintContainer,
                         shape = RoundedCornerShape(50)
@@ -1274,6 +1486,17 @@ private fun StoreQrisPreviewCard(
                     }
                 }
 
+                if (amountToShow > 0L) {
+                    Text(
+                        text = CurrencyFormatter.formatRupiah(amountToShow),
+                        fontFamily = JetBrainsMonoFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        color = EmeraldPrimary,
+                        modifier = Modifier.testTag("payment_qris_amount")
+                    )
+                }
+
                 // Latar putih tetap dipertahankan khusus untuk keterbacaan barcode QRIS
                 Box(
                     modifier = Modifier
@@ -1284,8 +1507,12 @@ private fun StoreQrisPreviewCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        bitmap = qrisBitmap,
-                        contentDescription = "Kode QRIS Toko",
+                        bitmap = displayBitmap,
+                        contentDescription = if (qrisState.isDynamic) {
+                            "Kode QRIS Dinamis Pembayaran"
+                        } else {
+                            "Kode QRIS Statis Toko"
+                        },
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1293,12 +1520,56 @@ private fun StoreQrisPreviewCard(
                     )
                 }
 
+                if (!qrisState.fallbackWarning.isNullOrBlank()) {
+                    Surface(
+                        color = AmberWarningContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = qrisState.fallbackWarning,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
                 Text(
-                    text = "Scan untuk bayar ${CurrencyFormatter.formatRupiah(amountToShow)} • Ketuk untuk memperbesar",
+                    text = if (qrisState.isDynamic) {
+                        "Nominal ${CurrencyFormatter.formatRupiah(amountToShow)} sudah terisi otomatis di QR • Ketuk untuk memperbesar"
+                    } else {
+                        "QRIS statis: pelanggan perlu input nominal ${CurrencyFormatter.formatRupiah(amountToShow)} secara manual • Ketuk untuk memperbesar"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = InkMuted,
                     textAlign = TextAlign.Center
                 )
+
+                Surface(
+                    color = AmberWarningContainer.copy(alpha = 0.55f),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.WarningAmber,
+                            contentDescription = null,
+                            tint = AmberWarning,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Catatan Kasir: Pastikan notifikasi pembayaran QRIS sebesar ${CurrencyFormatter.formatRupiah(amountToShow)} sudah masuk ke rekening/aplikasi merchant sebelum konfirmasi.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = InkDark
+                        )
+                    }
+                }
             }
         }
     } else {
@@ -1320,7 +1591,8 @@ private fun StoreQrisPreviewCard(
                     modifier = Modifier.size(22.dp)
                 )
                 Text(
-                    text = "QRIS toko belum diunggah. Tambahkan gambar QRIS di Pengaturan > Pajak, Service & QRIS agar pelanggan bisa langsung scan.",
+                    text = qrisState.fallbackWarning
+                        ?: "QRIS toko belum dikonfigurasi. Tambahkan gambar atau payload QRIS di Pengaturan > Pajak, Service & QRIS agar pelanggan bisa langsung scan.",
                     style = MaterialTheme.typography.bodySmall,
                     color = InkDark
                 )
@@ -1328,44 +1600,74 @@ private fun StoreQrisPreviewCard(
         }
     }
 
-    if (showZoomDialog && qrisBitmap != null) {
+    if (showZoomDialog && displayBitmap != null) {
         Dialog(
             onDismissRequest = { showZoomDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
         ) {
+            BackHandler {
+                showZoomDialog = false
+            }
             Surface(
                 color = CanvasWhite,
-                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
-                    .padding(12.dp)
+                    .fillMaxSize()
+                    .testTag("qris_fullscreen_popup")
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text(
-                                text = "Scan QRIS Pembayaran",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = InkDark
-                            )
-                            Text(
-                                text = CurrencyFormatter.formatRupiah(amountToShow),
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 18.sp,
-                                color = EmeraldPrimary
-                            )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = if (qrisState.isDynamic) {
+                                        "QRIS Dinamis"
+                                    } else {
+                                        "QRIS Pembayaran"
+                                    },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark
+                                )
+                                if (qrisState.isDynamic) {
+                                    Surface(
+                                        color = MintContainer,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text(
+                                            text = "Nominal Otomatis",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = EmeraldDeep,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (!qrisState.merchantName.isNullOrBlank()) {
+                                Text(
+                                    text = qrisState.merchantName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = InkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         IconButton(
                             onClick = { showZoomDialog = false },
@@ -1381,24 +1683,81 @@ private fun StoreQrisPreviewCard(
                         }
                     }
 
-                    HorizontalDivider(color = BorderLight)
+                    HorizontalDivider(
+                        color = BorderLight,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
 
-                    Box(
+                    BoxWithConstraints(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White)
-                            .padding(12.dp),
+                            .weight(1f)
+                            .fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Image(
-                            bitmap = qrisBitmap,
-                            contentDescription = "QRIS Toko Diperbesar",
-                            contentScale = ContentScale.Fit,
+                        val qrTargetSize = minOf(maxWidth - 24.dp, maxHeight - 120.dp)
+                            .coerceIn(150.dp, 420.dp)
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 260.dp, max = 420.dp)
-                        )
+                                .widthIn(max = 520.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(vertical = 8.dp)
+                        ) {
+                            if (amountToShow > 0L) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "TOTAL PEMBAYARAN",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkMuted,
+                                        letterSpacing = 0.6.sp
+                                    )
+                                    Text(
+                                        text = CurrencyFormatter.formatRupiah(amountToShow),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 30.sp,
+                                        color = EmeraldPrimary
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = Color.White,
+                                shape = RoundedCornerShape(20.dp),
+                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                                shadowElevation = 4.dp
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(qrTargetSize)
+                                        .padding(14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        bitmap = displayBitmap,
+                                        contentDescription = "QRIS Toko Layar Penuh",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .aspectRatio(1f)
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = if (qrisState.isDynamic) {
+                                    "Silakan scan QRIS di atas dengan e-wallet atau mobile banking Anda. Nominal sudah terisi otomatis."
+                                } else {
+                                    "Silakan scan QRIS di atas dan masukkan nominal ${CurrencyFormatter.formatRupiah(amountToShow)}."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = InkMuted,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
 
                     Button(
@@ -1407,9 +1766,10 @@ private fun StoreQrisPreviewCard(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .widthIn(max = 520.dp)
+                            .height(52.dp)
                     ) {
-                        Text("Tutup", fontWeight = FontWeight.Bold)
+                        Text("Tutup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     }
                 }
             }

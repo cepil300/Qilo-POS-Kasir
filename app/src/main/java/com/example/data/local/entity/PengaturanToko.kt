@@ -28,6 +28,7 @@ data class PengaturanToko(
     val backupFolderUri: String = "",
     val backupFolderLabel: String = "",
     val qrisImagePath: String = "",
+    val qrisStaticPayload: String = "",
     val pajakPersen: Double = 0.0,
     val serviceChargePersen: Double = 0.0,
     val shiftUseModalAwal: Boolean = true,

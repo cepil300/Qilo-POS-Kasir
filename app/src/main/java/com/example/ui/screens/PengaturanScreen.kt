@@ -191,6 +191,7 @@ import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.DatabaseBackupHelper
 import com.example.util.PairedPrinterDevice
+import com.example.util.QrisDynamicGenerator
 import java.io.File
 import kotlin.math.roundToLong
 
@@ -4739,17 +4740,93 @@ private fun PembayaranPajakPanel(
         }
     }
 
+    var qrisPayloadInput by remember { mutableStateOf(p.qrisStaticPayload) }
+    LaunchedEffect(p.qrisStaticPayload) {
+        if (qrisPayloadInput != p.qrisStaticPayload) {
+            qrisPayloadInput = p.qrisStaticPayload
+        }
+    }
+    val savedPayloadValidation = remember(p.qrisStaticPayload) {
+        if (p.qrisStaticPayload.isBlank()) null else QrisDynamicGenerator.validatePayload(p.qrisStaticPayload)
+    }
+    val draftPayloadValidation = remember(qrisPayloadInput) {
+        if (qrisPayloadInput.isBlank()) null else QrisDynamicGenerator.validatePayload(qrisPayloadInput)
+    }
+    val generatedPayloadPreviewBitmap = remember(p.qrisStaticPayload, savedPayloadValidation) {
+        if (savedPayloadValidation?.isValid == true) {
+            QrisDynamicGenerator.generateQrBitmap(savedPayloadValidation.normalizedPayload, 480)?.asImageBitmap()
+        } else null
+    }
+
     @Composable
     fun QrisCard(modifier: Modifier = Modifier) {
+        val isDynamicActive = savedPayloadValidation?.isValid == true
+        val previewBitmap = generatedPayloadPreviewBitmap ?: qrisBitmap
+        val statusText = when {
+            isDynamicActive -> "QRIS Dinamis Aktif"
+            qrisBitmap != null -> "Mode QRIS Statis (Gambar)"
+            else -> "Belum Dikonfigurasi"
+        }
+        val statusContainerColor = when {
+            isDynamicActive -> MintContainer
+            qrisBitmap != null -> AmberWarningContainer
+            else -> SubtleGrayBg
+        }
+        val statusContentColor = when {
+            isDynamicActive -> EmeraldDeep
+            qrisBitmap != null -> AmberWarning
+            else -> InkMuted
+        }
+
         QiloElevatedCard(modifier = modifier) {
             QiloCardHeader(
                 icon = Icons.Outlined.QrCode2,
-                title = "Gambar QRIS Statis Toko",
-                subtitle = "Tampil otomatis saat memilih metode QRIS atau Campuran"
+                title = "QRIS Statis & Konversi Dinamis",
+                subtitle = "Unggah gambar QRIS atau tempel payload agar nominal terisi otomatis saat checkout"
             )
 
             Surface(
-                color = SubtleGrayBg,
+                color = statusContainerColor,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isDynamicActive) Icons.Filled.CheckCircle else Icons.Outlined.QrCode2,
+                        contentDescription = null,
+                        tint = statusContentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = statusText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = statusContentColor
+                        )
+                        val merchantDesc = listOfNotNull(
+                            savedPayloadValidation?.merchantName,
+                            savedPayloadValidation?.merchantCity
+                        ).joinToString(" • ")
+                        if (merchantDesc.isNotBlank()) {
+                            Text(
+                                text = merchantDesc,
+                                fontSize = 11.sp,
+                                color = InkDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                color = if (previewBitmap != null) CanvasWhite else SubtleGrayBg,
                 shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
@@ -4762,9 +4839,9 @@ private fun PembayaranPajakPanel(
                         .fillMaxWidth()
                         .padding(12.dp)
                 ) {
-                    if (qrisBitmap != null) {
+                    if (previewBitmap != null) {
                         Image(
-                            bitmap = qrisBitmap,
+                            bitmap = previewBitmap,
                             contentDescription = "Preview QRIS Toko",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -4783,7 +4860,7 @@ private fun PembayaranPajakPanel(
                                 modifier = Modifier.size(44.dp)
                             )
                             Text(
-                                text = "Belum ada gambar QRIS",
+                                text = "Belum ada gambar atau payload QRIS",
                                 fontSize = 13.sp,
                                 color = InkMuted,
                                 fontWeight = FontWeight.Medium
@@ -4813,11 +4890,11 @@ private fun PembayaranPajakPanel(
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Memproses...")
+                        Text("Membaca QR...")
                     } else {
                         Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (qrisBitmap == null) "Pilih / Upload QRIS" else "Ganti QRIS")
+                        Text(if (qrisBitmap == null) "Upload & Baca QRIS" else "Ganti Gambar QRIS")
                     }
                 }
 
@@ -4828,6 +4905,103 @@ private fun PembayaranPajakPanel(
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("remove_qris_button")
+                    ) {
+                        Text("Hapus Gambar", color = TerracottaRed, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Text(
+                text = "String Payload QRIS Statis (EMVCo)",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = InkDark
+            )
+
+            OutlinedTextField(
+                value = qrisPayloadInput,
+                onValueChange = { qrisPayloadInput = it },
+                label = { Text("Payload QRIS (000201...)") },
+                placeholder = { Text("Otomatis terisi dari gambar atau tempel manual") },
+                minLines = 2,
+                maxLines = 4,
+                isError = qrisPayloadInput.isNotBlank() && draftPayloadValidation?.isValid == false,
+                textStyle = androidx.compose.ui.text.TextStyle(
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 12.sp
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("qris_static_payload_input")
+            )
+
+            when {
+                qrisPayloadInput.isBlank() -> {
+                    Text(
+                        text = "Tip: Saat mengunggah gambar QRIS di atas, sistem otomatis membaca string EMVCo untuk mengaktifkan nominal dinamis.",
+                        fontSize = 11.sp,
+                        color = InkMuted
+                    )
+                }
+                draftPayloadValidation?.isValid == true -> {
+                    val infoSuffix = listOfNotNull(
+                        draftPayloadValidation.merchantName,
+                        draftPayloadValidation.merchantCity
+                    ).joinToString(" • ")
+                    Text(
+                        text = if (infoSuffix.isNotBlank()) {
+                            "Valid EMVCo QRIS • CRC-16 OK ($infoSuffix)"
+                        } else {
+                            "Valid EMVCo QRIS • Checksum CRC-16 cocok"
+                        },
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = EmeraldPrimary
+                    )
+                }
+                else -> {
+                    Text(
+                        text = draftPayloadValidation?.errorMessage ?: "Format QRIS tidak valid.",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TerracottaRed
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = { viewModel.saveQrisStaticPayload(qrisPayloadInput) },
+                    enabled = qrisPayloadInput.isNotBlank() && draftPayloadValidation?.isValid == true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("save_qris_payload_button")
+                ) {
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Simpan Payload QRIS", fontWeight = FontWeight.Bold)
+                }
+
+                if (p.qrisStaticPayload.isNotBlank() || qrisPayloadInput.isNotBlank()) {
+                    TextButton(
+                        onClick = {
+                            qrisPayloadInput = ""
+                            if (p.qrisStaticPayload.isNotBlank()) {
+                                viewModel.clearQrisStaticPayload()
+                            }
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("clear_qris_payload_button")
                     ) {
                         Text("Hapus", color = TerracottaRed, fontWeight = FontWeight.SemiBold)
                     }

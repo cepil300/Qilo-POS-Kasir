@@ -45,6 +45,7 @@ fragment = "1.8.6"
 supabaseBom = "2.6.1"
 ktorClientAndroid = "2.3.12"
 kotlinxSerializationJson = "1.7.3"
+zxingCore = "3.5.3"
 
 
 [libraries]
@@ -108,6 +109,7 @@ supabase-realtime = { group = "io.github.jan-tennert.supabase", name = "realtime
 ktor-client-android = { group = "io.ktor", name = "ktor-client-android", version.ref = "ktorClientAndroid" }
 ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktorClientAndroid" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxingCore" }
 
 
 [plugins]

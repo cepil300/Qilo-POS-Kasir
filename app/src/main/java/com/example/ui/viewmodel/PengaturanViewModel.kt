@@ -21,6 +21,7 @@ import com.example.util.BackupFileInfo
 import com.example.util.BluetoothPrinterHelper
 import com.example.util.DatabaseBackupHelper
 import com.example.util.PairedPrinterDevice
+import com.example.util.QrisDynamicGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1006,17 +1007,12 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         viewModelScope.launch {
             draftState.update { it.copy(isSavingQris = true) }
             try {
-                val savedPath = withTimeoutOrNull(15_000L) {
+                val result = withTimeoutOrNull(15_000L) {
                     withContext(Dispatchers.IO) {
-                        copyAndScaleImageToInternalStorage(
-                            context = appContext,
-                            uri = uri,
-                            prefix = "store_qris_",
-                            maxDimPx = MAX_QRIS_DIMENSION_PX
-                        )
+                        saveAndDecodeQrisFromUri(appContext, uri)
                     }
                 }
-                if (savedPath == null) {
+                if (result == null) {
                     draftState.update {
                         it.copy(
                             isSavingQris = false,
@@ -1025,19 +1021,42 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                     }
                     return@launch
                 }
+                val (savedPath, decodedPayload) = result
                 val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
                 val oldPath = basePengaturan.qrisImagePath
                 if (oldPath.isNotBlank() && oldPath != savedPath) {
                     withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
                 }
-                val updated = basePengaturan.copy(qrisImagePath = savedPath)
+
+                val validation = decodedPayload?.let { QrisDynamicGenerator.validatePayload(it) }
+                val updated = if (validation != null && validation.isValid) {
+                    basePengaturan.copy(
+                        qrisImagePath = savedPath,
+                        qrisStaticPayload = validation.normalizedPayload
+                    )
+                } else {
+                    basePengaturan.copy(qrisImagePath = savedPath)
+                }
                 autoSaveJob?.cancel()
                 repository.saveUserPengaturan(updated)
+
+                val feedback = when {
+                    validation != null && validation.isValid -> {
+                        val merchantLabel = validation.merchantName?.let { " ($it)" }.orEmpty()
+                        "Gambar QRIS disimpan & payload QRIS dinamis$merchantLabel berhasil diekstrak."
+                    }
+                    decodedPayload != null -> {
+                        "Gambar QRIS disimpan, namun isi QR bukan standar QRIS EMVCo (${validation?.errorMessage ?: "format tidak dikenal"})."
+                    }
+                    else -> {
+                        "Gambar QRIS disimpan (mode statis). QR tidak terbaca otomatis—Anda dapat menempel string QRIS di bawah."
+                    }
+                }
                 draftState.update {
                     it.copy(
                         editedPengaturan = null,
                         isSavingQris = false,
-                        feedbackMessage = "Gambar QRIS toko berhasil disimpan."
+                        feedbackMessage = feedback
                     )
                 }
             } catch (_: Throwable) {
@@ -1049,6 +1068,52 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                 }
             } finally {
                 draftState.update { it.copy(isSavingQris = false) }
+            }
+        }
+    }
+
+    fun saveQrisStaticPayload(rawPayload: String) {
+        val normalized = QrisDynamicGenerator.normalizeRawPayload(rawPayload)
+        if (normalized.isEmpty()) {
+            clearQrisStaticPayload()
+            return
+        }
+        val validation = QrisDynamicGenerator.validatePayload(normalized)
+        if (!validation.isValid) {
+            draftState.update {
+                it.copy(
+                    feedbackMessage = validation.errorMessage
+                        ?: "Payload QRIS tidak valid. Periksa kembali format string EMVCo."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+            val updated = basePengaturan.copy(qrisStaticPayload = validation.normalizedPayload)
+            autoSaveJob?.cancel()
+            repository.saveUserPengaturan(updated)
+            val merchantSuffix = validation.merchantName?.let { " ($it)" }.orEmpty()
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    feedbackMessage = "Payload QRIS statis$merchantSuffix disimpan. Nominal QRIS dinamis aktif saat checkout."
+                )
+            }
+        }
+    }
+
+    fun clearQrisStaticPayload() {
+        viewModelScope.launch {
+            val basePengaturan = draftState.value.editedPengaturan ?: repository.getPengaturanOnce()
+            val updated = basePengaturan.copy(qrisStaticPayload = "")
+            autoSaveJob?.cancel()
+            repository.saveUserPengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    feedbackMessage = "Payload QRIS dinamis dihapus."
+                )
             }
         }
     }
@@ -1341,6 +1406,54 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    private fun saveAndDecodeQrisFromUri(context: Context, uri: Uri): Pair<String, String?>? {
+        var decodedBitmap: Bitmap? = null
+        var finalBitmap: Bitmap? = null
+        return try {
+            decodedBitmap = decodeScaledBitmapFromUri(context, uri, MAX_QRIS_DECODE_DIMENSION_PX) ?: return null
+            if (decodedBitmap.width <= 0 || decodedBitmap.height <= 0) return null
+
+            val decodedPayload = runCatching {
+                QrisDynamicGenerator.decodeQrFromBitmap(decodedBitmap)
+            }.getOrNull()
+
+            val maxSide = maxOf(decodedBitmap.width, decodedBitmap.height)
+            finalBitmap = if (maxSide > MAX_QRIS_DIMENSION_PX) {
+                val scale = MAX_QRIS_DIMENSION_PX.toFloat() / maxSide.toFloat()
+                val targetW = (decodedBitmap.width * scale).toInt().coerceAtLeast(1)
+                val targetH = (decodedBitmap.height * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decodedBitmap, targetW, targetH, true)
+            } else {
+                decodedBitmap
+            }
+
+            val dir = context.filesDir.apply { mkdirs() }
+            val destFile = File(dir, "store_qris_${System.currentTimeMillis()}.png")
+            FileOutputStream(destFile).use { out ->
+                val compressed = finalBitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                if (!compressed) {
+                    runCatching { destFile.delete() }
+                    return null
+                }
+                out.flush()
+            }
+            if (!destFile.exists() || destFile.length() <= 0L) {
+                runCatching { destFile.delete() }
+                return null
+            }
+            destFile.absolutePath to decodedPayload
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (finalBitmap != null && finalBitmap !== decodedBitmap && !finalBitmap.isRecycled) {
+                runCatching { finalBitmap.recycle() }
+            }
+            if (decodedBitmap != null && !decodedBitmap.isRecycled) {
+                runCatching { decodedBitmap.recycle() }
+            }
+        }
+    }
+
     private fun copyAndScaleImageToInternalStorage(
         context: Context,
         uri: Uri,
@@ -1437,5 +1550,6 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     companion object {
         private const val MAX_LOGO_DIMENSION_PX = 512
         private const val MAX_QRIS_DIMENSION_PX = 1024
+        private const val MAX_QRIS_DECODE_DIMENSION_PX = 1600
     }
 }
