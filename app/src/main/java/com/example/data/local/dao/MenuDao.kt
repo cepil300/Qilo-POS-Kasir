@@ -162,6 +162,21 @@ interface MenuDao {
     @Query("DELETE FROM resep_add_on WHERE addOnId = :addOnId AND bahanId = :bahanId")
     suspend fun deleteResepAddOnItem(addOnId: Long, bahanId: Long)
 
+    @Query("DELETE FROM menu_add_on_cross_ref")
+    suspend fun deleteAllMenuAddOnRefs()
+
+    @Query("DELETE FROM resep_menu")
+    suspend fun deleteAllResepMenu()
+
+    @Query("DELETE FROM resep_add_on")
+    suspend fun deleteAllResepAddOn()
+
+    @Query("DELETE FROM menu")
+    suspend fun deleteAllMenus()
+
+    @Query("DELETE FROM add_on")
+    suspend fun deleteAllAddOns()
+
     @Transaction
     suspend fun saveMenuWithResep(
         menuId: Long?,

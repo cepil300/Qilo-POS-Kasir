@@ -48,6 +48,9 @@ interface BahanBakuDao {
     @Delete
     suspend fun deleteBahan(bahan: BahanBaku)
 
+    @Query("DELETE FROM bahan_baku")
+    suspend fun deleteAllBahan()
+
     @Insert
     suspend fun insertLogWaste(logWaste: LogWaste): Long
 

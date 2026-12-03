@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.data.local.dao.BahanBakuDao
 import com.example.data.local.dao.KaryawanDao
@@ -29,6 +30,7 @@ import com.example.data.local.entity.ResepAddOn
 import com.example.data.local.entity.ResepMenu
 import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.Transaksi
+import com.example.data.local.entity.resolvedNamaPemilik
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -68,8 +70,43 @@ abstract class AppDatabase : RoomDatabase() {
 
     suspend fun resetAndReseedDatabase() {
         withContext(Dispatchers.IO) {
-            clearAllTables()
-            seedInitialData(this@AppDatabase)
+            withTransaction {
+                val previousPengaturan = pengaturanDao().getPengaturanOnce()
+                val now = System.currentTimeMillis()
+                val preservedPengaturan = if (previousPengaturan != null && previousPengaturan.userId.isNotBlank()) {
+                    PengaturanToko(
+                        userId = previousPengaturan.userId,
+                        userEmail = previousPengaturan.userEmail,
+                        username = previousPengaturan.username,
+                        autoSyncEnabled = previousPengaturan.autoSyncEnabled,
+                        ownerPin = previousPengaturan.ownerPin,
+                        securityQuestion = previousPengaturan.securityQuestion,
+                        securityAnswer = previousPengaturan.securityAnswer,
+                        namaPemilik = previousPengaturan.namaPemilik,
+                        activeRole = "OWNER",
+                        activeKaryawanNama = previousPengaturan.resolvedNamaPemilik(),
+                        updatedAt = now
+                    )
+                } else {
+                    PengaturanToko(updatedAt = now)
+                }
+
+                transaksiDao().clearAllTransaksiData()
+                shiftDao().deleteAllShifts()
+                menuDao().deleteAllMenuAddOnRefs()
+                menuDao().deleteAllResepMenu()
+                menuDao().deleteAllResepAddOn()
+                menuDao().deleteAllMenus()
+                menuDao().deleteAllAddOns()
+                bahanBakuDao().deleteAllBahan()
+                kategoriDao().deleteAllKategori()
+                karyawanDao().deleteAllKaryawan()
+
+                pengaturanDao().upsertPengaturan(preservedPengaturan)
+                kategoriDao().insertKategori(Kategori(nama = "Kopi", urutan = 0, updatedAt = now))
+                kategoriDao().insertKategori(Kategori(nama = "Non-Kopi", urutan = 1, updatedAt = now))
+                kategoriDao().insertKategori(Kategori(nama = "Makanan", urutan = 2, updatedAt = now))
+            }
         }
     }
 

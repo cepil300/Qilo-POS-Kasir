@@ -802,6 +802,22 @@ fun KopiKasirPosApp(
     val isCloudLinked = pengaturan.userId.isNotBlank() &&
         !pengaturan.userId.startsWith("local-skip")
 
+    var wasOffline by remember { mutableStateOf(!isOnline) }
+    LaunchedEffect(isOnline, isCloudLinked, pengaturan.autoSyncEnabled) {
+        if (!isOnline) {
+            wasOffline = true
+        } else if (wasOffline) {
+            wasOffline = false
+            if (isCloudLinked && pengaturan.autoSyncEnabled) {
+                scope.launch(Dispatchers.IO) {
+                    runCatching {
+                        repository.flushPendingTransactionsIfEligible()
+                    }
+                }
+            }
+        }
+    }
+
     var showSwitchModeDialog by remember { mutableStateOf(false) }
     var pendingUnlockedTab by remember { mutableStateOf<PosNavTab?>(null) }
     var pendingOpenSettings by remember { mutableStateOf(false) }

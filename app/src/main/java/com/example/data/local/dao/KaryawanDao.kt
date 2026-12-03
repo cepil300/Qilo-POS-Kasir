@@ -35,4 +35,7 @@ interface KaryawanDao {
 
     @Delete
     suspend fun deleteKaryawan(karyawan: Karyawan)
+
+    @Query("DELETE FROM karyawan")
+    suspend fun deleteAllKaryawan()
 }

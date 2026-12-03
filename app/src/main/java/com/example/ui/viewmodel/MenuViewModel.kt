@@ -130,7 +130,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         formDraft
     ) { snapshot, draft ->
         val bahanMap = snapshot.bahanList.associateBy { it.id }
-        val selectedBahan = draft.selectedBahanId?.let { bahanMap[it] } ?: snapshot.bahanList.firstOrNull()
+        val selectedBahan = draft.selectedBahanId?.let { bahanMap[it] }
         val resepRows = draft.resepDraftPairs.mapNotNull { (id, qty) ->
             bahanMap[id]?.let { RecipeIngredientDraft(it, qty) }
         }
@@ -174,6 +174,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 formType = type,
                 editingId = null,
                 isProdukJadi = if (type == MenuItemType.ADD_ON) false else it.isProdukJadi,
+                selectedBahanId = null,
                 activeListTab = type
             )
         }
@@ -190,7 +191,30 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onActiveListTabChange(tab: MenuItemType) {
-        formDraft.update { it.copy(activeListTab = tab) }
+        formDraft.update { current ->
+            if (current.formType == tab) {
+                current.copy(activeListTab = tab)
+            } else {
+                current.copy(
+                    formType = tab,
+                    activeListTab = tab,
+                    editingId = null,
+                    isProdukJadi = false,
+                    namaInput = "",
+                    kategoriInput = "",
+                    hargaJualInput = "",
+                    hppLangsungInput = "",
+                    stokLangsungInput = "",
+                    stokMinimumLangsungInput = "5",
+                    stokMinimumEditedManually = false,
+                    hasAddOn = false,
+                    selectedAddOnIds = emptySet(),
+                    selectedBahanId = null,
+                    takaranInput = "",
+                    resepDraftPairs = emptyList()
+                )
+            }
+        }
     }
 
     fun onNamaChange(nama: String) {
@@ -325,6 +349,10 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         formDraft.update { it.copy(selectedBahanId = bahan.id) }
     }
 
+    fun clearSelectedBahanForRecipe() {
+        formDraft.update { it.copy(selectedBahanId = null) }
+    }
+
     fun onTakaranChange(value: String) {
         val filtered = value.filter { it.isDigit() || it == '.' }
         formDraft.update { it.copy(takaranInput = filtered) }
@@ -334,7 +362,12 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
         val state = uiState.value
         val bahan = state.selectedBahanForAdd
         if (bahan == null) {
-            formDraft.update { it.copy(feedbackMessage = "Belum ada bahan baku. Tambahkan stok bahan terlebih dahulu.") }
+            val message = if (state.allBahan.isEmpty()) {
+                "Belum ada bahan baku. Tambahkan stok bahan terlebih dahulu."
+            } else {
+                "Pilih bahan baku terlebih dahulu."
+            }
+            formDraft.update { it.copy(feedbackMessage = message) }
             return
         }
         val takaran = state.takaranInput.toDoubleOrNull()
@@ -352,7 +385,11 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             } else {
                 current.resepDraftPairs + (bahan.id to takaran)
             }
-            current.copy(resepDraftPairs = updated, takaranInput = "")
+            current.copy(
+                resepDraftPairs = updated,
+                selectedBahanId = null,
+                takaranInput = ""
+            )
         }
     }
 
@@ -378,6 +415,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 stokMinimumEditedManually = menu.isProdukJadi,
                 hasAddOn = menu.hasAddOn,
                 selectedAddOnIds = menuWithResep.allowedAddOns.map { ao -> ao.id }.toSet(),
+                selectedBahanId = null,
                 resepDraftPairs = menuWithResep.resepList.map { r -> r.bahan.id to r.resep.jumlahPakai },
                 activeListTab = MenuItemType.MENU_UTAMA
             )
@@ -398,6 +436,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 stokMinimumEditedManually = false,
                 hasAddOn = false,
                 selectedAddOnIds = emptySet(),
+                selectedBahanId = null,
                 resepDraftPairs = addOnWithResep.resepList.map { r -> r.bahan.id to r.resep.jumlahPakai },
                 activeListTab = MenuItemType.ADD_ON
             )
@@ -418,6 +457,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 stokMinimumEditedManually = false,
                 hasAddOn = false,
                 selectedAddOnIds = emptySet(),
+                selectedBahanId = null,
                 takaranInput = "",
                 resepDraftPairs = emptyList()
             )
@@ -488,7 +528,11 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                 )
             }
             val actionWord = if (editId == null) "ditambahkan" else "diperbarui"
-            val itemLabel = if (isSavingProdukJadi) "Produk Jadi" else state.formType.label
+            val itemLabel = when {
+                state.formType == MenuItemType.ADD_ON -> state.formType.label
+                isSavingProdukJadi -> "Produk Retail"
+                else -> "Produk Olahan"
+            }
             formDraft.update {
                 it.copy(
                     editingId = null,
@@ -501,6 +545,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
                     stokMinimumEditedManually = false,
                     hasAddOn = false,
                     selectedAddOnIds = emptySet(),
+                    selectedBahanId = null,
                     takaranInput = "",
                     resepDraftPairs = emptyList(),
                     feedbackMessage = "$itemLabel '$nama' berhasil $actionWord."

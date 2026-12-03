@@ -33,8 +33,11 @@ interface KategoriDao {
     @Delete
     suspend fun deleteKategori(kategori: Kategori)
 
-    @Query("UPDATE menu SET kategori = :newName WHERE LOWER(kategori) = LOWER(:oldName)")
-    suspend fun renameMenuKategori(oldName: String, newName: String)
+    @Query("DELETE FROM kategori")
+    suspend fun deleteAllKategori()
+
+    @Query("UPDATE menu SET kategori = :newName, updatedAt = :updatedAt WHERE LOWER(kategori) = LOWER(:oldName)")
+    suspend fun renameMenuKategori(oldName: String, newName: String, updatedAt: Long = System.currentTimeMillis())
 
     @Transaction
     suspend fun addKategori(nama: String): Long {
@@ -53,9 +56,10 @@ interface KategoriDao {
         val cleanNew = newName.trim()
         if (cleanNew.isBlank()) return
         val oldName = kategori.nama
-        updateKategori(kategori.copy(nama = cleanNew, updatedAt = System.currentTimeMillis()))
+        val now = System.currentTimeMillis()
+        updateKategori(kategori.copy(nama = cleanNew, updatedAt = now))
         if (!oldName.equals(cleanNew, ignoreCase = false)) {
-            renameMenuKategori(oldName, cleanNew)
+            renameMenuKategori(oldName, cleanNew, now)
         }
     }
 

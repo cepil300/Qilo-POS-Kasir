@@ -1,0 +1,434 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.dao.CheckoutLineRequest
+import com.example.data.local.database.AppDatabase
+import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.Menu
+import com.example.data.local.entity.PengaturanToko
+import com.example.data.remote.BahanBakuSyncDto
+import com.example.data.remote.MenuSyncDto
+import com.example.data.remote.PendingSyncStore
+import com.example.data.remote.SupabaseManager
+import com.example.data.remote.SyncDeleteTombstoneStore
+import com.example.data.repository.CloudFetchStatus
+import com.example.data.repository.PosRepository
+import com.example.util.DeviceIdentityManager
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class UploadFirstSyncFlowTest {
+
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private lateinit var repository: PosRepository
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        isLenient = true
+    }
+
+    @Before
+    fun setup() {
+        context = ApplicationProvider.getApplicationContext()
+        DeviceIdentityManager.init(context)
+        PendingSyncStore.clearAllForTest()
+        SyncDeleteTombstoneStore.clearAllForTest()
+        SupabaseManager.clearCachedSchemaAdaptationsForTest()
+
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repository = PosRepository(
+            bahanBakuDao = db.bahanBakuDao(),
+            menuDao = db.menuDao(),
+            transaksiDao = db.transaksiDao(),
+            kategoriDao = db.kategoriDao(),
+            pengaturanDao = db.pengaturanDao(),
+            karyawanDao = db.karyawanDao(),
+            shiftDao = db.shiftDao(),
+            deviceId = "device-upload-first-test"
+        )
+    }
+
+    @After
+    fun tearDown() {
+        PendingSyncStore.clearAllForTest()
+        SyncDeleteTombstoneStore.clearAllForTest()
+        db.close()
+    }
+
+    @Test
+    fun `produk jadi Menu toSyncDto includes stok stok_minimum pakai_resep harga_jual harga_modal and updated_at`() {
+        val now = 1_798_000_000_000L
+        val produkJadi = Menu(
+            id = 12L,
+            cloudId = "menu-cloud-12",
+            nama = "Teh Botol Sosro",
+            kategori = "Minuman",
+            hargaJual = 7000L,
+            isActive = true,
+            hasAddOn = false,
+            isProdukJadi = true,
+            stokLangsung = 24.0,
+            stokMinimumLangsung = 6.0,
+            hppLangsung = 3500L,
+            updatedAt = now
+        )
+
+        val dto = with(SupabaseManager) {
+            produkJadi.toSyncDto(
+                userId = "user-sync-1",
+                remoteId = "menu-cloud-12",
+                effectiveHpp = 3500L
+            )
+        }
+        val payload = json.encodeToJsonElement(dto).jsonObject
+        val transformed = SupabaseManager.transformRowForTable(
+            table = "menus",
+            rawRow = payload,
+            excludedCols = emptySet(),
+            isoCols = emptySet(),
+            intCols = emptySet(),
+            nowMillis = now
+        )
+
+        assertEquals(24.0, transformed["stok"]!!.jsonPrimitive.doubleOrNull!!, 1e-6)
+        assertEquals(6.0, transformed["stok_minimum"]!!.jsonPrimitive.doubleOrNull!!, 1e-6)
+        assertEquals(false, transformed["pakai_resep"]!!.jsonPrimitive.booleanOrNull)
+        assertEquals(7000L, transformed["harga_jual"]!!.jsonPrimitive.longOrNull)
+        assertEquals(3500L, transformed["harga_modal"]!!.jsonPrimitive.longOrNull)
+        assertEquals(now, transformed["updated_at"]!!.jsonPrimitive.longOrNull)
+
+        assertTrue(dto.resolvedIsProdukJadi(hasRemoteRecipe = false))
+        assertEquals(24.0, dto.resolvedStokLangsung(), 1e-6)
+        assertEquals(6.0, dto.resolvedStokMinimumLangsung(), 1e-6)
+        assertEquals(3500L, dto.resolvedHargaModal(effectiveIsProdukJadi = true))
+    }
+
+    @Test
+    fun `stock sync mode and fallback guard prevent negative -1 overwrite on unconfirmed or failed RPC`() {
+        assertEquals(
+            SupabaseManager.StockSyncMode.DIRECT_UPSERT_UNCONFIRMED_OR_PENDING,
+            SupabaseManager.resolveStockSyncMode(delta = -1.0, isPendingMasterOrUnconfirmed = true)
+        )
+        assertEquals(
+            SupabaseManager.StockSyncMode.DELTA_RPC,
+            SupabaseManager.resolveStockSyncMode(delta = -1.0, isPendingMasterOrUnconfirmed = false)
+        )
+        assertEquals(
+            SupabaseManager.StockSyncMode.DIRECT_UPSERT_UNCONFIRMED_OR_PENDING,
+            SupabaseManager.resolveStockSyncMode(delta = 0.0, isPendingMasterOrUnconfirmed = false)
+        )
+
+        assertTrue(
+            SupabaseManager.shouldFallbackToLocalStockUpsert(
+                rpcSucceeded = false,
+                serverStock = null,
+                localStock = 9.0
+            )
+        )
+        assertTrue(
+            SupabaseManager.shouldFallbackToLocalStockUpsert(
+                rpcSucceeded = true,
+                serverStock = null,
+                localStock = 9.0
+            )
+        )
+        // Crucial bug guard: if server RPC returned -1 because server row started at 0 before master upsert
+        assertTrue(
+            SupabaseManager.shouldFallbackToLocalStockUpsert(
+                rpcSucceeded = true,
+                serverStock = -1.0,
+                localStock = 9.0
+            )
+        )
+        // Normal server confirmation >= 0 does not fall back
+        assertFalse(
+            SupabaseManager.shouldFallbackToLocalStockUpsert(
+                rpcSucceeded = true,
+                serverStock = 9.0,
+                localStock = 9.0
+            )
+        )
+        // Legitimate oversell when local itself went negative accepts negative server result
+        assertFalse(
+            SupabaseManager.shouldFallbackToLocalStockUpsert(
+                rpcSucceeded = true,
+                serverStock = -1.0,
+                localStock = -1.0
+            )
+        )
+    }
+
+    @Test
+    fun `offline created produk jadi with checkout deduction stays pending and resists stale zero server pull`() = runTest {
+        val baseTime = 1_798_100_000_000L
+        val userId = "user-produk-jadi-offline"
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = userId,
+                autoSyncEnabled = false,
+                lastSyncTime = baseTime,
+                updatedAt = baseTime
+            )
+        )
+
+        val menuId = repository.saveMenuWithResep(
+            menuId = null,
+            nama = "Air Mineral 600ml",
+            kategori = "Minuman",
+            hargaJual = 5000L,
+            komposisi = emptyList(),
+            isProdukJadi = true,
+            stokLangsung = 10.0,
+            stokMinimumLangsung = 2.0,
+            hppLangsung = 2500L
+        )
+        val created = db.menuDao().getMenuById(menuId)!!
+        assertTrue(repository.isMenuPendingPush(menuId, userId))
+        assertTrue(PendingSyncStore.isUnconfirmedOnServer(userId, PendingSyncStore.TABLE_MENUS, menuId, created.cloudId))
+
+        // Offline checkout 1 pcs -> local stock becomes 9.0
+        val trx = repository.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = created.nama,
+                    hargaMenu = created.hargaJual,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 1
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 5000L,
+            namaPelanggan = "Pelanggan Offline",
+            holdOrderId = null
+        )
+        assertFalse(trx.transaksi.isSynced)
+        assertEquals(9.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+
+        // Stale server snapshot returns stok = 0 with a later timestamp: must NOT overwrite local 9.0
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = listOf(
+                MenuSyncDto(
+                    id = created.cloudId,
+                    cloudId = created.cloudId,
+                    userId = userId,
+                    localId = menuId,
+                    nama = created.nama,
+                    kategori = created.kategori,
+                    hargaJual = 5000L,
+                    isActive = true,
+                    isProdukJadi = true,
+                    stokLangsung = 0.0,
+                    stok = 0.0,
+                    pakaiResep = false,
+                    updatedAt = created.updatedAt + 60_000L
+                )
+            ),
+            remoteBahan = emptyList(),
+            fetchStatus = CloudFetchStatus(menusSucceeded = true)
+        )
+
+        val afterStalePull = db.menuDao().getMenuById(menuId)!!
+        assertEquals(9.0, afterStalePull.stokLangsung, 1e-6)
+        assertTrue(PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_MENUS, menuId, created.cloudId))
+
+        // Once server upload finishes and pending flag is cleared, newer remote stock can update locally
+        repository.clearMenuPendingPush(menuId, afterStalePull.updatedAt, userId)
+        assertFalse(PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_MENUS, menuId, created.cloudId))
+
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = listOf(
+                MenuSyncDto(
+                    id = created.cloudId,
+                    cloudId = created.cloudId,
+                    userId = userId,
+                    localId = menuId,
+                    nama = created.nama,
+                    kategori = created.kategori,
+                    hargaJual = 5500L,
+                    isActive = true,
+                    isProdukJadi = true,
+                    stokLangsung = 15.0,
+                    stok = 15.0,
+                    pakaiResep = false,
+                    updatedAt = afterStalePull.updatedAt + 120_000L
+                )
+            ),
+            remoteBahan = emptyList(),
+            fetchStatus = CloudFetchStatus(menusSucceeded = true)
+        )
+        val afterSyncedPull = db.menuDao().getMenuById(menuId)!!
+        assertEquals(15.0, afterSyncedPull.stokLangsung, 1e-6)
+        assertEquals(5500L, afterSyncedPull.hargaJual)
+    }
+
+    @Test
+    fun `realtime listener guard ignores stale or pending payloads for menus and bahan baku and accepts newer synced updates`() = runTest {
+        val baseTime = 1_798_200_000_000L
+        val userId = "user-realtime-guard"
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = userId,
+                autoSyncEnabled = false,
+                lastSyncTime = baseTime,
+                updatedAt = baseTime
+            )
+        )
+
+        val bahan = repository.tambahAtauRestockBahan(
+            nama = "Biji Espresso",
+            satuan = "gram",
+            jumlahStok = 500.0,
+            totalHargaBeli = 100_000.0,
+            batasMinimum = 100.0
+        )
+        val menuId = repository.saveMenuWithResep(
+            menuId = null,
+            nama = "Roti Croissant",
+            kategori = "Roti",
+            hargaJual = 18000L,
+            komposisi = emptyList(),
+            isProdukJadi = true,
+            stokLangsung = 12.0,
+            stokMinimumLangsung = 3.0,
+            hppLangsung = 9000L
+        )
+        val menu = db.menuDao().getMenuById(menuId)!!
+
+        // Incoming realtime events with newer or stale timestamps must be ignored while local items are pending
+        val menuAcceptedWhilePending = repository.handleRealtimeMenuUpdate(
+            MenuSyncDto(
+                id = menu.cloudId,
+                cloudId = menu.cloudId,
+                userId = userId,
+                localId = menuId,
+                nama = menu.nama,
+                kategori = menu.kategori,
+                hargaJual = 18000L,
+                isProdukJadi = true,
+                stokLangsung = 0.0,
+                updatedAt = menu.updatedAt + 10_000L
+            )
+        )
+        val bahanAcceptedWhilePending = repository.handleRealtimeBahanUpdate(
+            BahanBakuSyncDto(
+                id = "remote-bahan-1",
+                userId = userId,
+                localId = bahan.id,
+                nama = bahan.nama,
+                satuan = "gram",
+                stok = 0.0,
+                hargaModalPerSatuan = 200.0,
+                updatedAt = bahan.updatedAt + 10_000L
+            )
+        )
+        assertFalse(menuAcceptedWhilePending)
+        assertFalse(bahanAcceptedWhilePending)
+        assertEquals(12.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertEquals(500.0, db.bahanBakuDao().getBahanById(bahan.id)!!.stok, 1e-6)
+
+        // Clear pending flags to simulate completed upload; stale older timestamp still ignored
+        repository.clearMenuPendingPush(menuId, menu.updatedAt, userId)
+        repository.clearBahanPendingPush(bahan.id, bahan.updatedAt, userId)
+
+        assertFalse(
+            repository.handleRealtimeMenuUpdate(
+                MenuSyncDto(
+                    id = menu.cloudId,
+                    cloudId = menu.cloudId,
+                    userId = userId,
+                    localId = menuId,
+                    nama = menu.nama,
+                    kategori = menu.kategori,
+                    hargaJual = 18000L,
+                    isProdukJadi = true,
+                    stokLangsung = 3.0,
+                    updatedAt = menu.updatedAt - 1_000L
+                )
+            )
+        )
+        assertFalse(
+            repository.handleRealtimeBahanUpdate(
+                BahanBakuSyncDto(
+                    id = "remote-bahan-1",
+                    userId = userId,
+                    localId = bahan.id,
+                    nama = bahan.nama,
+                    satuan = "gram",
+                    stok = 50.0,
+                    hargaModalPerSatuan = 200.0,
+                    updatedAt = bahan.updatedAt
+                )
+            )
+        )
+
+        // Newer synced realtime payload must apply cleanly
+        assertTrue(
+            repository.handleRealtimeMenuUpdate(
+                MenuSyncDto(
+                    id = menu.cloudId,
+                    cloudId = menu.cloudId,
+                    userId = userId,
+                    localId = menuId,
+                    nama = menu.nama,
+                    kategori = menu.kategori,
+                    hargaJual = 20000L,
+                    isProdukJadi = true,
+                    stokLangsung = 8.0,
+                    updatedAt = menu.updatedAt + 60_000L
+                )
+            )
+        )
+        assertTrue(
+            repository.handleRealtimeBahanUpdate(
+                BahanBakuSyncDto(
+                    id = "remote-bahan-1",
+                    userId = userId,
+                    localId = bahan.id,
+                    nama = bahan.nama,
+                    satuan = "gram",
+                    stok = 350.0,
+                    hargaModalPerSatuan = 210.0,
+                    updatedAt = bahan.updatedAt + 60_000L
+                )
+            )
+        )
+
+        assertEquals(8.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertEquals(20000L, db.menuDao().getMenuById(menuId)!!.hargaJual)
+        assertEquals(350.0, db.bahanBakuDao().getBahanById(bahan.id)!!.stok, 1e-6)
+        assertEquals(210.0, db.bahanBakuDao().getBahanById(bahan.id)!!.hargaModalPerSatuan, 1e-6)
+    }
+}

@@ -1373,11 +1373,19 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun resetDataTransaksi() {
         viewModelScope.launch {
             draftState.update { it.copy(isResetting = true) }
-            repository.clearAllTransaksiData()
+            val result = repository.clearAllTransaksiData()
+            val message = result.fold(
+                onSuccess = {
+                    "Seluruh riwayat transaksi, kas kecil, waste, dan hold order berhasil dihapus."
+                },
+                onFailure = { err ->
+                    "Riwayat transaksi lokal dihapus, namun reset cloud tertunda (${err.message ?: "periksa koneksi"})."
+                }
+            )
             draftState.update {
                 it.copy(
                     isResetting = false,
-                    feedbackMessage = "Seluruh riwayat transaksi, kas kecil, waste, dan hold order berhasil dihapus."
+                    feedbackMessage = message
                 )
             }
         }
@@ -1394,13 +1402,21 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                     runCatching { it.delete() }
                 }
             }
-            repository.resetAllDatabase()
+            val result = repository.resetAllDatabase()
+            val message = result.fold(
+                onSuccess = {
+                    "Semua data & item berhasil dihapus tanpa mengeluarkan akun."
+                },
+                onFailure = { err ->
+                    "Data lokal berhasil direset tanpa logout, namun penghapusan cloud tertunda (${err.message ?: "periksa koneksi"})."
+                }
+            )
             draftState.update {
                 it.copy(
                     editedPengaturan = null,
                     newKategoriInput = "",
                     isResetting = false,
-                    feedbackMessage = "Database berhasil direset ke pengaturan & data awal."
+                    feedbackMessage = message
                 )
             }
         }

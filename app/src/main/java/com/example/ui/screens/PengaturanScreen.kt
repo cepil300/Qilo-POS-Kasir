@@ -5296,7 +5296,7 @@ private fun ResetDataPanel(
             containerColor = CanvasWhite,
             title = { Text("Reset Seluruh Database?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("PERINGATAN: Semua transaksi, menu buatan sendiri, bahan baku, kategori, dan pengaturan struk akan dihapus dan dikembalikan ke data awal.")
+                Text("PERINGATAN: Semua transaksi, menu, add-on, bahan baku, kategori khusus, karyawan, dan pengaturan struk akan dihapus permanen. Akun Anda tetap login.")
             },
             confirmButton = {
                 Button(
