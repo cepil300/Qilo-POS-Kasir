@@ -21,7 +21,7 @@ android {
     versionName = "1.0.23"
 
     buildConfigField("String", "SUPABASE_URL", "\"https://rlroqjbuhqgiifszoutz.supabase.co\"")
-    buildConfigField("String", "SUPABASE_ANON_KEY", "\"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJscm9xamJ1aHFnaWlmc3pvdXR6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYwODE3OTgsImV4cCI6MjExMTY1Nzc5OH0.6DBM0D25-3onaILhnossbEwHL73hPha-2xjX9VA5GWs\"")
+    buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_oYhmkOP8FRqBgl71hy-aVg_sAaN7yXG\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
