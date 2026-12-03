@@ -45,7 +45,7 @@ enum class PengaturanPage(val title: String) {
     TAMPILAN("Tampilan"),
     KATEGORI("Kategori Menu"),
     STRUK("Pengaturan Struk"),
-    PEMBAYARAN_PAJAK("Pajak, Service & QRIS"),
+    PEMBAYARAN_PAJAK("Pembayaran"),
     NOTIFIKASI("Notifikasi"),
     RIWAYAT_BACKUP("Backup"),
     RESTORE_DATA("Restore Data"),
@@ -1049,7 +1049,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                         "Gambar QRIS disimpan, namun isi QR bukan standar QRIS EMVCo (${validation?.errorMessage ?: "format tidak dikenal"})."
                     }
                     else -> {
-                        "Gambar QRIS disimpan (mode statis). QR tidak terbaca otomatis—Anda dapat menempel string QRIS di bawah."
+                        "Gambar QRIS disimpan (mode statis)."
                     }
                 }
                 draftState.update {
@@ -1125,13 +1125,13 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             if (oldPath.isNotBlank()) {
                 withContext(Dispatchers.IO) { runCatching { File(oldPath).delete() } }
             }
-            val updated = basePengaturan.copy(qrisImagePath = "")
+            val updated = basePengaturan.copy(qrisImagePath = "", qrisStaticPayload = "")
             autoSaveJob?.cancel()
             repository.saveUserPengaturan(updated)
             draftState.update {
                 it.copy(
                     editedPengaturan = null,
-                    feedbackMessage = "Gambar QRIS toko dihapus."
+                    feedbackMessage = "QRIS toko dihapus."
                 )
             }
         }

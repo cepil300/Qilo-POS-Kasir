@@ -278,7 +278,7 @@ private fun PengaturanPage.toQiloGroup(): QiloSettingsGroup = when (this) {
 private fun PengaturanPage.shortTabLabel(): String = when (this) {
     PengaturanPage.PROFIL_TOKO -> "Profil Toko"
     PengaturanPage.STRUK -> "Struk & Logo"
-    PengaturanPage.PEMBAYARAN_PAJAK -> "Pajak & QRIS"
+    PengaturanPage.PEMBAYARAN_PAJAK -> "Pembayaran"
     PengaturanPage.KATEGORI -> "Kategori Menu"
     PengaturanPage.PERANGKAT -> "Printer Bluetooth"
     PengaturanPage.KARYAWAN_PIN -> "Karyawan & PIN"
@@ -1219,7 +1219,7 @@ private fun PortraitSettingsOverview(
             "Pemilik: ${p.resolvedNamaPemilik()} • PIN Pemilik belum dibuat"
         }
         PengaturanPage.MODE_SHIFT -> if (p.shiftUseModalAwal) "Menggunakan modal awal" else "Tanpa modal awal"
-        PengaturanPage.PEMBAYARAN_PAJAK -> "Pajak ${formatPercentDisplay(p.pajakPersen)}% • Service ${formatPercentDisplay(p.serviceChargePersen)}%"
+        PengaturanPage.PEMBAYARAN_PAJAK -> "QRIS • Pajak ${formatPercentDisplay(p.pajakPersen)}% • Service ${formatPercentDisplay(p.serviceChargePersen)}%"
         PengaturanPage.STRUK -> "Logo, header, footer & live preview"
         PengaturanPage.PERANGKAT -> p.defaultPrinterName.ifBlank { "Pilih printer thermal 58mm" }
         PengaturanPage.NOTIFIKASI -> if (p.notifStokMenipis) "Peringatan stok menipis aktif" else "Nonaktif"
@@ -4740,17 +4740,8 @@ private fun PembayaranPajakPanel(
         }
     }
 
-    var qrisPayloadInput by remember { mutableStateOf(p.qrisStaticPayload) }
-    LaunchedEffect(p.qrisStaticPayload) {
-        if (qrisPayloadInput != p.qrisStaticPayload) {
-            qrisPayloadInput = p.qrisStaticPayload
-        }
-    }
     val savedPayloadValidation = remember(p.qrisStaticPayload) {
         if (p.qrisStaticPayload.isBlank()) null else QrisDynamicGenerator.validatePayload(p.qrisStaticPayload)
-    }
-    val draftPayloadValidation = remember(qrisPayloadInput) {
-        if (qrisPayloadInput.isBlank()) null else QrisDynamicGenerator.validatePayload(qrisPayloadInput)
     }
     val generatedPayloadPreviewBitmap = remember(p.qrisStaticPayload, savedPayloadValidation) {
         if (savedPayloadValidation?.isValid == true) {
@@ -4782,7 +4773,7 @@ private fun PembayaranPajakPanel(
             QiloCardHeader(
                 icon = Icons.Outlined.QrCode2,
                 title = "QRIS Statis & Konversi Dinamis",
-                subtitle = "Unggah gambar QRIS atau tempel payload agar nominal terisi otomatis saat checkout"
+                subtitle = "Unggah gambar QRIS agar nominal terisi otomatis saat checkout"
             )
 
             Surface(
@@ -4860,7 +4851,7 @@ private fun PembayaranPajakPanel(
                                 modifier = Modifier.size(44.dp)
                             )
                             Text(
-                                text = "Belum ada gambar atau payload QRIS",
+                                text = "Belum ada gambar QRIS",
                                 fontSize = 13.sp,
                                 color = InkMuted,
                                 fontWeight = FontWeight.Medium
@@ -4894,114 +4885,17 @@ private fun PembayaranPajakPanel(
                     } else {
                         Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (qrisBitmap == null) "Upload & Baca QRIS" else "Ganti Gambar QRIS")
+                        Text(if (previewBitmap == null) "Upload & Baca QRIS" else "Ganti Gambar QRIS")
                     }
                 }
 
-                if (qrisBitmap != null) {
+                if (qrisBitmap != null || p.qrisStaticPayload.isNotBlank()) {
                     TextButton(
                         onClick = { viewModel.removeQris(context) },
                         enabled = !uiState.isSavingQris,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("remove_qris_button")
-                    ) {
-                        Text("Hapus Gambar", color = TerracottaRed, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Text(
-                text = "String Payload QRIS Statis (EMVCo)",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = InkDark
-            )
-
-            OutlinedTextField(
-                value = qrisPayloadInput,
-                onValueChange = { qrisPayloadInput = it },
-                label = { Text("Payload QRIS (000201...)") },
-                placeholder = { Text("Otomatis terisi dari gambar atau tempel manual") },
-                minLines = 2,
-                maxLines = 4,
-                isError = qrisPayloadInput.isNotBlank() && draftPayloadValidation?.isValid == false,
-                textStyle = androidx.compose.ui.text.TextStyle(
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 12.sp
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("qris_static_payload_input")
-            )
-
-            when {
-                qrisPayloadInput.isBlank() -> {
-                    Text(
-                        text = "Tip: Saat mengunggah gambar QRIS di atas, sistem otomatis membaca string EMVCo untuk mengaktifkan nominal dinamis.",
-                        fontSize = 11.sp,
-                        color = InkMuted
-                    )
-                }
-                draftPayloadValidation?.isValid == true -> {
-                    val infoSuffix = listOfNotNull(
-                        draftPayloadValidation.merchantName,
-                        draftPayloadValidation.merchantCity
-                    ).joinToString(" • ")
-                    Text(
-                        text = if (infoSuffix.isNotBlank()) {
-                            "Valid EMVCo QRIS • CRC-16 OK ($infoSuffix)"
-                        } else {
-                            "Valid EMVCo QRIS • Checksum CRC-16 cocok"
-                        },
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = EmeraldPrimary
-                    )
-                }
-                else -> {
-                    Text(
-                        text = draftPayloadValidation?.errorMessage ?: "Format QRIS tidak valid.",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = TerracottaRed
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = { viewModel.saveQrisStaticPayload(qrisPayloadInput) },
-                    enabled = qrisPayloadInput.isNotBlank() && draftPayloadValidation?.isValid == true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("save_qris_payload_button")
-                ) {
-                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Simpan Payload QRIS", fontWeight = FontWeight.Bold)
-                }
-
-                if (p.qrisStaticPayload.isNotBlank() || qrisPayloadInput.isNotBlank()) {
-                    TextButton(
-                        onClick = {
-                            qrisPayloadInput = ""
-                            if (p.qrisStaticPayload.isNotBlank()) {
-                                viewModel.clearQrisStaticPayload()
-                            }
-                        },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("clear_qris_payload_button")
                     ) {
                         Text("Hapus", color = TerracottaRed, fontWeight = FontWeight.SemiBold)
                     }
@@ -5018,16 +4912,16 @@ private fun PembayaranPajakPanel(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         if (isPortrait) {
-            TaxServiceCard()
             QrisCard()
+            TaxServiceCard()
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                TaxServiceCard(modifier = Modifier.weight(0.54f))
-                QrisCard(modifier = Modifier.weight(0.46f))
+                QrisCard(modifier = Modifier.weight(0.48f))
+                TaxServiceCard(modifier = Modifier.weight(0.52f))
             }
         }
     }
