@@ -67,6 +67,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.ShiftKasir
 import com.example.data.local.entity.ShiftLiveSummary
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -391,6 +394,8 @@ fun BukaShiftDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = {
             Row(
@@ -524,6 +529,8 @@ fun TutupShiftDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = {
             Row(
@@ -668,6 +675,8 @@ fun TutupShiftResultDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = {
             Row(
@@ -857,6 +866,7 @@ fun ShiftHistorySheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = QiloResponsiveTokens.DialogWideMaxWidth,
         containerColor = CanvasWhite,
         modifier = Modifier.testTag("shift_history_sheet")
     ) {

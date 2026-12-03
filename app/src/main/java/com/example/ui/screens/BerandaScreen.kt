@@ -88,6 +88,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.PosNavTab
 import com.example.R
+import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
@@ -206,53 +210,61 @@ fun BerandaScreen(
 
                 if (uiState.negativeStockWarnings.isNotEmpty()) {
                     item(key = "beranda_negative_stock_warning") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = if (isPortrait) 16.dp else 20.dp),
-                            contentAlignment = if (uiState.isKaryawanMode) Alignment.TopCenter else Alignment.CenterStart
+                        CenteredMaxWidthContainer(
+                            maxWidth = QiloResponsiveTokens.MainContentMaxWidth,
+                            modifier = Modifier.padding(horizontal = if (isPortrait) 16.dp else 20.dp)
                         ) {
-                            NegativeStockWarningCard(
-                                items = uiState.negativeStockWarnings,
-                                actionLabel = "Cek Stok",
-                                onActionClick = { onNavigateTab(PosNavTab.STOK) },
-                                modifier = if (uiState.isKaryawanMode) {
-                                    Modifier.widthIn(max = 600.dp)
-                                } else {
-                                    Modifier.fillMaxWidth()
-                                }
-                            )
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = if (uiState.isKaryawanMode) Alignment.TopCenter else Alignment.CenterStart
+                            ) {
+                                NegativeStockWarningCard(
+                                    items = uiState.negativeStockWarnings,
+                                    actionLabel = "Cek Stok",
+                                    onActionClick = { onNavigateTab(PosNavTab.STOK) },
+                                    modifier = if (uiState.isKaryawanMode) {
+                                        Modifier.widthIn(max = 600.dp)
+                                    } else {
+                                        Modifier.fillMaxWidth()
+                                    }
+                                )
+                            }
                         }
                     }
                 }
 
                 if (uiState.isKaryawanMode) {
                     item {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = if (isPortrait) 16.dp else 20.dp),
-                            contentAlignment = Alignment.TopCenter
+                        CenteredMaxWidthContainer(
+                            maxWidth = QiloResponsiveTokens.MainContentMaxWidth,
+                            modifier = Modifier.padding(horizontal = if (isPortrait) 16.dp else 20.dp)
                         ) {
-                            ShiftDashboardCard(
-                                shiftSummary = uiState.shiftSummary,
-                                isKaryawanMode = true,
-                                useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
-                                onBukaShiftClick = { showBukaShiftDialog = true },
-                                onTutupShiftClick = { showTutupShiftDialog = true },
-                                onHistoryClick = {},
-                                modifier = Modifier.widthIn(max = 600.dp)
-                            )
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                ShiftDashboardCard(
+                                    shiftSummary = uiState.shiftSummary,
+                                    isKaryawanMode = true,
+                                    useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
+                                    onBukaShiftClick = { showBukaShiftDialog = true },
+                                    onTutupShiftClick = { showTutupShiftDialog = true },
+                                    onHistoryClick = {},
+                                    modifier = Modifier.widthIn(max = 600.dp)
+                                )
+                            }
                         }
                     }
                 } else if (isPortrait) {
                     item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                        CenteredMaxWidthContainer(
+                            maxWidth = QiloResponsiveTokens.MainContentMaxWidth,
+                            modifier = Modifier.padding(horizontal = 16.dp)
                         ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
                             RingkasanHariIniSection(uiState = uiState, columns = 2)
                             OmzetBulanIniCard(
                                 uiState = uiState,
@@ -302,75 +314,79 @@ fun BerandaScreen(
                                 aktivitas = uiState.aktivitasTerakhir,
                                 onSeeAllClick = { onNavigateTab(PosNavTab.HISTORI) }
                             )
+                            }
                         }
                     }
                 } else {
                     item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
-                            verticalAlignment = Alignment.Top
+                        CenteredMaxWidthContainer(
+                            maxWidth = QiloResponsiveTokens.MainContentMaxWidth,
+                            modifier = Modifier.padding(horizontal = 20.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.weight(1.05f),
-                                verticalArrangement = Arrangement.spacedBy(18.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                verticalAlignment = Alignment.Top
                             ) {
-                                RingkasanHariIniSection(uiState = uiState, columns = 2)
-                                OmzetBulanIniCard(
-                                    uiState = uiState,
-                                    onClick = onOpenMonthlyOmzetReport
-                                )
-                                ShiftDashboardCard(
-                                    shiftSummary = uiState.shiftSummary,
-                                    isKaryawanMode = false,
-                                    useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
-                                    onBukaShiftClick = { showBukaShiftDialog = true },
-                                    onTutupShiftClick = { showTutupShiftDialog = true },
-                                    onHistoryClick = { showShiftHistorySheet = true }
-                                )
-                                WebDashboardButton(
-                                    accentThemeCode = uiState.pengaturanToko.accentTheme,
-                                    onClick = openWebDashboard
-                                )
-                            }
-                            Column(
-                                modifier = Modifier.weight(0.95f),
-                                verticalArrangement = Arrangement.spacedBy(18.dp)
-                            ) {
-                                CashflowProportionCard(
-                                    summary = FinancialSummary(
-                                        omzetKotor = uiState.penjualanHariIni,
-                                        omzetTunai = uiState.omzetTunaiHariIni,
-                                        omzetQris = uiState.omzetQrisHariIni,
-                                        totalKasKecil = uiState.pengeluaranHariIni,
-                                        totalKasKecilCash = uiState.pengeluaranCashHariIni,
-                                        totalKasKecilQris = uiState.pengeluaranQrisHariIni,
-                                        arusKasBersih = uiState.arusKasBersihHariIni,
-                                        estimasiTunaiDiLaci = uiState.estimasiTunaiDiLaci
-                                    ),
-                                    isExpanded = isCashflowExpanded,
-                                    onToggleExpand = { isCashflowExpanded = !isCashflowExpanded },
-                                    onInfoClick = { showCashflowInfoDialog = true },
-                                    title = "Siklus Kas"
-                                )
-                                PenjualanMenuCard(
-                                    penjualanMenuUrut = uiState.penjualanMenuUrut,
-                                    menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
-                                    menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
-                                    onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
-                                        { showPenjualanMenuSheet = true }
-                                    } else {
-                                        null
-                                    },
-                                    headerTestTag = "beranda_penjualan_menu_header",
-                                    subtitle = "Hari ini"
-                                )
-                                AktivitasTerakhirSection(
-                                    aktivitas = uiState.aktivitasTerakhir,
-                                    onSeeAllClick = { onNavigateTab(PosNavTab.HISTORI) }
-                                )
+                                Column(
+                                    modifier = Modifier.weight(1.05f),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    RingkasanHariIniSection(uiState = uiState, columns = 2)
+                                    OmzetBulanIniCard(
+                                        uiState = uiState,
+                                        onClick = onOpenMonthlyOmzetReport
+                                    )
+                                    ShiftDashboardCard(
+                                        shiftSummary = uiState.shiftSummary,
+                                        isKaryawanMode = false,
+                                        useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
+                                        onBukaShiftClick = { showBukaShiftDialog = true },
+                                        onTutupShiftClick = { showTutupShiftDialog = true },
+                                        onHistoryClick = { showShiftHistorySheet = true }
+                                    )
+                                    WebDashboardButton(
+                                        accentThemeCode = uiState.pengaturanToko.accentTheme,
+                                        onClick = openWebDashboard
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(0.95f),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    CashflowProportionCard(
+                                        summary = FinancialSummary(
+                                            omzetKotor = uiState.penjualanHariIni,
+                                            omzetTunai = uiState.omzetTunaiHariIni,
+                                            omzetQris = uiState.omzetQrisHariIni,
+                                            totalKasKecil = uiState.pengeluaranHariIni,
+                                            totalKasKecilCash = uiState.pengeluaranCashHariIni,
+                                            totalKasKecilQris = uiState.pengeluaranQrisHariIni,
+                                            arusKasBersih = uiState.arusKasBersihHariIni,
+                                            estimasiTunaiDiLaci = uiState.estimasiTunaiDiLaci
+                                        ),
+                                        isExpanded = isCashflowExpanded,
+                                        onToggleExpand = { isCashflowExpanded = !isCashflowExpanded },
+                                        onInfoClick = { showCashflowInfoDialog = true },
+                                        title = "Siklus Kas"
+                                    )
+                                    PenjualanMenuCard(
+                                        penjualanMenuUrut = uiState.penjualanMenuUrut,
+                                        menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
+                                        menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
+                                        onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                                            { showPenjualanMenuSheet = true }
+                                        } else {
+                                            null
+                                        },
+                                        headerTestTag = "beranda_penjualan_menu_header",
+                                        subtitle = "Hari ini"
+                                    )
+                                    AktivitasTerakhirSection(
+                                        aktivitas = uiState.aktivitasTerakhir,
+                                        onSeeAllClick = { onNavigateTab(PosNavTab.HISTORI) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -382,6 +398,8 @@ fun BerandaScreen(
     if (showCashflowInfoDialog) {
         AlertDialog(
             onDismissRequest = { showCashflowInfoDialog = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = {
                 Text(
@@ -522,9 +540,10 @@ private fun BerandaHeroHeader(
             .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -712,6 +731,7 @@ private fun BerandaHeroHeader(
                     }
                 }
             }
+        }
         }
     }
 }

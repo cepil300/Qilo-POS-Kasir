@@ -91,6 +91,10 @@ import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -263,6 +267,7 @@ fun HistoriScreen(
             ModalBottomSheet(
                 onDismissRequest = { showPortraitReceiptSheet = false },
                 sheetState = sheetState,
+                sheetMaxWidth = QiloResponsiveTokens.BottomSheetMaxWidth,
                 containerColor = CardSurfaceLight
             ) {
                 Column(
@@ -463,13 +468,14 @@ private fun LaporanEditorialHeader(
         color = CanvasWhite,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
             Text(
                 text = "Buku Laporan",
                 fontSize = 21.sp,
@@ -529,6 +535,7 @@ private fun LaporanEditorialHeader(
                 }
             }
         }
+        }
     }
 }
 
@@ -548,11 +555,12 @@ private fun LaporanUnderlineTabs(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-            ) {
+            CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                ) {
                 visibleTabs.forEach { tab ->
                     val isSelected = selectedTab == tab
                     val tabIcon = when (tab) {
@@ -598,6 +606,7 @@ private fun LaporanUnderlineTabs(
                                 .background(if (isSelected) EmeraldPrimary else Color.Transparent)
                         )
                     }
+                    }
                 }
             }
             HorizontalDivider(color = BorderLight)
@@ -618,13 +627,14 @@ private fun LaporanPeriodControlRow(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 Box(modifier = Modifier.weight(1f, fill = false)) {
                     Surface(
                         onClick = { if (!uiState.isKaryawanMode) periodMenuExpanded = true },
@@ -730,6 +740,7 @@ private fun LaporanPeriodControlRow(
                     }
                 }
             }
+            }
             HorizontalDivider(color = BorderLight.copy(alpha = 0.85f))
         }
     }
@@ -747,10 +758,11 @@ private fun RiwayatDetailContent(
     onVoidTransaksi: (TransaksiWithDetails) -> Unit
 ) {
     if (isPortrait) {
-        Box(
+        CenteredMaxWidthContainer(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(12.dp)
+                .padding(12.dp),
+            maxWidth = QiloResponsiveTokens.MainContentMaxWidth
         ) {
             HistoriListCard(
                 uiState = uiState,
@@ -761,12 +773,16 @@ private fun RiwayatDetailContent(
             )
         }
     } else {
-        Row(
+        CenteredMaxWidthContainer(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            maxWidth = QiloResponsiveTokens.MainContentMaxWidth
         ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             HistoriListCard(
                 uiState = uiState,
                 onSelectTab = onSelectTab,
@@ -867,6 +883,7 @@ private fun RiwayatDetailContent(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1530,6 +1547,8 @@ private fun CatatKasKecilDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = { Text("Catat Pengeluaran Kas Kecil", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
@@ -1653,6 +1672,8 @@ private fun VoidTransaksiDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         icon = {
             Icon(

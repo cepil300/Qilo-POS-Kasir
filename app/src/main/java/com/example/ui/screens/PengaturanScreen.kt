@@ -159,6 +159,11 @@ import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloBoundedWidth
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
@@ -420,21 +425,24 @@ fun PengaturanScreen(
                     )
 
                     if (activePage == null) {
-                        PortraitSettingsOverview(
-                            uiState = uiState,
-                            onSelectPage = { page -> openPageWithPinGate(page, null) },
-                            onShowFeedback = viewModel::showFeedback,
-                            onRequestExitApp = { showExitConfirmDialog = true },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                        )
+                        CenteredMaxWidthContainer(
+                            modifier = Modifier.weight(1f),
+                            maxWidth = QiloResponsiveTokens.MainContentMaxWidth
+                        ) {
+                            PortraitSettingsOverview(
+                                uiState = uiState,
+                                onSelectPage = { page -> openPageWithPinGate(page, null) },
+                                onShowFeedback = viewModel::showFeedback,
+                                onRequestExitApp = { showExitConfirmDialog = true },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     } else {
-                        Box(
+                        CenteredMaxWidthContainer(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth()
-                                .background(SubtleGrayBg)
+                                .background(SubtleGrayBg),
+                            maxWidth = QiloResponsiveTokens.MainContentMaxWidth
                         ) {
                             PengaturanDetailHost(
                                 page = activePage,
@@ -449,6 +457,7 @@ fun PengaturanScreen(
             } else {
                 val activePage = uiState.activePage ?: PengaturanPage.PROFIL_TOKO
                 val activeGroup = activePage.toQiloGroup()
+                val sidebarWidth = (maxWidth * 0.28f).coerceIn(240.dp, 300.dp)
 
                 BackHandler(
                     enabled = activePage == PengaturanPage.KARYAWAN_PIN && uiState.karyawanPinSubPage != null
@@ -470,7 +479,7 @@ fun PengaturanScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        // Panel Kiri (~30%): Identitas Toko/Akun + 4 Tab Kategori Vertikal
+                        // Panel Kiri: Identitas Toko/Akun + 4 Tab Kategori Vertikal (lebar terjaga 240-300dp)
                         LandscapeCategorySidebar(
                             uiState = uiState,
                             activeGroup = activeGroup,
@@ -478,7 +487,7 @@ fun PengaturanScreen(
                             onShowFeedback = viewModel::showFeedback,
                             onRequestExitApp = { showExitConfirmDialog = true },
                             modifier = Modifier
-                                .weight(0.30f)
+                                .width(sidebarWidth)
                                 .fillMaxHeight()
                         )
 
@@ -487,10 +496,10 @@ fun PengaturanScreen(
                             thickness = 1.dp
                         )
 
-                        // Panel Kanan (~70%): Detail Header + Sub-Tab Pills + Kanvas Konten Modular
+                        // Panel Kanan: Detail Header + Sub-Tab Pills + Kanvas Konten Modular terpusat (max 960dp)
                         Column(
                             modifier = Modifier
-                                .weight(0.70f)
+                                .weight(1f)
                                 .fillMaxHeight()
                                 .background(SubtleGrayBg)
                         ) {
@@ -500,10 +509,11 @@ fun PengaturanScreen(
                                 onSelectSubPage = { page -> openPageWithPinGate(page, activePage) }
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-                            Box(
+                            CenteredMaxWidthContainer(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxWidth()
+                                    .fillMaxWidth(),
+                                maxWidth = QiloResponsiveTokens.MainContentMaxWidth
                             ) {
                                 PengaturanDetailHost(
                                     page = activePage,
@@ -524,6 +534,8 @@ fun PengaturanScreen(
         if (!p.hasOwnerPin()) {
             AlertDialog(
                 onDismissRequest = { showResetPinDialog = false },
+                properties = QiloDialogProperties,
+                modifier = Modifier.qiloDialogBounds(480.dp),
                 containerColor = CanvasWhite,
                 title = { Text("PIN Pemilik Diperlukan", fontWeight = FontWeight.Bold) },
                 text = {
@@ -550,6 +562,8 @@ fun PengaturanScreen(
             val expectedPinLength = p.ownerPin.length.coerceIn(5, 6)
             AlertDialog(
                 onDismissRequest = { showResetPinDialog = false },
+                properties = QiloDialogProperties,
+                modifier = Modifier.qiloDialogBounds(480.dp),
                 containerColor = CanvasWhite,
                 title = {
                     Row(
@@ -635,6 +649,8 @@ fun PengaturanScreen(
     if (showExitConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showExitConfirmDialog = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Keluar dari Qilo?", fontWeight = FontWeight.Bold) },
             text = {
@@ -1083,12 +1099,13 @@ private fun DetailPaneHeader(
         color = CanvasWhite,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+        CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1189,6 +1206,7 @@ private fun DetailPaneHeader(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1956,6 +1974,8 @@ private fun CloudSyncPanel(
     if (showConfirmLogout) {
         AlertDialog(
             onDismissRequest = { showConfirmLogout = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Logout Akun Toko?", fontWeight = FontWeight.Bold) },
             text = {
@@ -2065,6 +2085,8 @@ private fun ChangeUsernameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = {
             Row(
@@ -2227,6 +2249,8 @@ private fun ChangeEmailDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = {
             Row(
@@ -2394,6 +2418,8 @@ private fun ChangePasswordDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = {
             Row(
@@ -3872,6 +3898,8 @@ private fun RiwayatBackupPanel(
     pendingRestore?.let { backup ->
         AlertDialog(
             onDismissRequest = { pendingRestore = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Pulihkan Database?", fontWeight = FontWeight.Bold) },
             text = {
@@ -4166,6 +4194,8 @@ private fun KategoriManagementPanel(
         var editName by remember(kat.id) { mutableStateOf(kat.nama) }
         AlertDialog(
             onDismissRequest = { editingKategori = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Ubah Nama Kategori", fontWeight = FontWeight.Bold) },
             text = {
@@ -4196,6 +4226,8 @@ private fun KategoriManagementPanel(
     deletingKategori?.let { kat ->
         AlertDialog(
             onDismissRequest = { deletingKategori = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Hapus Kategori '${kat.nama}'?", fontWeight = FontWeight.Bold) },
             text = { Text("Kategori akan dihapus dari daftar filter kasir dan formulir menu.") },
@@ -5270,6 +5302,8 @@ private fun ResetDataPanel(
     if (showResetTransaksiConfirm) {
         AlertDialog(
             onDismissRequest = { showResetTransaksiConfirm = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Reset Data Transaksi?", fontWeight = FontWeight.Bold) },
             text = {
@@ -5293,6 +5327,8 @@ private fun ResetDataPanel(
     if (showResetAllConfirm) {
         AlertDialog(
             onDismissRequest = { showResetAllConfirm = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Reset Seluruh Database?", fontWeight = FontWeight.Bold) },
             text = {
@@ -6111,6 +6147,8 @@ private fun KaryawanPinSubPanel(
     editPinTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { editPinTarget = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Ubah PIN ${target.nama}", fontWeight = FontWeight.Bold) },
             text = {
@@ -6150,6 +6188,8 @@ private fun KaryawanPinSubPanel(
     deleteKaryawanTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteKaryawanTarget = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Hapus Karyawan?", fontWeight = FontWeight.Bold) },
             text = { Text("Karyawan '${target.nama}' akan dihapus dari daftar kasir.") },

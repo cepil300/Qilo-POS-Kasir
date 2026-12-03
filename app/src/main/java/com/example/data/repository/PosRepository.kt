@@ -104,10 +104,13 @@ class PosRepository(
     private val karyawanDao: KaryawanDao,
     private val shiftDao: ShiftDao,
     private val resetAllDatabaseAction: suspend () -> Unit = {},
-    val deviceId: String = DeviceIdentityManager.getOrCreateDeviceId()
+    val deviceId: String = DeviceIdentityManager.getOrCreateDeviceId(),
+    private val connectivityCheck: (() -> Boolean)? = null
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingMenuPushUpdatedAt = ConcurrentHashMap<Long, Long>()
+    private val inFlightMenuUploads = ConcurrentHashMap<Long, AtomicInteger>()
+    private val inFlightBahanUploads = ConcurrentHashMap<Long, AtomicInteger>()
     private val activeSyncCounter = AtomicInteger(0)
     private val _isSyncingCloud = MutableStateFlow(false)
     val isSyncingCloudFlow: StateFlow<Boolean> = _isSyncingCloud.asStateFlow()
@@ -151,6 +154,48 @@ class PosRepository(
     internal var pendingFlushOverrideForTest: (suspend (userId: String) -> Result<Int>)? = null
 
     @Volatile
+    internal var isOnlineOverrideForTest: (() -> Boolean)? = null
+
+    fun isDeviceOnline(): Boolean =
+        isOnlineOverrideForTest?.invoke() ?: connectivityCheck?.invoke() ?: true
+
+    fun beginMenuUpload(menuId: Long) {
+        if (menuId <= 0L) return
+        inFlightMenuUploads.computeIfAbsent(menuId) { AtomicInteger(0) }.incrementAndGet()
+    }
+
+    fun endMenuUpload(menuId: Long) {
+        if (menuId <= 0L) return
+        val counter = inFlightMenuUploads[menuId] ?: return
+        if (counter.decrementAndGet() <= 0) {
+            inFlightMenuUploads.remove(menuId, counter)
+        }
+    }
+
+    fun isMenuUploading(menuId: Long): Boolean {
+        if (menuId <= 0L) return false
+        return (inFlightMenuUploads[menuId]?.get() ?: 0) > 0
+    }
+
+    fun beginBahanUpload(bahanId: Long) {
+        if (bahanId <= 0L) return
+        inFlightBahanUploads.computeIfAbsent(bahanId) { AtomicInteger(0) }.incrementAndGet()
+    }
+
+    fun endBahanUpload(bahanId: Long) {
+        if (bahanId <= 0L) return
+        val counter = inFlightBahanUploads[bahanId] ?: return
+        if (counter.decrementAndGet() <= 0) {
+            inFlightBahanUploads.remove(bahanId, counter)
+        }
+    }
+
+    fun isBahanUploading(bahanId: Long): Boolean {
+        if (bahanId <= 0L) return false
+        return (inFlightBahanUploads[bahanId]?.get() ?: 0) > 0
+    }
+
+    @Volatile
     private var cachedCloudUserId: String = ""
 
     private fun isCloudLinkedUserId(userId: String): Boolean {
@@ -173,11 +218,12 @@ class PosRepository(
         updatedAt: Long,
         unconfirmedOnServer: Boolean = false,
         userId: String = "",
-        cloudId: String = ""
+        cloudId: String = "",
+        needsFullRowUpsert: Boolean = true
     ) {
         if (menuId <= 0L) return
         val safeUpdatedAt = updatedAt.coerceAtLeast(1L)
-        pendingMenuPushUpdatedAt[menuId] = safeUpdatedAt
+        pendingMenuPushUpdatedAt[menuId] = maxOf(safeUpdatedAt, pendingMenuPushUpdatedAt[menuId] ?: 0L)
         val resolvedUid = resolveCloudUserId(userId)
         if (isCloudLinkedUserId(resolvedUid)) {
             PendingSyncStore.markPending(
@@ -187,7 +233,7 @@ class PosRepository(
                 cloudId = cloudId,
                 updatedAt = safeUpdatedAt,
                 unconfirmedOnServer = unconfirmedOnServer,
-                needsFullRowUpsert = true
+                needsFullRowUpsert = needsFullRowUpsert
             )
         }
     }
@@ -228,7 +274,8 @@ class PosRepository(
         bahanId: Long,
         updatedAt: Long,
         unconfirmedOnServer: Boolean = false,
-        userId: String = ""
+        userId: String = "",
+        needsFullRowUpsert: Boolean = true
     ) {
         if (bahanId <= 0L) return
         val resolvedUid = resolveCloudUserId(userId)
@@ -239,7 +286,7 @@ class PosRepository(
                 localId = bahanId,
                 updatedAt = updatedAt.coerceAtLeast(1L),
                 unconfirmedOnServer = unconfirmedOnServer,
-                needsFullRowUpsert = true
+                needsFullRowUpsert = needsFullRowUpsert
             )
         }
     }
@@ -284,7 +331,8 @@ class PosRepository(
         return pengaturan.userId.isNotBlank() &&
             !pengaturan.userId.startsWith("local-skip") &&
             pengaturan.autoSyncEnabled &&
-            SupabaseManager.isConfigured()
+            SupabaseManager.isConfigured() &&
+            isDeviceOnline()
     }
 
     private fun activeCashierName(pengaturan: PengaturanToko): String {
@@ -300,7 +348,7 @@ class PosRepository(
         syncScope.launch {
             val pengaturan = getPengaturanOnce()
             if (isAutoSyncEligible(pengaturan)) {
-                SupabaseManager.pushBahanStock(pengaturan.userId, bahanList)
+                SupabaseManager.pushBahanStock(pengaturan.userId, bahanList, repository = this@PosRepository)
             }
         }
     }
@@ -358,16 +406,7 @@ class PosRepository(
         }
         if (isAutoSyncEligible(pengaturan)) {
             syncScope.launch {
-                if (existedBefore) {
-                    SupabaseManager.adjustBahanStockDeltas(
-                        repository = this@PosRepository,
-                        userId = pengaturan.userId,
-                        bahanList = listOf(savedBahan),
-                        deltasByBahanId = mapOf(savedBahan.id to jumlahStok)
-                    )
-                } else {
-                    SupabaseManager.pushBahanStock(pengaturan.userId, listOf(savedBahan))
-                }
+                SupabaseManager.pushBahanStock(pengaturan.userId, listOf(savedBahan), repository = this@PosRepository)
                 val newLogs = bahanBakuDao.getLogStokSinceOnce(savedBahan.updatedAt)
                     .filter { it.itemId == savedBahan.id && !it.kategoriItem.contains("Produk", ignoreCase = true) }
                 if (newLogs.isNotEmpty()) {
@@ -396,17 +435,13 @@ class PosRepository(
                 bahanId = updatedBahan.id,
                 updatedAt = updatedBahan.updatedAt,
                 unconfirmedOnServer = false,
-                userId = pengaturan.userId
+                userId = pengaturan.userId,
+                needsFullRowUpsert = true
             )
         }
         if (isAutoSyncEligible(pengaturan)) {
             syncScope.launch {
-                SupabaseManager.adjustBahanStockDeltas(
-                    repository = this@PosRepository,
-                    userId = pengaturan.userId,
-                    bahanList = listOf(updatedBahan),
-                    deltasByBahanId = mapOf(updatedBahan.id to jumlahTambah)
-                )
+                SupabaseManager.pushBahanStock(pengaturan.userId, listOf(updatedBahan), repository = this@PosRepository)
                 val newLogs = bahanBakuDao.getLogStokSinceOnce(updatedBahan.updatedAt)
                     .filter { it.itemId == updatedBahan.id && !it.kategoriItem.contains("Produk", ignoreCase = true) }
                 if (newLogs.isNotEmpty()) {
@@ -430,18 +465,14 @@ class PosRepository(
                 bahanId = updatedBahan.id,
                 updatedAt = updatedBahan.updatedAt,
                 unconfirmedOnServer = false,
-                userId = pengaturan.userId
+                userId = pengaturan.userId,
+                needsFullRowUpsert = true
             )
         }
         if (isAutoSyncEligible(pengaturan)) {
             syncScope.launch {
                 updatedBahan?.let {
-                    SupabaseManager.adjustBahanStockDeltas(
-                        repository = this@PosRepository,
-                        userId = pengaturan.userId,
-                        bahanList = listOf(it),
-                        deltasByBahanId = mapOf(it.id to -jumlahRusak)
-                    )
+                    SupabaseManager.pushBahanStock(pengaturan.userId, listOf(it), repository = this@PosRepository)
                 }
                 SupabaseManager.pushWasteLog(
                     userId = pengaturan.userId,
@@ -557,7 +588,14 @@ class PosRepository(
             isAutoSyncEligible(pengaturan)
         ) {
             syncScope.launch {
-                val renamedOk = SupabaseManager.renameRemoteKategori(pengaturan.userId, oldName, cleanNew)
+                val renamedOk = SupabaseManager.renameRemoteKategori(
+                    userId = pengaturan.userId,
+                    oldName = oldName,
+                    newName = cleanNew,
+                    kategori = kategori.copy(nama = cleanNew, updatedAt = now),
+                    affectedMenus = affectedMenus,
+                    repository = this@PosRepository
+                )
                 if (renamedOk) {
                     PendingSyncStore.clearPendingIfNotNewer(
                         userId = pengaturan.userId,
@@ -741,7 +779,8 @@ class PosRepository(
         if (current.userId.isBlank() ||
             current.userId.startsWith("local-skip") ||
             !current.autoSyncEnabled ||
-            !SupabaseManager.isConfigured()
+            !SupabaseManager.isConfigured() ||
+            !isDeviceOnline()
         ) {
             return null
         }
@@ -820,6 +859,7 @@ class PosRepository(
     }
 
     suspend fun logoutCloudAccount(): Result<Unit> {
+        SupabaseManager.stopStockRealtimeSubscription()
         val current = getPengaturanOnce()
         pendingMenuPushUpdatedAt.clear()
         if (current.userId.isNotBlank()) {
@@ -1174,11 +1214,10 @@ class PosRepository(
         }
         if (isAutoSyncEligible(pengaturan)) {
             syncScope.launch {
-                SupabaseManager.adjustMenuStockDeltas(
-                    repository = this@PosRepository,
+                SupabaseManager.pushMenuStock(
                     userId = pengaturan.userId,
                     menuList = listOf(updatedMenu),
-                    deltasByMenuId = mapOf(updatedMenu.id to jumlahTambah)
+                    repository = this@PosRepository
                 )
                 val newLogs = bahanBakuDao.getLogStokSinceOnce(updatedMenu.updatedAt)
                     .filter { it.itemId == updatedMenu.id && it.kategoriItem.contains("Produk", ignoreCase = true) }
@@ -1212,7 +1251,8 @@ class PosRepository(
                 updatedAt = updatedMenu.updatedAt,
                 unconfirmedOnServer = false,
                 userId = pengaturan.userId,
-                cloudId = updatedMenu.cloudId
+                cloudId = updatedMenu.cloudId,
+                needsFullRowUpsert = true
             )
         }
         if (isAutoSyncEligible(pengaturan)) {
@@ -1246,17 +1286,17 @@ class PosRepository(
                 updatedAt = updatedMenu.updatedAt,
                 unconfirmedOnServer = false,
                 userId = pengaturan.userId,
-                cloudId = updatedMenu.cloudId
+                cloudId = updatedMenu.cloudId,
+                needsFullRowUpsert = true
             )
         }
         if (isAutoSyncEligible(pengaturan)) {
             syncScope.launch {
                 updatedMenu?.let {
-                    SupabaseManager.adjustMenuStockDeltas(
-                        repository = this@PosRepository,
+                    SupabaseManager.pushMenuStock(
                         userId = pengaturan.userId,
                         menuList = listOf(it),
-                        deltasByMenuId = mapOf(it.id to -jumlahRusak)
+                        repository = this@PosRepository
                     )
                 }
                 SupabaseManager.pushWasteLog(
@@ -1448,37 +1488,63 @@ class PosRepository(
         deletedHoldOrder: HoldOrder? = null,
         onCloudSyncWarning: ((String) -> Unit)? = null
     ): TransaksiWithDetails {
-        val uploadDeferred = syncScope.async {
-            val pengaturan = getPengaturanOnce()
-            val updatedShift = refreshActiveShiftLiveTotals()
-            val canPushViaTestOverride = checkoutPushOverrideForTest != null &&
-                pengaturan.userId.isNotBlank() &&
-                !pengaturan.userId.startsWith("local-skip") &&
-                pengaturan.autoSyncEnabled
-            if (!canPushViaTestOverride && !isAutoSyncEligible(pengaturan)) {
-                return@async null
-            }
-
-            val bahanDeltas = linkedMapOf<Long, Double>()
-            val menuDeltas = linkedMapOf<Long, Double>()
-            val sign = if (isVoidReturn) 1.0 else -1.0
-            if (includeStocks) {
-                twd.details.forEach { detail ->
-                    PotonganBahanItem.fromJson(detail.rincianPotongBahan).forEach { pot ->
-                        if (pot.jumlahTerpotong <= 0.0) return@forEach
-                        val delta = sign * pot.jumlahTerpotong
-                        if (pot.bahanId > 0L) {
-                            bahanDeltas[pot.bahanId] = (bahanDeltas[pot.bahanId] ?: 0.0) + delta
-                        } else if (pot.bahanId < 0L) {
-                            val menuId = -pot.bahanId
-                            menuDeltas[menuId] = (menuDeltas[menuId] ?: 0.0) + delta
-                        }
+        val pengaturan = getPengaturanOnce()
+        val bahanDeltas = linkedMapOf<Long, Double>()
+        val menuDeltas = linkedMapOf<Long, Double>()
+        val sign = if (isVoidReturn) 1.0 else -1.0
+        if (includeStocks) {
+            twd.details.forEach { detail ->
+                PotonganBahanItem.fromJson(detail.rincianPotongBahan).forEach { pot ->
+                    if (pot.jumlahTerpotong <= 0.0) return@forEach
+                    val delta = sign * pot.jumlahTerpotong
+                    if (pot.bahanId > 0L) {
+                        bahanDeltas[pot.bahanId] = (bahanDeltas[pot.bahanId] ?: 0.0) + delta
+                    } else if (pot.bahanId < 0L) {
+                        val menuId = -pot.bahanId
+                        menuDeltas[menuId] = (menuDeltas[menuId] ?: 0.0) + delta
                     }
                 }
             }
-            val updatedBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
-            val updatedMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
+        }
+        val updatedBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
+        val updatedMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
 
+        val updatedShift = refreshActiveShiftLiveTotals()
+        val canPushViaTestOverride = checkoutPushOverrideForTest != null &&
+            pengaturan.userId.isNotBlank() &&
+            !pengaturan.userId.startsWith("local-skip") &&
+            pengaturan.autoSyncEnabled
+        val willSyncImmediatelyOnline = canPushViaTestOverride || isAutoSyncEligible(pengaturan)
+
+        if (isCloudLinkedUserId(pengaturan.userId)) {
+            val fullUpsertForVoidOffline = isVoidReturn && !willSyncImmediatelyOnline
+            updatedBahan.forEach { bahan ->
+                markBahanPendingPush(
+                    bahanId = bahan.id,
+                    updatedAt = bahan.updatedAt,
+                    unconfirmedOnServer = false,
+                    userId = pengaturan.userId,
+                    needsFullRowUpsert = fullUpsertForVoidOffline
+                )
+            }
+            updatedMenus.forEach { menu ->
+                markMenuPendingPush(
+                    menuId = menu.id,
+                    updatedAt = menu.updatedAt,
+                    unconfirmedOnServer = false,
+                    userId = pengaturan.userId,
+                    cloudId = menu.cloudId,
+                    needsFullRowUpsert = fullUpsertForVoidOffline
+                )
+            }
+        }
+
+        if (!willSyncImmediatelyOnline) {
+            // Offline-first: return immediately after saving local Room + pending_sync flags
+            return transaksiDao.getTransaksiWithDetailsById(twd.transaksi.id) ?: twd
+        }
+
+        val uploadDeferred = syncScope.async {
             val pushTrxResult = checkoutPushOverrideForTest?.invoke(
                 pengaturan.userId,
                 twd,
@@ -1532,13 +1598,17 @@ class PosRepository(
             trxSyncWarning
         }
 
-        val syncWarning = withContext(Dispatchers.IO) {
-            withTimeoutOrNull(8_000L) {
-                uploadDeferred.await()
+        val completedWithinTimeout = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(3_000L) {
+                uploadDeferred.await() to true
             }
         }
+        val timedOut = completedWithinTimeout == null
+        val syncWarning = completedWithinTimeout?.first
         if (!syncWarning.isNullOrBlank()) {
             onCloudSyncWarning?.invoke(syncWarning)
+        } else if (timedOut) {
+            onCloudSyncWarning?.invoke("Koneksi internet lambat, transaksi disimpan lokal & disinkronkan di latar belakang.")
         }
         return transaksiDao.getTransaksiWithDetailsById(twd.transaksi.id) ?: twd
     }
@@ -1580,7 +1650,8 @@ class PosRepository(
                         bahanId = bahan.id,
                         updatedAt = bahan.updatedAt,
                         unconfirmedOnServer = false,
-                        userId = pengaturan.userId
+                        userId = pengaturan.userId,
+                        needsFullRowUpsert = true
                     )
                 }
                 updatedMenus.forEach { menu ->
@@ -1589,7 +1660,8 @@ class PosRepository(
                         updatedAt = menu.updatedAt,
                         unconfirmedOnServer = false,
                         userId = pengaturan.userId,
-                        cloudId = menu.cloudId
+                        cloudId = menu.cloudId,
+                        needsFullRowUpsert = true
                     )
                 }
             }
@@ -1597,19 +1669,17 @@ class PosRepository(
             if (isAutoSyncEligible(pengaturan)) {
                 syncScope.launch {
                     if (updatedBahan.isNotEmpty()) {
-                        SupabaseManager.adjustBahanStockDeltas(
-                            repository = this@PosRepository,
+                        SupabaseManager.pushBahanStock(
                             userId = pengaturan.userId,
                             bahanList = updatedBahan,
-                            deltasByBahanId = bahanDeltas
+                            repository = this@PosRepository
                         )
                     }
                     if (updatedMenus.isNotEmpty()) {
-                        SupabaseManager.adjustMenuStockDeltas(
-                            repository = this@PosRepository,
+                        SupabaseManager.pushMenuStock(
                             userId = pengaturan.userId,
                             menuList = updatedMenus,
-                            deltasByMenuId = menuDeltas
+                            repository = this@PosRepository
                         )
                     }
                     val opnameLogs = bahanBakuDao.getLogStokSinceOnce(opnameBefore)
@@ -2499,10 +2569,13 @@ class PosRepository(
                 ?: localBahanByName[cleanName.lowercase()]
             val localId = if (matched != null) {
                 val isPendingLocalPush = isBahanPendingPush(matched.id, activeUserId)
+                val isUnuploadedLocalPositive = matched.updatedAt > 0L &&
+                    matched.stok > 0.0 &&
+                    (lastSyncTime == 0L || matched.updatedAt > lastSyncTime || matched.updatedAt >= remote.updatedAt)
                 val hasUnsyncedLocalEdit = isPendingLocalPush ||
                     (!forceMasterOverwrite && lastSyncTime > 0L && matched.updatedAt > lastSyncTime)
                 val isStaleZeroOverwrite = !forceMasterOverwrite &&
-                    hasUnsyncedLocalEdit &&
+                    (hasUnsyncedLocalEdit || isUnuploadedLocalPositive) &&
                     remote.stok <= 0.0 &&
                     matched.stok > 0.0
                 val isRemoteNewer = when {
@@ -2661,10 +2734,14 @@ class PosRepository(
                     else -> matched.cloudId.trim().ifBlank { UUID.randomUUID().toString() }
                 }
                 val isPendingLocalPush = isMenuPendingPush(matched.id, activeUserId)
+                val isUnuploadedLocalPositive = matched.updatedAt > 0L &&
+                    matched.isProdukJadi &&
+                    matched.stokLangsung > 0.0 &&
+                    (lastSyncTime == 0L || matched.updatedAt > lastSyncTime || matched.updatedAt >= remote.updatedAt)
                 val hasUnsyncedLocalEdit = isPendingLocalPush ||
                     (!forceMasterOverwrite && lastSyncTime > 0L && matched.updatedAt > lastSyncTime)
                 val isStaleZeroOverwrite = !forceMasterOverwrite &&
-                    hasUnsyncedLocalEdit &&
+                    (hasUnsyncedLocalEdit || isUnuploadedLocalPositive) &&
                     matched.isProdukJadi &&
                     remoteStokLangsung <= 0.0 &&
                     matched.stokLangsung > 0.0
@@ -2753,6 +2830,7 @@ class PosRepository(
         userId: String = cachedCloudUserId
     ): Boolean {
         if (local == null) return false
+        if (isMenuUploading(local.id)) return true
         if (isMenuPendingPush(local.id, userId)) return true
         val pendingTs = PendingSyncStore.getPendingUpdatedAt(
             userId = resolveCloudUserId(userId),
@@ -2789,7 +2867,7 @@ class PosRepository(
                 candidate.nama.trim().equals(cleanName, ignoreCase = true)
         }
         if (shouldIgnoreIncomingMenuRealtime(matched, remote, pengaturan.userId)) {
-            if (matched != null && isAutoSyncEligible(pengaturan)) {
+            if (matched != null && isAutoSyncEligible(pengaturan) && !isMenuUploading(matched.id)) {
                 syncScope.launch {
                     SupabaseManager.pushMenuWithResep(
                         repository = this@PosRepository,
@@ -2822,6 +2900,7 @@ class PosRepository(
         userId: String = cachedCloudUserId
     ): Boolean {
         if (local == null) return false
+        if (isBahanUploading(local.id)) return true
         if (isBahanPendingPush(local.id, userId)) return true
         val pendingTs = PendingSyncStore.getPendingUpdatedAt(
             userId = resolveCloudUserId(userId),
@@ -2847,9 +2926,9 @@ class PosRepository(
         val matched = (if (remote.localId > 0L) localBahan.firstOrNull { it.id == remote.localId } else null)
             ?: localBahan.firstOrNull { it.nama.trim().equals(cleanName, ignoreCase = true) }
         if (shouldIgnoreIncomingBahanRealtime(matched, remote, pengaturan.userId)) {
-            if (matched != null && isAutoSyncEligible(pengaturan)) {
+            if (matched != null && isAutoSyncEligible(pengaturan) && !isBahanUploading(matched.id)) {
                 syncScope.launch {
-                    SupabaseManager.pushBahanStock(pengaturan.userId, listOf(matched))
+                    SupabaseManager.pushBahanStock(pengaturan.userId, listOf(matched), repository = this@PosRepository)
                 }
             }
             return false

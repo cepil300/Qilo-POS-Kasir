@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -89,6 +90,10 @@ import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloBoundedWidth
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -149,122 +154,169 @@ fun AccountSelectionScreen(
             .testTag("account_selection_screen"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
+            val isTabletOrWide = maxWidth >= 560.dp
+            val isCompactHeight = maxHeight < 640.dp || isTabletOrWide
+
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 440.dp)
+                    .qiloBoundedWidth(QiloResponsiveTokens.AccountGridMaxWidth)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 24.dp),
+                    .padding(
+                        horizontal = 20.dp,
+                        vertical = if (isCompactHeight) 10.dp else 16.dp
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 12.dp)
             ) {
-                Spacer(modifier = Modifier.height(4.dp))
-
-            Image(
-                painter = painterResource(id = R.drawable.img_qilo_splash),
-                contentDescription = "Logo Qilo",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth(0.58f)
-                    .widthIn(max = 220.dp)
-            )
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "Pilih Akun",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = if (hasOwnerPin) {
-                        pengaturan.namaToko.ifBlank { "Qilo POS" }
-                    } else {
-                        "Buat PIN Pemilik terlebih dahulu untuk memulai"
-                    },
-                    fontSize = 14.sp,
-                    color = InkMuted,
-                    textAlign = TextAlign.Center
-                )
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                AccountRoleOptionCard(
-                    title = pengaturan.resolvedNamaPemilik(),
-                    subtitle = when {
-                        !hasOwnerPin -> "Buat PIN Pemilik 6 digit"
-                        biometricAvailability == BiometricAvailability.AVAILABLE ->
-                            "Pemilik • Masuk dengan sidik jari atau PIN"
-                        else -> "Pemilik • Masuk dengan PIN $ownerPinLength digit"
-                    },
-                    icon = Icons.Outlined.AdminPanelSettings,
-                    iconBg = MintContainer,
-                    iconTint = EmeraldDeep,
-                    trailingIcon = if (hasOwnerPin && biometricAvailability == BiometricAvailability.AVAILABLE) {
-                        Icons.Filled.Fingerprint
-                    } else {
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight
-                    },
-                    onClick = {
-                        activeModal = if (hasOwnerPin) {
-                            AccountLoginModal.OWNER_LOGIN
-                        } else {
-                            AccountLoginModal.CREATE_OWNER_PIN
-                        }
-                    },
-                    testTag = "account_option_pemilik"
+                Image(
+                    painter = painterResource(id = R.drawable.img_qilo_splash),
+                    contentDescription = "Logo Qilo",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .widthIn(max = 180.dp)
+                        .height(if (isCompactHeight) 56.dp else 64.dp)
                 )
 
-                if (hasOwnerPin) {
-                    AccountRoleOptionCard(
-                        title = "Karyawan",
-                        subtitle = if (activeKaryawanList.isNotEmpty()) {
-                            "${activeKaryawanList.size} karyawan aktif • Pilih akun & masukkan PIN"
-                        } else {
-                            "Belum ada karyawan aktif terdaftar"
-                        },
-                        icon = Icons.Outlined.Badge,
-                        iconBg = AmberWarningContainer,
-                        iconTint = AmberWarning,
-                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        onClick = { activeModal = AccountLoginModal.KARYAWAN_LOGIN },
-                        testTag = "account_option_karyawan"
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Pilih Akun",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark,
+                        textAlign = TextAlign.Center
                     )
-
-                    TextButton(
-                        onClick = { activeModal = AccountLoginModal.FORGOT_OWNER_PIN },
-                        modifier = Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .heightIn(min = 48.dp)
-                            .testTag("account_forgot_pin_link")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.HelpOutline,
-                            contentDescription = null,
-                            tint = EmeraldPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "Lupa PIN Pemilik?",
-                            fontWeight = FontWeight.SemiBold,
-                            color = EmeraldPrimary
-                        )
-                    }
+                    Text(
+                        text = if (hasOwnerPin) {
+                            pengaturan.namaToko.ifBlank { "Qilo POS" }
+                        } else {
+                            "Buat PIN Pemilik terlebih dahulu untuk memulai"
+                        },
+                        fontSize = 13.sp,
+                        color = InkMuted,
+                        textAlign = TextAlign.Center
+                    )
                 }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (hasOwnerPin && isTabletOrWide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            AccountRoleOptionCard(
+                                title = pengaturan.resolvedNamaPemilik(),
+                                subtitle = if (biometricAvailability == BiometricAvailability.AVAILABLE) {
+                                    "Pemilik • Sidik jari / PIN"
+                                } else {
+                                    "Pemilik • PIN $ownerPinLength digit"
+                                },
+                                icon = Icons.Outlined.AdminPanelSettings,
+                                iconBg = MintContainer,
+                                iconTint = EmeraldDeep,
+                                trailingIcon = if (biometricAvailability == BiometricAvailability.AVAILABLE) {
+                                    Icons.Filled.Fingerprint
+                                } else {
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight
+                                },
+                                onClick = { activeModal = AccountLoginModal.OWNER_LOGIN },
+                                testTag = "account_option_pemilik",
+                                modifier = Modifier.weight(1f)
+                            )
+                            AccountRoleOptionCard(
+                                title = "Karyawan",
+                                subtitle = if (activeKaryawanList.isNotEmpty()) {
+                                    "${activeKaryawanList.size} kasir aktif • PIN"
+                                } else {
+                                    "Belum ada kasir aktif"
+                                },
+                                icon = Icons.Outlined.Badge,
+                                iconBg = AmberWarningContainer,
+                                iconTint = AmberWarning,
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { activeModal = AccountLoginModal.KARYAWAN_LOGIN },
+                                testTag = "account_option_karyawan",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    } else {
+                        AccountRoleOptionCard(
+                            title = pengaturan.resolvedNamaPemilik(),
+                            subtitle = when {
+                                !hasOwnerPin -> "Buat PIN Pemilik 6 digit"
+                                biometricAvailability == BiometricAvailability.AVAILABLE ->
+                                    "Pemilik • Masuk dengan sidik jari atau PIN"
+                                else -> "Pemilik • Masuk dengan PIN $ownerPinLength digit"
+                            },
+                            icon = Icons.Outlined.AdminPanelSettings,
+                            iconBg = MintContainer,
+                            iconTint = EmeraldDeep,
+                            trailingIcon = if (hasOwnerPin && biometricAvailability == BiometricAvailability.AVAILABLE) {
+                                Icons.Filled.Fingerprint
+                            } else {
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight
+                            },
+                            onClick = {
+                                activeModal = if (hasOwnerPin) {
+                                    AccountLoginModal.OWNER_LOGIN
+                                } else {
+                                    AccountLoginModal.CREATE_OWNER_PIN
+                                }
+                            },
+                            testTag = "account_option_pemilik"
+                        )
+
+                        if (hasOwnerPin) {
+                            AccountRoleOptionCard(
+                                title = "Karyawan",
+                                subtitle = if (activeKaryawanList.isNotEmpty()) {
+                                    "${activeKaryawanList.size} karyawan aktif • Pilih akun & masukkan PIN"
+                                } else {
+                                    "Belum ada karyawan aktif terdaftar"
+                                },
+                                icon = Icons.Outlined.Badge,
+                                iconBg = AmberWarningContainer,
+                                iconTint = AmberWarning,
+                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                onClick = { activeModal = AccountLoginModal.KARYAWAN_LOGIN },
+                                testTag = "account_option_karyawan"
+                            )
+                        }
+                    }
+
+                    if (hasOwnerPin) {
+                        TextButton(
+                            onClick = { activeModal = AccountLoginModal.FORGOT_OWNER_PIN },
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .heightIn(min = 48.dp)
+                                .testTag("account_forgot_pin_link")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.HelpOutline,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Lupa PIN Pemilik?",
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldPrimary
+                            )
+                        }
+                    }
 
                 if (SHOW_SKIP_LOGIN_BUTTON) {
                     HorizontalDivider(
@@ -436,17 +488,18 @@ private fun AccountRoleOptionCard(
     iconTint: Color,
     trailingIcon: ImageVector,
     onClick: () -> Unit,
-    testTag: String
+    testTag: String,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = Color.White,
         border = BorderStroke(1.dp, BorderLight),
         shadowElevation = 1.dp,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 78.dp)
+            .heightIn(min = 72.dp)
             .testTag(testTag)
     ) {
         Row(
@@ -529,16 +582,14 @@ private fun CreateOwnerPinOnboardingDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
             shadowElevation = 12.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 440.dp)
+            modifier = Modifier.qiloDialogBounds(480.dp)
         ) {
             Column(
                 modifier = Modifier
@@ -826,24 +877,22 @@ private fun OwnerLoginDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
             shadowElevation = 12.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 420.dp)
+            modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.PinDialogMaxWidth)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1002,16 +1051,14 @@ private fun ForgotOwnerPinDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
             shadowElevation = 12.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 420.dp)
+            modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.PinDialogMaxWidth)
         ) {
             Column(
                 modifier = Modifier
@@ -1304,18 +1351,21 @@ private fun KaryawanLoginDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
+        val currentKaryawan = selectedKaryawan
+        val modalMaxWidth = if (currentKaryawan == null) {
+            QiloResponsiveTokens.AccountGridMaxWidth
+        } else {
+            QiloResponsiveTokens.PinDialogMaxWidth
+        }
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
             shadowElevation = 12.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 420.dp)
+            modifier = Modifier.qiloDialogBounds(modalMaxWidth)
         ) {
-            val currentKaryawan = selectedKaryawan
             if (currentKaryawan == null) {
                 Column(
                     modifier = Modifier
@@ -1492,9 +1542,9 @@ private fun KaryawanLoginDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(20.dp),
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1635,13 +1685,13 @@ private fun PinDotsIndicator(
                         else -> BorderLight
                     }
                 ),
-                modifier = Modifier.size(width = 42.dp, height = 48.dp)
+                modifier = Modifier.size(width = 38.dp, height = 42.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (filled) {
                         Box(
                             modifier = Modifier
-                                .size(12.dp)
+                                .size(10.dp)
                                 .clip(CircleShape)
                                 .background(EmeraldDeep)
                         )
@@ -1666,7 +1716,9 @@ private fun AccountPinNumpad(
         listOf("7", "8", "9")
     )
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .widthIn(max = QiloResponsiveTokens.PinKeypadMaxWidth)
+            .fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         rows.forEach { rowDigits ->

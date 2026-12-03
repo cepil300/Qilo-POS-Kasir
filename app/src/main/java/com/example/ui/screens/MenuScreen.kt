@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -97,6 +100,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.MenuWithResep
+import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -186,33 +193,35 @@ fun MenuScreen(
                     }
                 )
 
-                if (portraitShowForm) {
-                    MenuRecipeFormPanel(
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    )
-                } else {
-                    MenuAndAddOnListPanel(
-                        uiState = uiState,
-                        onTabChange = viewModel::onActiveListTabChange,
-                        onEditMenu = {
-                            viewModel.startEditMenu(it)
-                            portraitShowForm = true
-                        },
-                        onDeleteMenu = { pendingDeleteMenu = it },
-                        onEditAddOn = {
-                            viewModel.startEditAddOn(it)
-                            portraitShowForm = true
-                        },
-                        onDeleteAddOn = { pendingDeleteAddOn = it },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
+                CenteredMaxWidthContainer(
+                    modifier = Modifier.weight(1f),
+                    maxWidth = QiloResponsiveTokens.MainContentMaxWidth
+                ) {
+                    if (portraitShowForm) {
+                        MenuRecipeFormPanel(
+                            uiState = uiState,
+                            viewModel = viewModel,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                        )
+                    } else {
+                        MenuAndAddOnListPanel(
+                            uiState = uiState,
+                            onTabChange = viewModel::onActiveListTabChange,
+                            onEditMenu = {
+                                viewModel.startEditMenu(it)
+                                portraitShowForm = true
+                            },
+                            onDeleteMenu = { pendingDeleteMenu = it },
+                            onEditAddOn = {
+                                viewModel.startEditAddOn(it)
+                                portraitShowForm = true
+                            },
+                            onDeleteAddOn = { pendingDeleteAddOn = it },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         } else {
@@ -227,38 +236,42 @@ fun MenuScreen(
                     onTogglePortraitForm = {}
                 )
 
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                CenteredMaxWidthContainer(
+                    modifier = Modifier.weight(1f),
+                    maxWidth = QiloResponsiveTokens.MainContentMaxWidth
                 ) {
-                    MenuRecipeFormPanel(
-                        uiState = uiState,
-                        viewModel = viewModel,
+                    Row(
                         modifier = Modifier
-                            .weight(0.43f)
-                            .fillMaxHeight()
-                    )
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(0.57f)
-                            .fillMaxHeight(),
-                        color = CanvasWhite,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, BorderLight)
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        MenuAndAddOnListPanel(
+                        MenuRecipeFormPanel(
                             uiState = uiState,
-                            onTabChange = viewModel::onActiveListTabChange,
-                            onEditMenu = viewModel::startEditMenu,
-                            onDeleteMenu = { pendingDeleteMenu = it },
-                            onEditAddOn = viewModel::startEditAddOn,
-                            onDeleteAddOn = { pendingDeleteAddOn = it },
-                            modifier = Modifier.fillMaxSize()
+                            viewModel = viewModel,
+                            modifier = Modifier
+                                .weight(0.43f)
+                                .fillMaxHeight()
                         )
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(0.57f)
+                                .fillMaxHeight(),
+                            color = CanvasWhite,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, BorderLight)
+                        ) {
+                            MenuAndAddOnListPanel(
+                                uiState = uiState,
+                                onTabChange = viewModel::onActiveListTabChange,
+                                onEditMenu = viewModel::startEditMenu,
+                                onDeleteMenu = { pendingDeleteMenu = it },
+                                onEditAddOn = viewModel::startEditAddOn,
+                                onDeleteAddOn = { pendingDeleteAddOn = it },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -268,6 +281,8 @@ fun MenuScreen(
     pendingDeleteMenu?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDeleteMenu = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Hapus Menu?", fontWeight = FontWeight.Bold, color = InkDark) },
             text = {
@@ -300,6 +315,8 @@ fun MenuScreen(
     pendingDeleteAddOn?.let { item ->
         AlertDialog(
             onDismissRequest = { pendingDeleteAddOn = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Hapus Add-on?", fontWeight = FontWeight.Bold, color = InkDark) },
             text = {
@@ -1280,6 +1297,7 @@ private fun MenuRecipeFormPanel(
         ModalBottomSheet(
             onDismissRequest = { showKategoriSheet = false },
             sheetState = sheetState,
+            sheetMaxWidth = QiloResponsiveTokens.BottomSheetMaxWidth,
             containerColor = CanvasWhite,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
@@ -1418,6 +1436,8 @@ private fun MenuRecipeFormPanel(
         var newKategoriName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddKategoriDialog = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = {
                 Text("Tambah Kategori Baru", fontWeight = FontWeight.Bold, color = InkDark)
@@ -1461,6 +1481,8 @@ private fun MenuRecipeFormPanel(
         var editName by remember(kat.id) { mutableStateOf(kat.nama) }
         AlertDialog(
             onDismissRequest = { editingKategori = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = {
                 Text("Ubah Nama Kategori", fontWeight = FontWeight.Bold, color = InkDark)
@@ -1499,6 +1521,8 @@ private fun MenuRecipeFormPanel(
     deletingKategori?.let { kat ->
         AlertDialog(
             onDismissRequest = { deletingKategori = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = {
                 Text("Hapus Kategori '${kat.nama}'?", fontWeight = FontWeight.Bold, color = InkDark)
@@ -1768,12 +1792,9 @@ private fun MenuAndAddOnListPanel(
                 }
                 EmptyMenuPlaceholder(emptyMessage)
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(filteredMenus, key = { it.menu.id }) { mwr ->
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useTwoColumns = maxWidth >= 520.dp
+                    val renderMenuCard: @Composable (MenuWithResep) -> Unit = { mwr ->
                         val menu = mwr.menu
                         val hpp = if (menu.isProdukJadi) {
                             menu.hppLangsung
@@ -1815,6 +1836,30 @@ private fun MenuAndAddOnListPanel(
                             onDelete = { onDeleteMenu(mwr) }
                         )
                     }
+
+                    if (useTwoColumns) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            gridItems(filteredMenus, key = { it.menu.id }) { mwr ->
+                                renderMenuCard(mwr)
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(filteredMenus, key = { it.menu.id }) { mwr ->
+                                renderMenuCard(mwr)
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -1826,12 +1871,9 @@ private fun MenuAndAddOnListPanel(
                 }
                 EmptyMenuPlaceholder(emptyMessage)
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(filteredAddOns, key = { it.addOn.id }) { aor ->
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useTwoColumns = maxWidth >= 520.dp
+                    val renderAddOnCard: @Composable (AddOnWithResep) -> Unit = { aor ->
                         val hpp = aor.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
                         val laba = aor.addOn.hargaTambahan - hpp
                         val marginPersen = if (aor.addOn.hargaTambahan > 0L) {
@@ -1852,6 +1894,30 @@ private fun MenuAndAddOnListPanel(
                             onEdit = { onEditAddOn(aor) },
                             onDelete = { onDeleteAddOn(aor) }
                         )
+                    }
+
+                    if (useTwoColumns) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            gridItems(filteredAddOns, key = { it.addOn.id }) { aor ->
+                                renderAddOnCard(aor)
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(filteredAddOns, key = { it.addOn.id }) { aor ->
+                                renderAddOnCard(aor)
+                            }
+                        }
                     }
                 }
             }

@@ -87,6 +87,10 @@ import com.example.R
 import com.example.data.remote.AuthResultData
 import com.example.data.remote.PasswordRecoveryState
 import com.example.data.remote.SupabaseManager
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloBoundedWidth
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -245,8 +249,8 @@ fun AuthScreen(
                 .imePadding()
         ) {
             val isRegister = selectedTab == AuthTab.REGISTER
-            val isCompactHeight = maxHeight < 640.dp
-            val verticalPad = if (isRegister || isCompactHeight) 12.dp else 20.dp
+            val isCompactHeight = maxHeight < 680.dp || maxWidth >= 600.dp
+            val verticalPad = if (isRegister || isCompactHeight) 10.dp else 16.dp
             val minContentHeight = (maxHeight - (verticalPad * 2)).coerceAtLeast(0.dp)
 
             Column(
@@ -254,7 +258,7 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .verticalScroll(scrollState)
                     .padding(
-                        horizontal = if (isRegister) 20.dp else 24.dp,
+                        horizontal = if (isRegister) 16.dp else 20.dp,
                         vertical = verticalPad
                     )
                     .heightIn(min = minContentHeight),
@@ -262,34 +266,19 @@ fun AuthScreen(
                 verticalArrangement = Arrangement.Center
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 440.dp),
+                    modifier = Modifier.qiloBoundedWidth(QiloResponsiveTokens.AuthFormMaxWidth),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(
-                        if (isRegister) {
-                            if (isCompactHeight) 8.dp else 12.dp
-                        } else {
-                            if (isCompactHeight) 14.dp else 18.dp
-                        }
+                        if (isRegister || isCompactHeight) 8.dp else 12.dp
                     )
                 ) {
-                    // Bagian Atas: Logo Qilo Kasir & POS menyesuaikan mode agar muat di layar HP
                     Image(
                         painter = painterResource(id = R.drawable.img_qilo_splash),
                         contentDescription = "Logo Qilo Kasir & POS",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .fillMaxWidth(if (isRegister) 0.50f else 0.68f)
-                            .widthIn(max = if (isRegister) 176.dp else 240.dp)
-                            .height(
-                                when {
-                                    isRegister && isCompactHeight -> 44.dp
-                                    isRegister -> 56.dp
-                                    isCompactHeight -> 78.dp
-                                    else -> 104.dp
-                                }
-                            )
+                            .widthIn(max = 180.dp)
+                            .height(if (isRegister || isCompactHeight) 56.dp else 64.dp)
                     )
 
                     // Kartu Utama Minimalis (Login & Register)
@@ -511,10 +500,10 @@ private fun AuthHeroFormCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(
-                    horizontal = if (isRegister) 16.dp else 20.dp,
-                    vertical = if (isRegister) 14.dp else 22.dp
+                    horizontal = 16.dp,
+                    vertical = if (isRegister) 12.dp else 16.dp
                 ),
-            verticalArrangement = Arrangement.spacedBy(if (isRegister) 10.dp else 14.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isRegister) 8.dp else 10.dp)
         ) {
             if (isRegister) {
                 Text(
@@ -883,6 +872,8 @@ private fun ForgotPasswordDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isSending) onDismiss() },
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = {
             Text(
@@ -1059,6 +1050,8 @@ fun ResetNewPasswordDialog(
                 onDismiss()
             }
         },
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         icon = {
             Surface(

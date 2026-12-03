@@ -124,7 +124,8 @@ internal object TransaksiDaoTxHelper {
             if (menu != null && menu.isProdukJadi) {
                 dao.updateStokMenuLangsung(
                     menuId = menuId,
-                    stokBaru = menu.stokLangsung + item.jumlahTerpotong
+                    stokBaru = menu.stokLangsung + item.jumlahTerpotong,
+                    updatedAt = now
                 )
             }
         } else if (item.bahanId > 0L) {
@@ -149,7 +150,8 @@ internal object TransaksiDaoTxHelper {
             isVoid = true,
             alasanVoid = cleanAlasan,
             waktuVoid = now,
-            voidOleh = cleanOleh
+            voidOleh = cleanOleh,
+            isSynced = false
         )
     )
 
@@ -217,7 +219,7 @@ internal object TransaksiDaoTxHelper {
     ) {
         for ((menuId, dibutuhkan) in snapshot.totalKebutuhanProdukJadi) {
             val menu = snapshot.menuSnapshotMap.getValue(menuId)
-            dao.updateStokMenuLangsung(menuId, (menu.stokLangsung - dibutuhkan).coerceAtLeast(0.0))
+            dao.updateStokMenuLangsung(menuId, (menu.stokLangsung - dibutuhkan).coerceAtLeast(0.0), now)
         }
         for ((bahanId, dibutuhkan) in snapshot.totalKebutuhanBahan) {
             val bahan = snapshot.bahanSnapshotMap.getValue(bahanId)

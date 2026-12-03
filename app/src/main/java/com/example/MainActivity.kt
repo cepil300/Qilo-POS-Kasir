@@ -107,6 +107,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -266,7 +269,8 @@ class MainActivity : FragmentActivity() {
             karyawanDao = database.karyawanDao(),
             shiftDao = database.shiftDao(),
             resetAllDatabaseAction = { database.resetAndReseedDatabase() },
-            deviceId = deviceId
+            deviceId = deviceId,
+            connectivityCheck = { com.example.util.NetworkConnectivityObserver.isOnline(applicationContext) }
         )
         val factory = PosViewModelFactory(repository)
 
@@ -582,6 +586,8 @@ class MainActivity : FragmentActivity() {
                     ) {
                         AlertDialog(
                             onDismissRequest = {},
+                            properties = QiloDialogProperties,
+                            modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
                             containerColor = CanvasWhite,
                             title = {
                                 Text(
@@ -621,6 +627,8 @@ class MainActivity : FragmentActivity() {
                     ) {
                         AlertDialog(
                             onDismissRequest = { SupabaseManager.consumePasswordRecoveryError() },
+                            properties = QiloDialogProperties,
+                            modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
                             containerColor = CanvasWhite,
                             title = {
                                 Row(
@@ -803,18 +811,29 @@ fun KopiKasirPosApp(
         !pengaturan.userId.startsWith("local-skip")
 
     var wasOffline by remember { mutableStateOf(!isOnline) }
-    LaunchedEffect(isOnline, isCloudLinked, pengaturan.autoSyncEnabled) {
+    LaunchedEffect(isOnline, isCloudLinked, pengaturan.autoSyncEnabled, pengaturan.userId) {
         if (!isOnline) {
             wasOffline = true
-        } else if (wasOffline) {
-            wasOffline = false
+            SupabaseManager.stopStockRealtimeSubscription()
+        } else {
             if (isCloudLinked && pengaturan.autoSyncEnabled) {
-                scope.launch(Dispatchers.IO) {
-                    runCatching {
-                        repository.flushPendingTransactionsIfEligible()
+                if (wasOffline) {
+                    wasOffline = false
+                    scope.launch(Dispatchers.IO) {
+                        runCatching {
+                            repository.flushPendingTransactionsIfEligible()
+                        }
                     }
                 }
+                SupabaseManager.startStockRealtimeSubscription(repository, pengaturan.userId)
+            } else {
+                SupabaseManager.stopStockRealtimeSubscription()
             }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            SupabaseManager.stopStockRealtimeSubscription()
         }
     }
 
@@ -1347,6 +1366,8 @@ fun KopiKasirPosApp(
     shiftRequiredDialogTab?.let { lockedTab ->
         AlertDialog(
             onDismissRequest = { shiftRequiredDialogTab = null },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
             containerColor = CanvasWhite,
             title = {
                 Row(

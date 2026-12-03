@@ -70,6 +70,9 @@ import com.example.data.local.entity.Karyawan
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -107,16 +110,19 @@ fun SwitchModeDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
+        val dialogMaxWidth = if (hasOwnerPin && !isKaryawanMode && lockedTargetLabel == null) {
+            QiloResponsiveTokens.AccountGridMaxWidth
+        } else {
+            QiloResponsiveTokens.PinDialogMaxWidth
+        }
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
             shadowElevation = 12.dp,
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 420.dp)
+            modifier = Modifier.qiloDialogBounds(dialogMaxWidth)
         ) {
             when {
                 !hasOwnerPin -> {
@@ -161,16 +167,15 @@ fun OwnerPinVerifyDialog(
 ) {
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
             shadowElevation = 12.dp,
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 420.dp)
+                .qiloDialogBounds(QiloResponsiveTokens.PinDialogMaxWidth)
                 .testTag("owner_pin_verify_dialog")
         ) {
             OwnerPinNumpadContent(
@@ -520,9 +525,10 @@ private fun OwnerPinNumpadContent(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(20.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -589,13 +595,13 @@ private fun OwnerPinNumpadContent(
                             else -> BorderLight
                         }
                     ),
-                    modifier = Modifier.size(width = 42.dp, height = 48.dp)
+                    modifier = Modifier.size(width = 38.dp, height = 42.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (filled) {
                             Box(
                                 modifier = Modifier
-                                    .size(12.dp)
+                                    .size(10.dp)
                                     .clip(CircleShape)
                                     .background(EmeraldDeep)
                             )
@@ -629,7 +635,9 @@ private fun OwnerPinNumpadContent(
             listOf("7", "8", "9")
         )
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .widthIn(max = QiloResponsiveTokens.PinKeypadMaxWidth)
+                .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             rows.forEach { rowDigits ->

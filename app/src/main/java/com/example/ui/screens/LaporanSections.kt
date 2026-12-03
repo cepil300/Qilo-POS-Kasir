@@ -75,6 +75,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
@@ -114,51 +118,59 @@ fun LaporanRingkasanContent(
     ) {
         if (isPortrait) {
             item {
-                ExecutiveFinancialDigestCard(
-                    uiState = uiState,
-                    onOpenRiwayat = onOpenRiwayat
-                )
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    ExecutiveFinancialDigestCard(
+                        uiState = uiState,
+                        onOpenRiwayat = onOpenRiwayat
+                    )
+                }
             }
             item {
-                CashflowProportionCard(
-                    summary = s,
-                    isExpanded = expandArusKas,
-                    onToggleExpand = { expandArusKas = !expandArusKas },
-                    onInfoClick = { showArusKasInfo = true }
-                )
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    CashflowProportionCard(
+                        summary = s,
+                        isExpanded = expandArusKas,
+                        onToggleExpand = { expandArusKas = !expandArusKas },
+                        onInfoClick = { showArusKasInfo = true }
+                    )
+                }
             }
             item {
-                LedgerStatementCard(
-                    uiState = uiState
-                )
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    LedgerStatementCard(
+                        uiState = uiState
+                    )
+                }
             }
         } else {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1.05f),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        ExecutiveFinancialDigestCard(
-                            uiState = uiState,
-                            onOpenRiwayat = onOpenRiwayat
-                        )
-                        CashflowProportionCard(
-                            summary = s,
-                            isExpanded = expandArusKas,
-                            onToggleExpand = { expandArusKas = !expandArusKas },
-                            onInfoClick = { showArusKasInfo = true }
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(0.95f),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        LedgerStatementCard(uiState = uiState)
+                        Column(
+                            modifier = Modifier.weight(1.05f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            ExecutiveFinancialDigestCard(
+                                uiState = uiState,
+                                onOpenRiwayat = onOpenRiwayat
+                            )
+                            CashflowProportionCard(
+                                summary = s,
+                                isExpanded = expandArusKas,
+                                onToggleExpand = { expandArusKas = !expandArusKas },
+                                onInfoClick = { showArusKasInfo = true }
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(0.95f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            LedgerStatementCard(uiState = uiState)
+                        }
                     }
                 }
             }
@@ -166,21 +178,23 @@ fun LaporanRingkasanContent(
 
         if (uiState.transaksiList.isEmpty() && uiState.pengeluaranList.isEmpty() && uiState.wasteList.isEmpty()) {
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = CanvasWhite,
-                    border = BorderStroke(1.dp, BorderLight),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "Belum ada catatan transaksi atau kas pada periode ${uiState.periodDisplayLabel}.",
-                        fontSize = 12.sp,
-                        color = InkMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 14.dp, horizontal = 16.dp)
-                    )
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = CanvasWhite,
+                        border = BorderStroke(1.dp, BorderLight),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Belum ada catatan transaksi atau kas pada periode ${uiState.periodDisplayLabel}.",
+                            fontSize = 12.sp,
+                            color = InkMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp, horizontal = 16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -189,6 +203,8 @@ fun LaporanRingkasanContent(
     if (showArusKasInfo) {
         AlertDialog(
             onDismissRequest = { showArusKasInfo = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
             title = { Text("Info Siklus Kas", fontWeight = FontWeight.Bold, color = InkDark) },
             text = {
@@ -898,27 +914,28 @@ fun LaporanPenjualanContent(
     ) {
         // Unified Sales Highlight Ribbon
         item {
-            val stats = if (uiState.isKaryawanMode) {
-                listOf(
-                    Triple("Transaksi", "${s.jumlahTransaksi}", InkDark),
-                    Triple("Jenis Menu", "${s.jenisMenuTerjual}", InkDark),
-                    Triple("Total Penjualan", CurrencyFormatter.formatRupiah(s.omzetKotor), EmeraldDeep)
-                )
-            } else {
-                listOf(
-                    Triple("Transaksi", "${s.jumlahTransaksi}", InkDark),
-                    Triple("Jenis Menu", "${s.jenisMenuTerjual}", InkDark),
-                    Triple("Total Penjualan", CurrencyFormatter.formatRupiah(s.omzetKotor), EmeraldDeep),
-                    Triple("Laba Kotor", CurrencyFormatter.formatRupiah(s.labaKotor), EmeraldPrimary)
-                )
-            }
+            CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                val stats = if (uiState.isKaryawanMode) {
+                    listOf(
+                        Triple("Transaksi", "${s.jumlahTransaksi}", InkDark),
+                        Triple("Jenis Menu", "${s.jenisMenuTerjual}", InkDark),
+                        Triple("Total Penjualan", CurrencyFormatter.formatRupiah(s.omzetKotor), EmeraldDeep)
+                    )
+                } else {
+                    listOf(
+                        Triple("Transaksi", "${s.jumlahTransaksi}", InkDark),
+                        Triple("Jenis Menu", "${s.jenisMenuTerjual}", InkDark),
+                        Triple("Total Penjualan", CurrencyFormatter.formatRupiah(s.omzetKotor), EmeraldDeep),
+                        Triple("Laba Kotor", CurrencyFormatter.formatRupiah(s.labaKotor), EmeraldPrimary)
+                    )
+                }
 
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = CanvasWhite,
-                border = BorderStroke(1.dp, BorderLight),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = CanvasWhite,
+                    border = BorderStroke(1.dp, BorderLight),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                 Column {
                     Box(
                         modifier = Modifier
@@ -1017,83 +1034,98 @@ fun LaporanPenjualanContent(
                     }
                 }
             }
+            }
         }
 
         // Grafik Tren Penjualan (Canvas)
         item {
-            val isSingleDay = uiState.selectedPeriod == PeriodeFilter.HARI_INI ||
-                uiState.selectedPeriod == PeriodeFilter.KEMARIN ||
-                (uiState.customEndMillis - uiState.customStartMillis) <= 26L * 60L * 60L * 1000L
-            SalesTrendCard(
-                points = uiState.salesTrend,
-                periodLabel = uiState.periodDisplayLabel,
-                isSingleDay = isSingleDay
-            )
+            CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                val isSingleDay = uiState.selectedPeriod == PeriodeFilter.HARI_INI ||
+                    uiState.selectedPeriod == PeriodeFilter.KEMARIN ||
+                    (uiState.customEndMillis - uiState.customStartMillis) <= 26L * 60L * 60L * 1000L
+                SalesTrendCard(
+                    points = uiState.salesTrend,
+                    periodLabel = uiState.periodDisplayLabel,
+                    isSingleDay = isSingleDay
+                )
+            }
         }
 
         if (!isPortrait) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.Top
                     ) {
-                        if (!uiState.isKaryawanMode) {
-                            PerformaKasirCard(stats = uiState.cashierPerformance)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            if (!uiState.isKaryawanMode) {
+                                PerformaKasirCard(stats = uiState.cashierPerformance)
+                            }
+                            ProductProfitBreakdownCard(uiState = uiState)
                         }
-                        ProductProfitBreakdownCard(uiState = uiState)
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        PenjualanMenuCard(
-                            penjualanMenuUrut = uiState.penjualanMenuUrut,
-                            menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
-                            menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
-                            onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
-                                { showPenjualanMenuSheet = true }
-                            } else {
-                                null
-                            },
-                            headerTestTag = "penjualan_menu_header"
-                        )
-                        PeakHoursCard(uiState = uiState)
-                        PaymentCompositionCard(summary = s)
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            PenjualanMenuCard(
+                                penjualanMenuUrut = uiState.penjualanMenuUrut,
+                                menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
+                                menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
+                                onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                                    { showPenjualanMenuSheet = true }
+                                } else {
+                                    null
+                                },
+                                headerTestTag = "penjualan_menu_header"
+                            )
+                            PeakHoursCard(uiState = uiState)
+                            PaymentCompositionCard(summary = s)
+                        }
                     }
                 }
             }
         } else {
             if (!uiState.isKaryawanMode) {
                 item {
-                    PerformaKasirCard(stats = uiState.cashierPerformance)
+                    CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                        PerformaKasirCard(stats = uiState.cashierPerformance)
+                    }
                 }
             }
             item {
-                ProductProfitBreakdownCard(uiState = uiState)
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    ProductProfitBreakdownCard(uiState = uiState)
+                }
             }
             item {
-                PenjualanMenuCard(
-                    penjualanMenuUrut = uiState.penjualanMenuUrut,
-                    menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
-                    menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
-                    onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
-                        { showPenjualanMenuSheet = true }
-                    } else {
-                        null
-                    },
-                    headerTestTag = "penjualan_menu_header"
-                )
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    PenjualanMenuCard(
+                        penjualanMenuUrut = uiState.penjualanMenuUrut,
+                        menuPalingSeringDipesan = uiState.menuPalingSeringDipesan,
+                        menuPalingJarangDipesan = uiState.menuPalingJarangDipesan,
+                        onHeaderClick = if (uiState.penjualanMenuUrut.isNotEmpty()) {
+                            { showPenjualanMenuSheet = true }
+                        } else {
+                            null
+                        },
+                        headerTestTag = "penjualan_menu_header"
+                    )
+                }
             }
             item {
-                PeakHoursCard(uiState = uiState)
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    PeakHoursCard(uiState = uiState)
+                }
             }
             item {
-                PaymentCompositionCard(summary = s)
+                CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                    PaymentCompositionCard(summary = s)
+                }
             }
         }
 
@@ -1469,6 +1501,7 @@ internal fun PenjualanMenuFullListSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = QiloResponsiveTokens.DialogWideMaxWidth,
         containerColor = CanvasWhite,
         modifier = Modifier.testTag("penjualan_menu_full_list_sheet")
     ) {
@@ -1641,6 +1674,8 @@ fun LaporanDateRangeDialog(
 
     DatePickerDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogWideMaxWidth),
         confirmButton = {
             TextButton(
                 onClick = {

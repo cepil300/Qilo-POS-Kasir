@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -194,9 +196,7 @@ private fun DownloadProgressDialog(
             border = BorderStroke(1.dp, BorderLight),
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .widthIn(max = 440.dp)
+                .qiloDialogBounds(480.dp)
                 .testTag("download_progress_dialog")
         ) {
             Column(
@@ -356,8 +356,10 @@ private fun UpdateDownloadErrorDialog(
         onDismissRequest = { if (!isMandatory) onDismiss() },
         properties = DialogProperties(
             dismissOnBackPress = !isMandatory,
-            dismissOnClickOutside = !isMandatory
+            dismissOnClickOutside = !isMandatory,
+            usePlatformDefaultWidth = false
         ),
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         icon = {
             Box(
@@ -450,8 +452,10 @@ private fun InstallPermissionWaitingDialog(
         onDismissRequest = { if (!isMandatory) onDismissLater() },
         properties = DialogProperties(
             dismissOnBackPress = !isMandatory,
-            dismissOnClickOutside = !isMandatory
+            dismissOnClickOutside = !isMandatory,
+            usePlatformDefaultWidth = false
         ),
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         icon = {
             Box(
@@ -550,8 +554,10 @@ private fun OptionalUpdateDialog(
         onDismissRequest = onDismissLater,
         properties = DialogProperties(
             dismissOnBackPress = true,
-            dismissOnClickOutside = true
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false
         ),
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         icon = {
             Icon(
@@ -693,8 +699,8 @@ private fun MandatoryUpdateBlockingScreen(
             border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.35f)),
             elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
             modifier = Modifier
+                .widthIn(max = 480.dp)
                 .fillMaxWidth()
-                .widthIn(max = 440.dp)
         ) {
             Column(
                 modifier = Modifier

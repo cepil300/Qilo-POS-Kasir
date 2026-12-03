@@ -192,6 +192,24 @@ object PendingSyncStore {
         }
     }
 
+    fun requiresFullRowUpsert(
+        userId: String,
+        table: String,
+        localId: Long,
+        cloudId: String = ""
+    ): Boolean {
+        val cleanUserId = userId.trim()
+        val cleanTable = table.trim().lowercase()
+        val cleanCloud = cloudId.trim()
+        if (cleanUserId.isBlank() || cleanUserId.startsWith("local-skip") || cleanTable.isBlank()) return false
+        synchronized(lock) {
+            return readLocked(cleanUserId).any { entry ->
+                matchesEntry(entry, cleanTable, localId, cleanCloud) &&
+                    (entry.needsFullRowUpsert || entry.unconfirmedOnServer)
+            }
+        }
+    }
+
     fun getPendingUpdatedAt(
         userId: String,
         table: String,

@@ -51,7 +51,7 @@ class UploadFirstSyncFlowTest {
     @Before
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
-        DeviceIdentityManager.init(context)
+        DeviceIdentityManager.initialize(context)
         PendingSyncStore.clearAllForTest()
         SyncDeleteTombstoneStore.clearAllForTest()
         SupabaseManager.clearCachedSchemaAdaptationsForTest()
@@ -431,4 +431,391 @@ class UploadFirstSyncFlowTest {
         assertEquals(350.0, db.bahanBakuDao().getBahanById(bahan.id)!!.stok, 1e-6)
         assertEquals(210.0, db.bahanBakuDao().getBahanById(bahan.id)!!.hargaModalPerSatuan, 1e-6)
     }
+
+    @Test
+    fun `offline checkout and restock preserve requiresFullRowUpsert and return without blocking`() = runTest {
+        val baseTime = 1_798_300_000_000L
+        val userId = "user-offline-checkout"
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = userId,
+                autoSyncEnabled = true,
+                lastSyncTime = baseTime,
+                updatedAt = baseTime
+            )
+        )
+        repository.isOnlineOverrideForTest = { false }
+
+        val menuId = repository.saveMenuWithResep(
+            menuId = null,
+            nama = "Es Kopi Botol",
+            kategori = "Minuman",
+            hargaJual = 15000L,
+            komposisi = emptyList(),
+            isProdukJadi = true,
+            stokLangsung = 5.0,
+            stokMinimumLangsung = 1.0,
+            hppLangsung = 7000L
+        )
+        repository.restockProdukJadi(menuId = menuId, jumlahTambah = 5.0, hargaBeliPerPcs = 7000L)
+        val restocked = db.menuDao().getMenuById(menuId)!!
+        assertEquals(10.0, restocked.stokLangsung, 1e-6)
+        assertTrue(PendingSyncStore.requiresFullRowUpsert(userId, PendingSyncStore.TABLE_MENUS, menuId, restocked.cloudId))
+
+        // Offline checkout preserves existing requiresFullRowUpsert = true while marking isPending = true
+        val trx1 = repository.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = restocked.nama,
+                    hargaMenu = restocked.hargaJual,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 2
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 30000L,
+            namaPelanggan = "Walk-in",
+            holdOrderId = null
+        )
+        assertFalse(trx1.transaksi.isSynced)
+        assertEquals(8.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertTrue(PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_MENUS, menuId, restocked.cloudId))
+        assertTrue(PendingSyncStore.requiresFullRowUpsert(userId, PendingSyncStore.TABLE_MENUS, menuId, restocked.cloudId))
+
+        // Clear master pending flags (simulate already-synced menu), then do another offline checkout
+        repository.clearMenuPendingPush(menuId, db.menuDao().getMenuById(menuId)!!.updatedAt, userId)
+        assertFalse(PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_MENUS, menuId, restocked.cloudId))
+        assertFalse(PendingSyncStore.requiresFullRowUpsert(userId, PendingSyncStore.TABLE_MENUS, menuId, restocked.cloudId))
+
+        val trx2 = repository.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = restocked.nama,
+                    hargaMenu = restocked.hargaJual,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 1
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 15000L,
+            namaPelanggan = "Walk-in 2",
+            holdOrderId = null
+        )
+        assertFalse(trx2.transaksi.isSynced)
+        assertEquals(7.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertTrue(PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_MENUS, menuId, restocked.cloudId))
+        assertFalse(PendingSyncStore.requiresFullRowUpsert(userId, PendingSyncStore.TABLE_MENUS, menuId, restocked.cloudId))
+    }
+
+    @Test
+    fun `offline void restores stock and sets requiresFullRowUpsert while online void uses delta mode`() = runTest {
+        val baseTime = 1_798_400_000_000L
+        val userId = "user-void-sync"
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = userId,
+                autoSyncEnabled = true,
+                lastSyncTime = baseTime,
+                updatedAt = baseTime
+            )
+        )
+
+        val menuId = repository.saveMenuWithResep(
+            menuId = null,
+            nama = "Teh Tarik Botol",
+            kategori = "Minuman",
+            hargaJual = 12000L,
+            komposisi = emptyList(),
+            isProdukJadi = true,
+            stokLangsung = 10.0,
+            stokMinimumLangsung = 2.0,
+            hppLangsung = 6000L
+        )
+        val created = db.menuDao().getMenuById(menuId)!!
+        repository.clearMenuPendingPush(menuId, created.updatedAt, userId)
+
+        var sawVoidDeltaPositive = false
+        repository.checkoutPushOverrideForTest = { _, _, _, _, _, menuDeltas ->
+            if ((menuDeltas[menuId] ?: 0.0) > 0.0) {
+                sawVoidDeltaPositive = true
+            }
+            Result.success(Unit)
+        }
+        repository.isOnlineOverrideForTest = { true }
+
+        val onlineTrx = repository.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = created.nama,
+                    hargaMenu = created.hargaJual,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 2
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 24000L,
+            namaPelanggan = "Online Buyer",
+            holdOrderId = null
+        )
+        assertEquals(8.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+
+        // Online void uses +delta mode (requiresFullRowUpsert remains false)
+        val onlineVoided = repository.voidTransaksi(
+            transaksiId = onlineTrx.transaksi.id,
+            alasan = "Salah input",
+            voidOleh = "Kasir",
+            kembalikanStok = true
+        )
+        assertTrue(onlineVoided.transaksi.isVoid)
+        assertTrue(sawVoidDeltaPositive)
+        assertEquals(10.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertFalse(PendingSyncStore.requiresFullRowUpsert(userId, PendingSyncStore.TABLE_MENUS, menuId, created.cloudId))
+
+        // Switch offline: checkout then void offline -> must set isSynced=false & requiresFullRowUpsert=true
+        repository.checkoutPushOverrideForTest = null
+        repository.isOnlineOverrideForTest = { false }
+        repository.clearMenuPendingPush(menuId, db.menuDao().getMenuById(menuId)!!.updatedAt, userId)
+
+        val offlineTrx = repository.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = created.nama,
+                    hargaMenu = created.hargaJual,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 3
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 36000L,
+            namaPelanggan = "Offline Buyer",
+            holdOrderId = null
+        )
+        assertEquals(7.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        repository.clearMenuPendingPush(menuId, db.menuDao().getMenuById(menuId)!!.updatedAt, userId)
+
+        val offlineVoided = repository.voidTransaksi(
+            transaksiId = offlineTrx.transaksi.id,
+            alasan = "Batal offline",
+            voidOleh = "Kasir",
+            kembalikanStok = true
+        )
+        assertTrue(offlineVoided.transaksi.isVoid)
+        assertFalse(offlineVoided.transaksi.isSynced)
+        assertEquals(10.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertTrue(PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_MENUS, menuId, created.cloudId))
+        assertTrue(PendingSyncStore.requiresFullRowUpsert(userId, PendingSyncStore.TABLE_MENUS, menuId, created.cloudId))
+    }
+
+    @Test
+    fun `mergeRemote stale zero guard protects local positive stock even when lastSyncTime is 0L`() = runTest {
+        val userId = "user-zero-lastsync"
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = userId,
+                autoSyncEnabled = false,
+                lastSyncTime = 0L,
+                updatedAt = 0L
+            )
+        )
+
+        val bahan = repository.tambahAtauRestockBahan(
+            nama = "Susu Oat",
+            satuan = "ml",
+            jumlahStok = 1000.0,
+            totalHargaBeli = 35_000.0,
+            batasMinimum = 200.0
+        )
+        val menuId = repository.saveMenuWithResep(
+            menuId = null,
+            nama = "Matcha Kaleng",
+            kategori = "Minuman",
+            hargaJual = 20000L,
+            komposisi = emptyList(),
+            isProdukJadi = true,
+            stokLangsung = 15.0,
+            stokMinimumLangsung = 3.0,
+            hppLangsung = 10000L
+        )
+        val menu = db.menuDao().getMenuById(menuId)!!
+
+        // Even if pending flag wasn't set or was cleared early, lastSyncTime == 0L + local positive stock blocks stale 0
+        repository.clearMenuPendingPush(menuId, menu.updatedAt, userId)
+        repository.clearBahanPendingPush(bahan.id, bahan.updatedAt, userId)
+
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = listOf(
+                MenuSyncDto(
+                    id = menu.cloudId,
+                    cloudId = menu.cloudId,
+                    userId = userId,
+                    localId = menuId,
+                    nama = menu.nama,
+                    kategori = menu.kategori,
+                    hargaJual = 20000L,
+                    isActive = true,
+                    isProdukJadi = true,
+                    stokLangsung = 0.0,
+                    stok = 0.0,
+                    pakaiResep = false,
+                    updatedAt = menu.updatedAt + 50_000L
+                )
+            ),
+            remoteBahan = listOf(
+                BahanBakuSyncDto(
+                    id = "remote-susu-oat",
+                    userId = userId,
+                    localId = bahan.id,
+                    nama = bahan.nama,
+                    satuan = "ml",
+                    stok = 0.0,
+                    hargaModalPerSatuan = 35.0,
+                    updatedAt = bahan.updatedAt + 50_000L
+                )
+            ),
+            fetchStatus = CloudFetchStatus(menusSucceeded = true, bahanSucceeded = true)
+        )
+
+        assertEquals(15.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertEquals(1000.0, db.bahanBakuDao().getBahanById(bahan.id)!!.stok, 1e-6)
+    }
+
+    @Test
+    fun `realtime listener guard ignores updates while in-flight upload is active and accepts after upload ends`() = runTest {
+        val baseTime = 1_798_500_000_000L
+        val userId = "user-inflight-realtime"
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = userId,
+                autoSyncEnabled = false,
+                lastSyncTime = baseTime,
+                updatedAt = baseTime
+            )
+        )
+
+        val bahan = repository.tambahAtauRestockBahan(
+            nama = "Sirup Vanilla",
+            satuan = "ml",
+            jumlahStok = 750.0,
+            totalHargaBeli = 75_000.0,
+            batasMinimum = 100.0
+        )
+        val menuId = repository.saveMenuWithResep(
+            menuId = null,
+            nama = "Brownies Fudge",
+            kategori = "Pastry",
+            hargaJual = 25000L,
+            komposisi = emptyList(),
+            isProdukJadi = true,
+            stokLangsung = 20.0,
+            stokMinimumLangsung = 4.0,
+            hppLangsung = 12000L
+        )
+        val menu = db.menuDao().getMenuById(menuId)!!
+
+        // Clear pending flags to isolate in-flight upload protection
+        repository.clearMenuPendingPush(menuId, menu.updatedAt, userId)
+        repository.clearBahanPendingPush(bahan.id, bahan.updatedAt, userId)
+
+        repository.beginMenuUpload(menuId)
+        repository.beginBahanUpload(bahan.id)
+        try {
+            val menuIgnored = repository.handleRealtimeMenuUpdate(
+                MenuSyncDto(
+                    id = menu.cloudId,
+                    cloudId = menu.cloudId,
+                    userId = userId,
+                    localId = menuId,
+                    nama = menu.nama,
+                    kategori = menu.kategori,
+                    hargaJual = 25000L,
+                    isProdukJadi = true,
+                    stokLangsung = 0.0,
+                    updatedAt = menu.updatedAt + 120_000L
+                )
+            )
+            val bahanIgnored = repository.handleRealtimeBahanUpdate(
+                BahanBakuSyncDto(
+                    id = "remote-sirup-1",
+                    userId = userId,
+                    localId = bahan.id,
+                    nama = bahan.nama,
+                    satuan = "ml",
+                    stok = 0.0,
+                    hargaModalPerSatuan = 100.0,
+                    updatedAt = bahan.updatedAt + 120_000L
+                )
+            )
+            assertFalse(menuIgnored)
+            assertFalse(bahanIgnored)
+            assertEquals(20.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+            assertEquals(750.0, db.bahanBakuDao().getBahanById(bahan.id)!!.stok, 1e-6)
+        } finally {
+            repository.endMenuUpload(menuId)
+            repository.endBahanUpload(bahan.id)
+        }
+
+        // After upload finishes, valid newer server update applies cleanly
+        assertTrue(
+            repository.handleRealtimeMenuUpdate(
+                MenuSyncDto(
+                    id = menu.cloudId,
+                    cloudId = menu.cloudId,
+                    userId = userId,
+                    localId = menuId,
+                    nama = menu.nama,
+                    kategori = menu.kategori,
+                    hargaJual = 26000L,
+                    isProdukJadi = true,
+                    stokLangsung = 18.0,
+                    updatedAt = menu.updatedAt + 150_000L
+                )
+            )
+        )
+        assertTrue(
+            repository.handleRealtimeBahanUpdate(
+                BahanBakuSyncDto(
+                    id = "remote-sirup-1",
+                    userId = userId,
+                    localId = bahan.id,
+                    nama = bahan.nama,
+                    satuan = "ml",
+                    stok = 650.0,
+                    hargaModalPerSatuan = 105.0,
+                    updatedAt = bahan.updatedAt + 150_000L
+                )
+            )
+        )
+        assertEquals(18.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
+        assertEquals(650.0, db.bahanBakuDao().getBahanById(bahan.id)!!.stok, 1e-6)
+    }
 }
+

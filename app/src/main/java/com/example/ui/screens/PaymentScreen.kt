@@ -94,6 +94,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.resolvedNamaPemilik
+import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
@@ -208,12 +212,13 @@ fun PaymentScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -270,17 +275,22 @@ fun PaymentScreen(
                                 isCompact = true
                             )
                         }
+                        }
                         HorizontalDivider(color = BorderLight)
                     }
                 }
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                CenteredMaxWidthContainer(
+                    modifier = Modifier.weight(1f),
+                    maxWidth = QiloResponsiveTokens.MainContentMaxWidth
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                     Surface(
                         color = CanvasWhite,
                         shape = RoundedCornerShape(18.dp),
@@ -345,6 +355,7 @@ fun PaymentScreen(
                         }
                     }
                 }
+                }
 
                 if (showStickyBottomBar) {
                     Surface(
@@ -355,8 +366,10 @@ fun PaymentScreen(
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             HorizontalDivider(color = BorderLight)
-                            Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                ConfirmPaymentButton(uiState = uiState, onClick = onPrimaryPayClick)
+                            CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                                Box(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                    ConfirmPaymentButton(uiState = uiState, onClick = onPrimaryPayClick)
+                                }
                             }
                         }
                     }
@@ -376,13 +389,14 @@ fun PaymentScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -433,17 +447,21 @@ fun PaymentScreen(
                                 isCompact = false
                             )
                         }
+                        }
                         HorizontalDivider(color = BorderLight)
                     }
                 }
 
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                CenteredMaxWidthContainer(
+                    modifier = Modifier.weight(1f),
+                    maxWidth = QiloResponsiveTokens.MainContentMaxWidth
                 ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                     // Kolom Kiri (42%): Rincian Pesanan & Info Pelanggan
                     Surface(
                         modifier = Modifier
@@ -589,6 +607,7 @@ fun PaymentScreen(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -598,6 +617,8 @@ fun PaymentScreen(
         val qrisAmount = if (isSplit) uiState.nominalQrisSplit else uiState.totalBayar
         AlertDialog(
             onDismissRequest = { showQrisEntryConfirmDialog = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
             containerColor = CanvasWhite,
             icon = {
                 Box(

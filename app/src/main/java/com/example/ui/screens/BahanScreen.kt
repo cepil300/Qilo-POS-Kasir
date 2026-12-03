@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,7 +87,11 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.Menu
+import com.example.ui.components.CenteredMaxWidthContainer
 import com.example.ui.components.NegativeStockWarningCard
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -157,72 +165,19 @@ fun BahanScreen(
                     onTogglePortraitForm = { portraitShowForm = it }
                 )
 
-                if (!uiState.isKaryawanMode && portraitShowForm) {
-                    BahanFormPanel(
-                        uiState = uiState,
-                        viewModel = viewModel,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                    )
-                } else {
-                    BahanInventoryListPanel(
-                        uiState = uiState,
-                        onSubTabChange = viewModel::onSubTabChange,
-                        onSearchChange = viewModel::onSearchQueryChange,
-                        onToggleLowStock = viewModel::onToggleOnlyLowStock,
-                        onQuickRestock = { restockTarget = it },
-                        onEditBahan = { editTarget = it },
-                        onQuickWaste = { wasteTarget = it },
-                        onDelete = { deleteTarget = it },
-                        onRestockProdukJadi = { restockProdukTarget = it },
-                        onEditProdukJadi = { editProdukTarget = it },
-                        onWasteProdukJadi = { wasteProdukTarget = it },
-                        onOpenOpname = { showOpnameDialog = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
-                }
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                StokEditorialHeader(
-                    title = "Inventori Stok",
-                    subtitle = "${uiState.allBahan.size} bahan baku • ${uiState.allProdukJadi.size} produk jadi" +
-                        if (uiState.totalLowStockCount > 0) " • ${uiState.totalLowStockCount} perlu perhatian" else "",
-                    isKaryawanMode = uiState.isKaryawanMode,
-                    showPortraitToggle = false,
-                    portraitShowForm = false,
-                    onTogglePortraitForm = {}
-                )
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                CenteredMaxWidthContainer(
+                    modifier = Modifier.weight(1f),
+                    maxWidth = QiloResponsiveTokens.MainContentMaxWidth
                 ) {
-                    if (!uiState.isKaryawanMode) {
+                    if (!uiState.isKaryawanMode && portraitShowForm) {
                         BahanFormPanel(
                             uiState = uiState,
                             viewModel = viewModel,
                             modifier = Modifier
-                                .weight(0.40f)
-                                .fillMaxHeight()
+                                .fillMaxSize()
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
                         )
-                    }
-
-                    Surface(
-                        modifier = Modifier
-                            .weight(if (uiState.isKaryawanMode) 1f else 0.60f)
-                            .fillMaxHeight(),
-                        color = CanvasWhite,
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, BorderLight)
-                    ) {
+                    } else {
                         BahanInventoryListPanel(
                             uiState = uiState,
                             onSubTabChange = viewModel::onSubTabChange,
@@ -238,6 +193,65 @@ fun BahanScreen(
                             onOpenOpname = { showOpnameDialog = true },
                             modifier = Modifier.fillMaxSize()
                         )
+                    }
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                StokEditorialHeader(
+                    title = "Inventori Stok",
+                    subtitle = "${uiState.allBahan.size} bahan baku • ${uiState.allProdukJadi.size} produk jadi" +
+                        if (uiState.totalLowStockCount > 0) " • ${uiState.totalLowStockCount} perlu perhatian" else "",
+                    isKaryawanMode = uiState.isKaryawanMode,
+                    showPortraitToggle = false,
+                    portraitShowForm = false,
+                    onTogglePortraitForm = {}
+                )
+
+                CenteredMaxWidthContainer(
+                    modifier = Modifier.weight(1f),
+                    maxWidth = QiloResponsiveTokens.MainContentMaxWidth
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        if (!uiState.isKaryawanMode) {
+                            BahanFormPanel(
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                modifier = Modifier
+                                    .weight(0.40f)
+                                    .fillMaxHeight()
+                            )
+                        }
+
+                        Surface(
+                            modifier = Modifier
+                                .weight(if (uiState.isKaryawanMode) 1f else 0.60f)
+                                .fillMaxHeight(),
+                            color = CanvasWhite,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, BorderLight)
+                        ) {
+                            BahanInventoryListPanel(
+                                uiState = uiState,
+                                onSubTabChange = viewModel::onSubTabChange,
+                                onSearchChange = viewModel::onSearchQueryChange,
+                                onToggleLowStock = viewModel::onToggleOnlyLowStock,
+                                onQuickRestock = { restockTarget = it },
+                                onEditBahan = { editTarget = it },
+                                onQuickWaste = { wasteTarget = it },
+                                onDelete = { deleteTarget = it },
+                                onRestockProdukJadi = { restockProdukTarget = it },
+                                onEditProdukJadi = { editProdukTarget = it },
+                                onWasteProdukJadi = { wasteProdukTarget = it },
+                                onOpenOpname = { showOpnameDialog = true },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -331,6 +345,8 @@ fun BahanScreen(
         deleteTarget?.let { bahan ->
             AlertDialog(
                 onDismissRequest = { deleteTarget = null },
+                properties = QiloDialogProperties,
+                modifier = Modifier.qiloDialogBounds(480.dp),
                 containerColor = CanvasWhite,
                 title = { Text("Hapus Bahan Baku?", fontWeight = FontWeight.Bold, color = InkDark) },
                 text = {
@@ -1084,55 +1100,121 @@ private fun BahanInventoryListPanel(
                     }
                 )
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    if (uiState.filteredBahan.isNotEmpty()) {
-                        item(key = "header_low_bahan") {
-                            Text(
-                                text = "Bahan Baku Menipis (${uiState.filteredBahan.size})",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TerracottaRed,
-                                modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
-                            )
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val useTwoColumns = maxWidth >= 540.dp
+                    if (useTwoColumns) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (uiState.filteredBahan.isNotEmpty()) {
+                                item(
+                                    key = "header_low_bahan",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
+                                    Text(
+                                        text = "Bahan Baku Menipis (${uiState.filteredBahan.size})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TerracottaRed,
+                                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                                    )
+                                }
+                                gridItems(uiState.filteredBahan, key = { "bahan_${it.id}" }) { bahan ->
+                                    QiloBahanStockCard(
+                                        bahan = bahan,
+                                        isKaryawanMode = uiState.isKaryawanMode,
+                                        onRestock = { onQuickRestock(bahan) },
+                                        onEdit = { onEditBahan(bahan) },
+                                        onWaste = { onQuickWaste(bahan) },
+                                        onDelete = { onDelete(bahan) }
+                                    )
+                                }
+                            }
+                            if (uiState.filteredProdukJadi.isNotEmpty()) {
+                                item(
+                                    key = "header_low_produk_jadi",
+                                    span = { GridItemSpan(maxLineSpan) }
+                                ) {
+                                    Text(
+                                        text = "Produk Jadi Menipis (${uiState.filteredProdukJadi.size})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TerracottaRed,
+                                        modifier = Modifier.padding(
+                                            start = 2.dp,
+                                            end = 2.dp,
+                                            top = if (uiState.filteredBahan.isNotEmpty()) 6.dp else 2.dp,
+                                            bottom = 2.dp
+                                        )
+                                    )
+                                }
+                                gridItems(uiState.filteredProdukJadi, key = { "produk_${it.id}" }) { menu ->
+                                    QiloProdukJadiStockCard(
+                                        menu = menu,
+                                        isKaryawanMode = uiState.isKaryawanMode,
+                                        onRestock = { onRestockProdukJadi(menu) },
+                                        onEdit = { onEditProdukJadi(menu) },
+                                        onWaste = { onWasteProdukJadi(menu) }
+                                    )
+                                }
+                            }
                         }
-                        items(uiState.filteredBahan, key = { "bahan_${it.id}" }) { bahan ->
-                            QiloBahanStockCard(
-                                bahan = bahan,
-                                isKaryawanMode = uiState.isKaryawanMode,
-                                onRestock = { onQuickRestock(bahan) },
-                                onEdit = { onEditBahan(bahan) },
-                                onWaste = { onQuickWaste(bahan) },
-                                onDelete = { onDelete(bahan) }
-                            )
-                        }
-                    }
-                    if (uiState.filteredProdukJadi.isNotEmpty()) {
-                        item(key = "header_low_produk_jadi") {
-                            Text(
-                                text = "Produk Jadi Menipis (${uiState.filteredProdukJadi.size})",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TerracottaRed,
-                                modifier = Modifier.padding(
-                                    start = 2.dp,
-                                    end = 2.dp,
-                                    top = if (uiState.filteredBahan.isNotEmpty()) 6.dp else 2.dp,
-                                    bottom = 2.dp
-                                )
-                            )
-                        }
-                        items(uiState.filteredProdukJadi, key = { "produk_${it.id}" }) { menu ->
-                            QiloProdukJadiStockCard(
-                                menu = menu,
-                                isKaryawanMode = uiState.isKaryawanMode,
-                                onRestock = { onRestockProdukJadi(menu) },
-                                onEdit = { onEditProdukJadi(menu) },
-                                onWaste = { onWasteProdukJadi(menu) }
-                            )
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            if (uiState.filteredBahan.isNotEmpty()) {
+                                item(key = "header_low_bahan") {
+                                    Text(
+                                        text = "Bahan Baku Menipis (${uiState.filteredBahan.size})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TerracottaRed,
+                                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
+                                    )
+                                }
+                                items(uiState.filteredBahan, key = { "bahan_${it.id}" }) { bahan ->
+                                    QiloBahanStockCard(
+                                        bahan = bahan,
+                                        isKaryawanMode = uiState.isKaryawanMode,
+                                        onRestock = { onQuickRestock(bahan) },
+                                        onEdit = { onEditBahan(bahan) },
+                                        onWaste = { onQuickWaste(bahan) },
+                                        onDelete = { onDelete(bahan) }
+                                    )
+                                }
+                            }
+                            if (uiState.filteredProdukJadi.isNotEmpty()) {
+                                item(key = "header_low_produk_jadi") {
+                                    Text(
+                                        text = "Produk Jadi Menipis (${uiState.filteredProdukJadi.size})",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TerracottaRed,
+                                        modifier = Modifier.padding(
+                                            start = 2.dp,
+                                            end = 2.dp,
+                                            top = if (uiState.filteredBahan.isNotEmpty()) 6.dp else 2.dp,
+                                            bottom = 2.dp
+                                        )
+                                    )
+                                }
+                                items(uiState.filteredProdukJadi, key = { "produk_${it.id}" }) { menu ->
+                                    QiloProdukJadiStockCard(
+                                        menu = menu,
+                                        isKaryawanMode = uiState.isKaryawanMode,
+                                        onRestock = { onRestockProdukJadi(menu) },
+                                        onEdit = { onEditProdukJadi(menu) },
+                                        onWaste = { onWasteProdukJadi(menu) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1147,19 +1229,41 @@ private fun BahanInventoryListPanel(
                     }
                 )
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(uiState.filteredProdukJadi, key = { it.id }) { menu ->
-                        QiloProdukJadiStockCard(
-                            menu = menu,
-                            isKaryawanMode = uiState.isKaryawanMode,
-                            onRestock = { onRestockProdukJadi(menu) },
-                            onEdit = { onEditProdukJadi(menu) },
-                            onWaste = { onWasteProdukJadi(menu) }
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    if (maxWidth >= 540.dp) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            gridItems(uiState.filteredProdukJadi, key = { it.id }) { menu ->
+                                QiloProdukJadiStockCard(
+                                    menu = menu,
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    onRestock = { onRestockProdukJadi(menu) },
+                                    onEdit = { onEditProdukJadi(menu) },
+                                    onWaste = { onWasteProdukJadi(menu) }
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(uiState.filteredProdukJadi, key = { it.id }) { menu ->
+                                QiloProdukJadiStockCard(
+                                    menu = menu,
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    onRestock = { onRestockProdukJadi(menu) },
+                                    onEdit = { onEditProdukJadi(menu) },
+                                    onWaste = { onWasteProdukJadi(menu) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1173,20 +1277,43 @@ private fun BahanInventoryListPanel(
                     }
                 )
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(uiState.filteredBahan, key = { it.id }) { bahan ->
-                        QiloBahanStockCard(
-                            bahan = bahan,
-                            isKaryawanMode = uiState.isKaryawanMode,
-                            onRestock = { onQuickRestock(bahan) },
-                            onEdit = { onEditBahan(bahan) },
-                            onWaste = { onQuickWaste(bahan) },
-                            onDelete = { onDelete(bahan) }
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    if (maxWidth >= 540.dp) {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            gridItems(uiState.filteredBahan, key = { it.id }) { bahan ->
+                                QiloBahanStockCard(
+                                    bahan = bahan,
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    onRestock = { onQuickRestock(bahan) },
+                                    onEdit = { onEditBahan(bahan) },
+                                    onWaste = { onQuickWaste(bahan) },
+                                    onDelete = { onDelete(bahan) }
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(uiState.filteredBahan, key = { it.id }) { bahan ->
+                                QiloBahanStockCard(
+                                    bahan = bahan,
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    onRestock = { onQuickRestock(bahan) },
+                                    onEdit = { onEditBahan(bahan) },
+                                    onWaste = { onQuickWaste(bahan) },
+                                    onDelete = { onDelete(bahan) }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1714,6 +1841,8 @@ private fun QuickRestockDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = { Text("Restock: ${bahan.nama}", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
@@ -1825,6 +1954,8 @@ private fun WasteStockOpnameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = { Text("Catat Waste / Rusak: ${bahan.nama}", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
@@ -1938,6 +2069,8 @@ internal fun RestockProdukJadiDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = { Text("Restock Produk Jadi: ${menu.nama}", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
@@ -2055,6 +2188,8 @@ internal fun WasteProdukJadiDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = { Text("Catat Waste Produk: ${menu.nama}", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
@@ -2188,6 +2323,8 @@ private fun EditBahanDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = { Text("Edit Bahan Baku", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
@@ -2331,6 +2468,8 @@ private fun EditProdukJadiStokDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         title = { Text("Edit Stok Produk Jadi", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {

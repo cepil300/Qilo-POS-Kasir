@@ -11,10 +11,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -70,6 +72,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.CaramelAccent
 import com.example.ui.theme.CaramelContainer
 import com.example.ui.theme.CardSurfaceElevated
@@ -486,18 +491,22 @@ fun ReceiptSuccessDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.94f)
-                .widthIn(max = 560.dp)
-                .heightIn(max = 640.dp),
-            shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.background,
-            tonalElevation = 6.dp
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            Column(modifier = Modifier.padding(20.dp)) {
+            val maxDialogHeight = (maxHeight * 0.90f).coerceIn(360.dp, 640.dp)
+            Surface(
+                modifier = Modifier
+                    .qiloDialogBounds(QiloResponsiveTokens.DialogWideMaxWidth)
+                    .heightIn(max = maxDialogHeight),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.background,
+                tonalElevation = 6.dp
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -602,6 +611,7 @@ fun ReceiptSuccessDialog(
                 }
             }
         }
+        }
     }
 
     if (showPrinterPicker) {
@@ -660,6 +670,8 @@ fun BluetoothPrinterPickerDialog(
 
     AlertDialog(
         onDismissRequest = { if (!isPrinting) onDismiss() },
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         icon = { Icon(Icons.Filled.Bluetooth, contentDescription = "Printer Bluetooth") },
         title = { Text("Pilih Printer Thermal 58mm") },
         text = {

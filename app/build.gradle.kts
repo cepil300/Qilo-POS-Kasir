@@ -5,7 +5,6 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.google.devtools.ksp)
-  alias(libs.plugins.secrets)
   alias(libs.plugins.google.services)
 }
 
@@ -17,8 +16,8 @@ android {
     applicationId = "com.aistudio.kopikasir.mkrvpw"
     minSdk = 24
     targetSdk = 36
-    versionCode = 27
-    versionName = "1.0.26"
+    versionCode = 25
+    versionName = "1.0.24"
 
     buildConfigField("String", "SUPABASE_URL", "\"https://rlroqjbuhqgiifszoutz.supabase.co\"")
     buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_oYhmkOP8FRqBgl71hy-aVg_sAaN7yXG\"")
@@ -75,13 +74,6 @@ android {
   }
 }
 
-// Configure the Secrets Gradle Plugin to use .env and .env.example files
-// to match the convention used in Web projects.
-secrets {
-  propertiesFileName = ".env"
-  defaultPropertiesFileName = ".env.example"
-  ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
-}
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
@@ -133,7 +125,7 @@ dependencies {
   implementation(platform(libs.supabase.bom))
   implementation(libs.supabase.gotrue)
   implementation(libs.supabase.postgrest)
-  // implementation(libs.supabase.realtime)
+  implementation(libs.supabase.realtime)
   // implementation(libs.ktor.client.android)
   implementation(libs.ktor.client.okhttp)
   // implementation(libs.logging.interceptor)

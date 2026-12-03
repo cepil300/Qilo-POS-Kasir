@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -57,6 +58,9 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.Menu
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.theme.BorderLight
 import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.EmeraldDeep
@@ -130,18 +134,23 @@ fun StockOpnameDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = QiloDialogProperties
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .widthIn(max = 680.dp)
-                .heightIn(min = 420.dp, max = 720.dp),
-            shape = RoundedCornerShape(20.dp),
-            color = CanvasWhite,
-            tonalElevation = 6.dp
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            val maxDialogHeight = (maxHeight * 0.90f).coerceIn(360.dp, 680.dp)
+            val minDialogHeight = maxDialogHeight.coerceAtMost(400.dp)
+            Surface(
+                modifier = Modifier
+                    .qiloDialogBounds(QiloResponsiveTokens.DialogExtraWideMaxWidth)
+                    .heightIn(min = minDialogHeight, max = maxDialogHeight),
+                shape = RoundedCornerShape(20.dp),
+                color = CanvasWhite,
+                tonalElevation = 6.dp
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
                 // Header
                 Row(
                     modifier = Modifier
@@ -379,6 +388,7 @@ fun StockOpnameDialog(
                     }
                 }
             }
+        }
         }
     }
 }

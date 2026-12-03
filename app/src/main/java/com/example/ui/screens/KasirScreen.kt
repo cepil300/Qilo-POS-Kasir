@@ -140,6 +140,9 @@ import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.components.NetworkStatusBadge
+import com.example.ui.components.QiloDialogProperties
+import com.example.ui.components.QiloResponsiveTokens
+import com.example.ui.components.qiloDialogBounds
 import com.example.ui.viewmodel.CartItem
 import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
@@ -248,7 +251,12 @@ fun KasirScreen(
                 )
             }
         } else {
-            // MODE LANDSCAPE: Split-Pane Qilo POS (62% Menu Studio / 38% Active Order Dock)
+            // MODE LANDSCAPE: Split-Pane 2 Kolom (Kiri Menu 3-4 kolom, Kanan Keranjang 340-380dp)
+            val cartWidth = when {
+                this@BoxWithConstraints.maxWidth >= 960.dp -> 380.dp
+                this@BoxWithConstraints.maxWidth >= 760.dp -> 360.dp
+                else -> 340.dp
+            }
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -257,7 +265,7 @@ fun KasirScreen(
             ) {
                 Column(
                     modifier = Modifier
-                        .weight(0.62f)
+                        .weight(1f)
                         .fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -296,7 +304,7 @@ fun KasirScreen(
                     onOpenHoldInput = { showHoldInputDialog = true },
                     onEditCartItem = { item -> editingCartItem = item },
                     modifier = Modifier
-                        .weight(0.38f)
+                        .width(cartWidth)
                         .fillMaxHeight()
                 )
             }
@@ -308,6 +316,7 @@ fun KasirScreen(
         ModalBottomSheet(
             onDismissRequest = { showCartSheet = false },
             sheetState = sheetState,
+            sheetMaxWidth = QiloResponsiveTokens.BottomSheetMaxWidth,
             containerColor = CanvasWhite,
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
@@ -802,19 +811,32 @@ private fun MenuBrowserContent(
             }
         }
     } else if (isGridView) {
-        LazyVerticalGrid(
-            columns = if (isLandscape) GridCells.Adaptive(minSize = 180.dp) else GridCells.Fixed(2),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 14.dp),
-            modifier = modifier.fillMaxSize()
-        ) {
-            items(uiState.menuCards, key = { it.menuWithResep.menu.id }) { card ->
-                MenuGridCard(
-                    card = card,
-                    qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
-                    onClick = { onMenuClick(card) }
-                )
+        BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+            val columns = if (isLandscape) {
+                val colCount = when {
+                    maxWidth >= 640.dp -> 4
+                    maxWidth >= 390.dp -> 3
+                    else -> 2
+                }
+                GridCells.Fixed(colCount)
+            } else {
+                GridCells.Fixed(2)
+            }
+            LazyVerticalGrid(
+                columns = columns,
+                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp),
+                contentPadding = PaddingValues(bottom = 14.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(uiState.menuCards, key = { it.menuWithResep.menu.id }) { card ->
+                    MenuGridCard(
+                        card = card,
+                        qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
+                        isCompact = isLandscape,
+                        onClick = { onMenuClick(card) }
+                    )
+                }
             }
         }
     } else {
@@ -1051,6 +1073,7 @@ private fun KasirStockDetailLabel(
 private fun MenuGridCard(
     card: MenuCardUi,
     qtyInCart: Int = 0,
+    isCompact: Boolean = false,
     onClick: () -> Unit
 ) {
     val menu = card.menuWithResep.menu
@@ -1066,7 +1089,7 @@ private fun MenuGridCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 156.dp)
+            .heightIn(min = if (isCompact) 128.dp else 156.dp)
             .alpha(if (isAvailable) 1f else 0.62f)
             .clickable(onClick = onClick)
             .testTag("menu_card_${menu.id}"),
@@ -1100,8 +1123,8 @@ private fun MenuGridCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 152.dp)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .heightIn(min = if (isCompact) 124.dp else 152.dp)
+                    .padding(horizontal = if (isCompact) 10.dp else 12.dp, vertical = if (isCompact) 8.dp else 10.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -1163,12 +1186,12 @@ private fun MenuGridCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 6.dp))
 
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = menu.nama,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = InkDark,
                         maxLines = 2,
@@ -1199,7 +1222,7 @@ private fun MenuGridCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1210,7 +1233,7 @@ private fun MenuGridCard(
                         text = CurrencyFormatter.formatRupiah(menu.hargaJual),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
+                        fontSize = if (isCompact) 14.sp else 15.sp,
                         color = EmeraldPrimary
                     )
 
@@ -2022,6 +2045,8 @@ private fun AddOnSelectionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
         shape = RoundedCornerShape(20.dp),
         title = {
@@ -2190,6 +2215,8 @@ private fun HoldOrderInputDialog(
     var name by remember { mutableStateOf(initialName) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(480.dp),
         containerColor = CanvasWhite,
         shape = RoundedCornerShape(20.dp),
         title = {
@@ -2263,6 +2290,8 @@ private fun HoldOrderListDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.BottomSheetMaxWidth),
         containerColor = CanvasWhite,
         shape = RoundedCornerShape(20.dp),
         title = {

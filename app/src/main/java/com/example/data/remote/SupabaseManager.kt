@@ -38,15 +38,25 @@ import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
 import io.github.jan.supabase.postgrest.rpc
+import io.github.jan.supabase.realtime.PostgresAction
+import io.github.jan.supabase.realtime.Realtime
+import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.channel
+import io.github.jan.supabase.realtime.postgresChangeFlow
+import io.github.jan.supabase.realtime.realtime
 import io.github.jan.supabase.serializer.KotlinXSerializer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -1059,6 +1069,7 @@ object SupabaseManager {
                         host = "reset-password"
                     }
                     install(Postgrest)
+                    install(Realtime)
                 }
             } catch (_: Exception) {
                 null
@@ -1181,6 +1192,33 @@ object SupabaseManager {
     private val integerColumnsByTable = mutableMapOf<String, MutableSet<String>>()
     private val remoteIdCache = ConcurrentHashMap<String, String>()
     private val remoteIdReverseCache = ConcurrentHashMap<String, RemoteIdReverseRef>()
+    private val confirmedRemoteRowsCache = ConcurrentHashMap.newKeySet<String>()
+
+    private val realtimeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val realtimeStateMutex = Mutex()
+    @Volatile
+    private var activeRealtimeUserId: String = ""
+    @Volatile
+    private var activeRealtimeChannel: RealtimeChannel? = null
+    @Volatile
+    private var activeRealtimeJob: Job? = null
+
+    private fun markRemoteRowConfirmed(userId: String, table: String, remoteId: String) {
+        val cleanUser = userId.trim()
+        val cleanTable = table.trim().lowercase()
+        val cleanId = remoteId.trim().lowercase()
+        if (cleanUser.isNotBlank() && cleanTable.isNotBlank() && cleanId.isNotBlank()) {
+            confirmedRemoteRowsCache.add("$cleanUser:$cleanTable:$cleanId")
+        }
+    }
+
+    private fun isRemoteRowConfirmedInSession(userId: String, table: String, remoteId: String): Boolean {
+        val cleanUser = userId.trim()
+        val cleanTable = table.trim().lowercase()
+        val cleanId = remoteId.trim().lowercase()
+        return cleanUser.isNotBlank() && cleanTable.isNotBlank() && cleanId.isNotBlank() &&
+            "$cleanUser:$cleanTable:$cleanId" in confirmedRemoteRowsCache
+    }
 
     private fun normalizeUsername(raw: String): String = raw.trim().lowercase()
 
@@ -1441,6 +1479,7 @@ object SupabaseManager {
         }
         remoteIdCache.clear()
         remoteIdReverseCache.clear()
+        confirmedRemoteRowsCache.clear()
     }
 
     private fun getTableSchemaSets(table: String): Triple<MutableSet<String>, MutableSet<String>, MutableSet<String>> {
@@ -3068,13 +3107,100 @@ object SupabaseManager {
     }
 
     suspend fun logout(): Result<Unit> = withContext(Dispatchers.IO) {
+        stopStockRealtimeSubscription()
         runCatching {
             remoteIdCache.clear()
             remoteIdReverseCache.clear()
+            confirmedRemoteRowsCache.clear()
             if (isConfigured()) {
                 clientLazy?.auth?.signOut()
             }
             Unit
+        }
+    }
+
+    fun startStockRealtimeSubscription(
+        repository: PosRepository,
+        userId: String
+    ) {
+        val cleanUserId = userId.trim()
+        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
+        if (activeRealtimeUserId == cleanUserId && activeRealtimeJob?.isActive == true) return
+        realtimeScope.launch {
+            realtimeStateMutex.withLock {
+                if (activeRealtimeUserId == cleanUserId && activeRealtimeJob?.isActive == true) return@withLock
+                stopStockRealtimeInternalLocked()
+                val supabase = clientLazy ?: return@withLock
+                val sessionOk = runCatchingCancellable {
+                    ensureActiveSessionForSync(supabase, cleanUserId)
+                }.isSuccess
+                if (!sessionOk) return@withLock
+                activeRealtimeUserId = cleanUserId
+                val job = realtimeScope.launch {
+                    runCatchingCancellable {
+                        val channel = supabase.channel("qilo_stock_sync_$cleanUserId")
+                        activeRealtimeChannel = channel
+
+                        channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                            table = "menus"
+                        }.onEach { action ->
+                            val record = when (action) {
+                                is PostgresAction.Insert -> action.record
+                                is PostgresAction.Update -> action.record
+                                else -> null
+                            } ?: return@onEach
+                            val recordUserId = record["user_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                            if (recordUserId.isNotBlank() && recordUserId != cleanUserId) return@onEach
+                            val dto = runCatchingCancellable {
+                                jsonFormat.decodeFromJsonElement<MenuSyncDto>(record)
+                            }.getOrNull() ?: return@onEach
+                            repository.handleRealtimeMenuUpdate(dto)
+                        }.launchIn(this)
+
+                        channel.postgresChangeFlow<PostgresAction>(schema = "public") {
+                            table = "bahan_baku"
+                        }.onEach { action ->
+                            val record = when (action) {
+                                is PostgresAction.Insert -> action.record
+                                is PostgresAction.Update -> action.record
+                                else -> null
+                            } ?: return@onEach
+                            val recordUserId = record["user_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                            if (recordUserId.isNotBlank() && recordUserId != cleanUserId) return@onEach
+                            val dto = runCatchingCancellable {
+                                jsonFormat.decodeFromJsonElement<BahanBakuSyncDto>(record)
+                            }.getOrNull() ?: return@onEach
+                            repository.handleRealtimeBahanUpdate(dto)
+                        }.launchIn(this)
+
+                        channel.subscribe()
+                    }.onFailure { err ->
+                        com.example.util.StartupCrashLogger.logException(null, "RealtimeSubscription", err)
+                    }
+                }
+                activeRealtimeJob = job
+            }
+        }
+    }
+
+    fun stopStockRealtimeSubscription() {
+        realtimeScope.launch {
+            realtimeStateMutex.withLock {
+                stopStockRealtimeInternalLocked()
+            }
+        }
+    }
+
+    private suspend fun stopStockRealtimeInternalLocked() {
+        activeRealtimeUserId = ""
+        activeRealtimeJob?.cancel()
+        activeRealtimeJob = null
+        val channel = activeRealtimeChannel
+        activeRealtimeChannel = null
+        if (channel != null) {
+            runCatching {
+                clientLazy?.realtime?.removeChannel(channel)
+            }
         }
     }
 
@@ -3218,71 +3344,127 @@ object SupabaseManager {
     ): Set<Long> {
         val syncedIds = mutableSetOf<Long>()
         val fallbackList = mutableListOf<BahanBaku>()
+        var remoteBahanLookup: List<BahanBakuSyncDto>? = null
+
+        suspend fun ensureRemoteLookup(): List<BahanBakuSyncDto> {
+            remoteBahanLookup?.let { return it }
+            val fetched = runCatchingCancellable {
+                supabase.postgrest.from("bahan_baku")
+                    .select { filter { eq("user_id", userId) } }
+                    .decodeList<BahanBakuSyncDto>()
+            }.getOrDefault(emptyList())
+            fetched.forEach { remote ->
+                if (remote.id.isNotBlank()) {
+                    markRemoteRowConfirmed(userId, "bahan_baku", remote.id)
+                }
+            }
+            remoteBahanLookup = fetched
+            return fetched
+        }
+
         for (bahan in bahanList) {
-            val delta = deltasByBahanId[bahan.id] ?: 0.0
-            val remoteId = resolveRemoteId("bahan_baku", userId, bahan.id, bahan.nama)
-            cacheRemoteId("bahan_baku", userId, bahan.id, bahan.nama, remoteId)
-            val isPendingOrUnconfirmed = PendingSyncStore.isPending(
-                userId = userId,
-                table = PendingSyncStore.TABLE_BAHAN,
-                localId = bahan.id
-            )
-            if (resolveStockSyncMode(delta, isPendingOrUnconfirmed) == StockSyncMode.DIRECT_UPSERT_UNCONFIRMED_OR_PENDING) {
-                fallbackList.add(bahan)
-                continue
-            }
-            val rpcResult = runCatchingCancellable {
-                invokeAdjustStockRpc(
-                    supabase = supabase,
-                    functionName = "sesuaikan_stok_bahan",
-                    userId = userId,
-                    localId = bahan.id,
-                    remoteId = remoteId,
-                    delta = delta
-                )
-            }
-            val serverStock = rpcResult.getOrNull()
-            if (!shouldFallbackToLocalStockUpsert(rpcResult.isSuccess, serverStock, bahan.stok)) {
-                syncedIds.add(bahan.id)
-                val resolvedServerStock = serverStock!!
-                repository.updateLocalBahanStokFromServer(
-                    bahanId = bahan.id,
-                    newStock = resolvedServerStock,
-                    updatedAt = System.currentTimeMillis()
-                )
-                PendingSyncStore.clearPendingIfNotNewer(
+            repository.beginBahanUpload(bahan.id)
+            try {
+                val delta = deltasByBahanId[bahan.id] ?: 0.0
+                var remoteId = resolveRemoteId("bahan_baku", userId, bahan.id, bahan.nama)
+                cacheRemoteId("bahan_baku", userId, bahan.id, bahan.nama, remoteId)
+
+                val requiresDirectUpsert = PendingSyncStore.requiresFullRowUpsert(
                     userId = userId,
                     table = PendingSyncStore.TABLE_BAHAN,
-                    localId = bahan.id,
-                    pushedUpdatedAt = bahan.updatedAt
+                    localId = bahan.id
                 )
-            } else {
-                fallbackList.add(bahan)
+                if (resolveStockSyncMode(delta, requiresDirectUpsert) == StockSyncMode.DIRECT_UPSERT_UNCONFIRMED_OR_PENDING) {
+                    fallbackList.add(bahan)
+                    continue
+                }
+
+                // Verify server row exists BEFORE calling RPC sesuaikan_stok_bahan
+                if (!isRemoteRowConfirmedInSession(userId, "bahan_baku", remoteId)) {
+                    val remoteRows = ensureRemoteLookup()
+                    val matchedRemote = remoteRows.firstOrNull { r ->
+                        r.id.equals(remoteId, ignoreCase = true) ||
+                            (r.localId > 0L && r.localId == bahan.id) ||
+                            r.nama.trim().equals(bahan.nama.trim(), ignoreCase = true)
+                    }
+                    if (matchedRemote == null) {
+                        // Row not yet on server: upsert current local stock instead of calling RPC on missing row
+                        fallbackList.add(bahan)
+                        continue
+                    }
+                    if (matchedRemote.id.isNotBlank()) {
+                        remoteId = matchedRemote.id
+                        cacheRemoteId("bahan_baku", userId, bahan.id, bahan.nama, remoteId)
+                        markRemoteRowConfirmed(userId, "bahan_baku", remoteId)
+                    }
+                }
+
+                val rpcResult = runCatchingCancellable {
+                    invokeAdjustStockRpc(
+                        supabase = supabase,
+                        functionName = "sesuaikan_stok_bahan",
+                        userId = userId,
+                        localId = bahan.id,
+                        remoteId = remoteId,
+                        delta = delta
+                    )
+                }
+                val serverStock = rpcResult.getOrNull()
+                if (!shouldFallbackToLocalStockUpsert(rpcResult.isSuccess, serverStock, bahan.stok)) {
+                    syncedIds.add(bahan.id)
+                    markRemoteRowConfirmed(userId, "bahan_baku", remoteId)
+                    val resolvedServerStock = serverStock!!
+                    repository.updateLocalBahanStokFromServer(
+                        bahanId = bahan.id,
+                        newStock = resolvedServerStock,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    PendingSyncStore.clearPendingIfNotNewer(
+                        userId = userId,
+                        table = PendingSyncStore.TABLE_BAHAN,
+                        localId = bahan.id,
+                        pushedUpdatedAt = bahan.updatedAt
+                    )
+                } else {
+                    fallbackList.add(bahan)
+                }
+            } finally {
+                repository.endBahanUpload(bahan.id)
             }
         }
         if (fallbackList.isNotEmpty()) {
-            val dtos = fallbackList.map { bahan ->
-                val remoteId = resolveRemoteId("bahan_baku", userId, bahan.id, bahan.nama)
-                bahan.toSyncDto(userId = userId, remoteId = remoteId)
-            }
-            val res = upsertSchemaResilientIsolated(
-                supabase = supabase,
-                table = "bahan_baku",
-                items = dtos,
-                onConflict = "id"
-            )
-            res.succeededIndices.forEach { idx ->
-                val upserted = fallbackList.getOrNull(idx) ?: return@forEach
-                syncedIds.add(upserted.id)
-                PendingSyncStore.clearPendingIfNotNewer(
-                    userId = userId,
-                    table = PendingSyncStore.TABLE_BAHAN,
-                    localId = upserted.id,
-                    pushedUpdatedAt = upserted.updatedAt
+            fallbackList.forEach { repository.beginBahanUpload(it.id) }
+            try {
+                val remoteById = mutableListOf<String>()
+                val dtos = fallbackList.map { bahan ->
+                    val remoteId = resolveRemoteId("bahan_baku", userId, bahan.id, bahan.nama)
+                    cacheRemoteId("bahan_baku", userId, bahan.id, bahan.nama, remoteId)
+                    remoteById.add(remoteId)
+                    bahan.toSyncDto(userId = userId, remoteId = remoteId)
+                }
+                val res = upsertSchemaResilientIsolated(
+                    supabase = supabase,
+                    table = "bahan_baku",
+                    items = dtos,
+                    onConflict = "id"
                 )
-            }
-            if (res.errors.isNotEmpty()) {
-                throw IllegalStateException(res.errors.joinToString("; "))
+                res.succeededIndices.forEach { idx ->
+                    val upserted = fallbackList.getOrNull(idx) ?: return@forEach
+                    val rid = remoteById.getOrNull(idx).orEmpty()
+                    markRemoteRowConfirmed(userId, "bahan_baku", rid)
+                    syncedIds.add(upserted.id)
+                    PendingSyncStore.clearPendingIfNotNewer(
+                        userId = userId,
+                        table = PendingSyncStore.TABLE_BAHAN,
+                        localId = upserted.id,
+                        pushedUpdatedAt = upserted.updatedAt
+                    )
+                }
+                if (res.errors.isNotEmpty()) {
+                    throw IllegalStateException(res.errors.joinToString("; "))
+                }
+            } finally {
+                fallbackList.forEach { repository.endBahanUpload(it.id) }
             }
         }
         return syncedIds
@@ -3297,75 +3479,141 @@ object SupabaseManager {
     ): Set<Long> {
         val syncedIds = mutableSetOf<Long>()
         val fallbackList = mutableListOf<Menu>()
+        var remoteMenusLookup: List<MenuSyncDto>? = null
+
+        suspend fun ensureRemoteLookup(): List<MenuSyncDto> {
+            remoteMenusLookup?.let { return it }
+            val fetched = runCatchingCancellable {
+                supabase.postgrest.from("menus")
+                    .select { filter { eq("user_id", userId) } }
+                    .decodeList<MenuSyncDto>()
+            }.getOrDefault(emptyList())
+            fetched.forEach { remote ->
+                val rid = remote.id.ifBlank { remote.cloudId }
+                if (rid.isNotBlank()) {
+                    markRemoteRowConfirmed(userId, "menus", rid)
+                }
+            }
+            remoteMenusLookup = fetched
+            return fetched
+        }
+
         for (menu in menuList) {
-            val delta = deltasByMenuId[menu.id] ?: 0.0
-            val remoteId = menu.cloudId.trim().ifBlank {
-                resolveRemoteId("menus", userId, menu.id, menu.nama)
-            }
-            cacheRemoteId("menus", userId, menu.id, menu.nama, remoteId)
-            val isPendingOrUnconfirmed = repository.isMenuPendingPush(menu.id, userId) ||
-                PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_MENUS, menu.id, menu.cloudId)
-            if (resolveStockSyncMode(delta, isPendingOrUnconfirmed) == StockSyncMode.DIRECT_UPSERT_UNCONFIRMED_OR_PENDING) {
-                fallbackList.add(menu)
-                continue
-            }
-            val rpcResult = runCatchingCancellable {
-                invokeAdjustStockRpc(
-                    supabase = supabase,
-                    functionName = "sesuaikan_stok_menu",
+            repository.beginMenuUpload(menu.id)
+            try {
+                val delta = deltasByMenuId[menu.id] ?: 0.0
+                var remoteId = menu.cloudId.trim().ifBlank {
+                    resolveRemoteId("menus", userId, menu.id, menu.nama)
+                }
+                cacheRemoteId("menus", userId, menu.id, menu.nama, remoteId)
+                val requiresDirectUpsert = PendingSyncStore.requiresFullRowUpsert(
                     userId = userId,
+                    table = PendingSyncStore.TABLE_MENUS,
                     localId = menu.id,
-                    remoteId = remoteId,
-                    delta = delta
+                    cloudId = menu.cloudId
                 )
-            }
-            val serverStock = rpcResult.getOrNull()
-            if (!shouldFallbackToLocalStockUpsert(rpcResult.isSuccess, serverStock, menu.stokLangsung)) {
-                syncedIds.add(menu.id)
-                val resolvedServerStock = serverStock!!
-                repository.updateLocalMenuStokFromServer(
-                    menuId = menu.id,
-                    newStock = resolvedServerStock,
-                    updatedAt = System.currentTimeMillis()
-                )
-                repository.clearMenuPendingPush(menu.id, menu.updatedAt)
-            } else {
-                fallbackList.add(menu)
+                if (resolveStockSyncMode(delta, requiresDirectUpsert) == StockSyncMode.DIRECT_UPSERT_UNCONFIRMED_OR_PENDING) {
+                    fallbackList.add(menu)
+                    continue
+                }
+
+                // Verify server row exists BEFORE calling RPC sesuaikan_stok_menu
+                if (!isRemoteRowConfirmedInSession(userId, "menus", remoteId)) {
+                    val remoteRows = ensureRemoteLookup()
+                    val cleanCloud = menu.cloudId.trim()
+                    val matchedRemote = remoteRows.firstOrNull { r ->
+                        (cleanCloud.isNotBlank() && (r.cloudId.equals(cleanCloud, ignoreCase = true) || r.id.equals(cleanCloud, ignoreCase = true))) ||
+                            r.id.equals(remoteId, ignoreCase = true) ||
+                            (r.localId > 0L && r.localId == menu.id) ||
+                            r.nama.trim().equals(menu.nama.trim(), ignoreCase = true)
+                    }
+                    if (matchedRemote == null) {
+                        // Row not yet on server: upsert current local stock instead of calling RPC on missing row
+                        fallbackList.add(menu)
+                        continue
+                    }
+                    val adoptedRemoteId = matchedRemote.id.trim().ifBlank { matchedRemote.cloudId.trim() }
+                    if (adoptedRemoteId.isNotBlank()) {
+                        remoteId = adoptedRemoteId
+                        if (menu.cloudId.isBlank()) {
+                            repository.updateMenuCloudId(menu.id, adoptedRemoteId)
+                        }
+                        cacheRemoteId("menus", userId, menu.id, menu.nama, adoptedRemoteId)
+                        markRemoteRowConfirmed(userId, "menus", adoptedRemoteId)
+                    }
+                }
+
+                val rpcResult = runCatchingCancellable {
+                    invokeAdjustStockRpc(
+                        supabase = supabase,
+                        functionName = "sesuaikan_stok_menu",
+                        userId = userId,
+                        localId = menu.id,
+                        remoteId = remoteId,
+                        delta = delta
+                    )
+                }
+                val serverStock = rpcResult.getOrNull()
+                if (!shouldFallbackToLocalStockUpsert(rpcResult.isSuccess, serverStock, menu.stokLangsung)) {
+                    syncedIds.add(menu.id)
+                    markRemoteRowConfirmed(userId, "menus", remoteId)
+                    val resolvedServerStock = serverStock!!
+                    repository.updateLocalMenuStokFromServer(
+                        menuId = menu.id,
+                        newStock = resolvedServerStock,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    repository.clearMenuPendingPush(menu.id, menu.updatedAt)
+                } else {
+                    fallbackList.add(menu)
+                }
+            } finally {
+                repository.endMenuUpload(menu.id)
             }
         }
         if (fallbackList.isNotEmpty()) {
-            val allWithResep = repository.getAllMenusWithResepOnce().associateBy { it.menu.id }
-            val dtos = fallbackList.map { menu ->
-                val remoteId = menu.cloudId.trim().ifBlank {
-                    resolveRemoteId("menus", userId, menu.id, menu.nama)
+            fallbackList.forEach { repository.beginMenuUpload(it.id) }
+            try {
+                val allWithResep = repository.getAllMenusWithResepOnce().associateBy { it.menu.id }
+                val remoteIds = mutableListOf<String>()
+                val dtos = fallbackList.map { menu ->
+                    val remoteId = menu.cloudId.trim().ifBlank {
+                        resolveRemoteId("menus", userId, menu.id, menu.nama)
+                    }
+                    if (menu.cloudId.isBlank() && remoteId.isNotBlank()) {
+                        repository.updateMenuCloudId(menu.id, remoteId)
+                    }
+                    cacheRemoteId("menus", userId, menu.id, menu.nama, remoteId)
+                    remoteIds.add(remoteId)
+                    val mwr = allWithResep[menu.id]
+                    val computedHpp = if (menu.isProdukJadi) {
+                        menu.hppLangsung
+                    } else {
+                        mwr?.resepList?.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }?.roundToLong() ?: 0L
+                    }
+                    val normalizedMenu = if (menu.cloudId.isBlank() && remoteId.isNotBlank()) {
+                        menu.copy(cloudId = remoteId)
+                    } else menu
+                    normalizedMenu.toSyncDto(userId = userId, remoteId = remoteId, effectiveHpp = computedHpp)
                 }
-                if (menu.cloudId.isBlank() && remoteId.isNotBlank()) {
-                    repository.updateMenuCloudId(menu.id, remoteId)
+                val res = upsertSchemaResilientIsolated(
+                    supabase = supabase,
+                    table = "menus",
+                    items = dtos,
+                    onConflict = "id"
+                )
+                res.succeededIndices.forEach { idx ->
+                    val upserted = fallbackList.getOrNull(idx) ?: return@forEach
+                    val rid = remoteIds.getOrNull(idx).orEmpty()
+                    markRemoteRowConfirmed(userId, "menus", rid)
+                    syncedIds.add(upserted.id)
+                    repository.clearMenuPendingPush(upserted.id, upserted.updatedAt)
                 }
-                val mwr = allWithResep[menu.id]
-                val computedHpp = if (menu.isProdukJadi) {
-                    menu.hppLangsung
-                } else {
-                    mwr?.resepList?.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }?.roundToLong() ?: 0L
+                if (res.errors.isNotEmpty()) {
+                    throw IllegalStateException(res.errors.joinToString("; "))
                 }
-                val normalizedMenu = if (menu.cloudId.isBlank() && remoteId.isNotBlank()) {
-                    menu.copy(cloudId = remoteId)
-                } else menu
-                normalizedMenu.toSyncDto(userId = userId, remoteId = remoteId, effectiveHpp = computedHpp)
-            }
-            val res = upsertSchemaResilientIsolated(
-                supabase = supabase,
-                table = "menus",
-                items = dtos,
-                onConflict = "id"
-            )
-            res.succeededIndices.forEach { idx ->
-                val upserted = fallbackList.getOrNull(idx) ?: return@forEach
-                syncedIds.add(upserted.id)
-                repository.clearMenuPendingPush(upserted.id, upserted.updatedAt)
-            }
-            if (res.errors.isNotEmpty()) {
-                throw IllegalStateException(res.errors.joinToString("; "))
+            } finally {
+                fallbackList.forEach { repository.endMenuUpload(it.id) }
             }
         }
         return syncedIds
@@ -3537,36 +3785,50 @@ object SupabaseManager {
         }
     }
 
-    suspend fun pushBahanStock(userId: String, bahanList: List<BahanBaku>) {
+    suspend fun pushBahanStock(
+        userId: String,
+        bahanList: List<BahanBaku>,
+        repository: PosRepository? = null
+    ) {
         val cleanUserId = userId.trim()
         if (bahanList.isEmpty() || !isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
-                runCatchingCancellable {
-                    val supabase = requireClient()
-                    ensureActiveSessionForSync(supabase, cleanUserId)
-                    val dtos = bahanList.map { bahan ->
-                        val remoteId = resolveRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama)
-                        cacheRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama, remoteId)
-                        bahan.toSyncDto(userId = cleanUserId, remoteId = remoteId)
-                    }
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "bahan_baku",
-                        items = dtos,
-                        onConflict = "id"
-                    )
-                    bahanList.forEach { bahan ->
-                        PendingSyncStore.clearPendingIfNotNewer(
-                            userId = cleanUserId,
-                            table = PendingSyncStore.TABLE_BAHAN,
-                            localId = bahan.id,
-                            pushedUpdatedAt = bahan.updatedAt
+            bahanList.forEach { repository?.beginBahanUpload(it.id) }
+            try {
+                syncMutex.withLock {
+                    runCatchingCancellable {
+                        val supabase = requireClient()
+                        ensureActiveSessionForSync(supabase, cleanUserId)
+                        val remoteIds = mutableListOf<String>()
+                        val dtos = bahanList.map { bahan ->
+                            val remoteId = resolveRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama)
+                            cacheRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama, remoteId)
+                            remoteIds.add(remoteId)
+                            bahan.toSyncDto(userId = cleanUserId, remoteId = remoteId)
+                        }
+                        upsertSchemaResilient(
+                            supabase = supabase,
+                            table = "bahan_baku",
+                            items = dtos,
+                            onConflict = "id"
                         )
+                        bahanList.forEachIndexed { idx, bahan ->
+                            remoteIds.getOrNull(idx)?.let { rid ->
+                                markRemoteRowConfirmed(cleanUserId, "bahan_baku", rid)
+                            }
+                            PendingSyncStore.clearPendingIfNotNewer(
+                                userId = cleanUserId,
+                                table = PendingSyncStore.TABLE_BAHAN,
+                                localId = bahan.id,
+                                pushedUpdatedAt = bahan.updatedAt
+                            )
+                        }
+                    }.onFailure { err ->
+                        com.example.util.StartupCrashLogger.logException(null, "PushBahanStock", err)
                     }
-                }.onFailure { err ->
-                    com.example.util.StartupCrashLogger.logException(null, "PushBahanStock", err)
                 }
+            } finally {
+                bahanList.forEach { repository?.endBahanUpload(it.id) }
             }
         }
     }
@@ -3581,181 +3843,275 @@ object SupabaseManager {
         val cleanUserId = userId.trim()
         if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip") || menuId <= 0L) return
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
-                runCatchingCancellable {
-                    val supabase = requireClient()
-                    ensureActiveSessionForSync(supabase, cleanUserId)
-                    val mwr = repository.getAllMenusWithResepOnce()
-                        .firstOrNull { it.menu.id == menuId } ?: return@runCatchingCancellable
-                    val menu = mwr.menu
-                    val cleanPrevName = previousNama.trim()
-                    if (cleanPrevName.isNotBlank() && !cleanPrevName.equals(menu.nama.trim(), ignoreCase = true)) {
-                        evictNameOnlyCache("menus", cleanUserId, cleanPrevName)
-                    }
-
-                    val existingRemoteMenus = runCatchingCancellable {
-                        supabase.postgrest.from("menus")
-                            .select { filter { eq("user_id", cleanUserId) } }
-                            .decodeList<MenuSyncDto>()
-                    }.getOrDefault(emptyList())
-
-                    val cleanCloudId = menu.cloudId.trim()
-                    val cleanPrevCloudId = previousCloudId.trim()
-                    val matchedRemote = existingRemoteMenus.firstOrNull { r ->
-                        cleanCloudId.isNotBlank() &&
-                            (r.cloudId.equals(cleanCloudId, ignoreCase = true) || r.id.equals(cleanCloudId, ignoreCase = true))
-                    } ?: existingRemoteMenus.firstOrNull { r ->
-                        cleanPrevCloudId.isNotBlank() &&
-                            (r.cloudId.equals(cleanPrevCloudId, ignoreCase = true) || r.id.equals(cleanPrevCloudId, ignoreCase = true))
-                    } ?: existingRemoteMenus.firstOrNull { r ->
-                        r.localId > 0L && r.localId == menu.id &&
-                            (cleanCloudId.isBlank() ||
-                                r.resolvedCloudId().equals(cleanCloudId, ignoreCase = true) ||
-                                existingRemoteMenus.none { other ->
-                                    other.cloudId.equals(cleanCloudId, ignoreCase = true) ||
-                                        other.id.equals(cleanCloudId, ignoreCase = true)
-                                })
-                    } ?: existingRemoteMenus.firstOrNull { r ->
-                        cleanPrevName.isNotBlank() && r.nama.trim().equals(cleanPrevName, ignoreCase = true)
-                    } ?: existingRemoteMenus.firstOrNull { r ->
-                        r.nama.trim().equals(menu.nama.trim(), ignoreCase = true)
-                    }
-
-                    val remoteMenuId = matchedRemote?.id?.takeIf { it.isNotBlank() }
-                        ?: matchedRemote?.cloudId?.takeIf { it.isNotBlank() }
-                        ?: cleanCloudId.ifBlank { cleanPrevCloudId }.ifBlank {
-                            resolveRemoteId("menus", cleanUserId, menu.id, cleanPrevName.ifBlank { menu.nama })
+            repository.beginMenuUpload(menuId)
+            try {
+                syncMutex.withLock {
+                    runCatchingCancellable {
+                        val supabase = requireClient()
+                        ensureActiveSessionForSync(supabase, cleanUserId)
+                        val mwr = repository.getAllMenusWithResepOnce()
+                            .firstOrNull { it.menu.id == menuId } ?: return@runCatchingCancellable
+                        val menu = mwr.menu
+                        val cleanPrevName = previousNama.trim()
+                        if (cleanPrevName.isNotBlank() && !cleanPrevName.equals(menu.nama.trim(), ignoreCase = true)) {
+                            evictNameOnlyCache("menus", cleanUserId, cleanPrevName)
                         }
 
-                    val adoptedCloudId = matchedRemote?.id?.takeIf { it.isNotBlank() } ?: remoteMenuId
-                    if (adoptedCloudId.isNotBlank() && !menu.cloudId.equals(adoptedCloudId, ignoreCase = false)) {
-                        repository.updateMenuCloudId(menu.id, adoptedCloudId)
-                    }
-                    cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteMenuId)
-
-                    val computedHpp = if (menu.isProdukJadi) {
-                        menu.hppLangsung
-                    } else {
-                        mwr.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
-                    }
-                    val menuToPush = if (menu.cloudId.equals(adoptedCloudId, ignoreCase = false)) {
-                        menu
-                    } else {
-                        menu.copy(cloudId = adoptedCloudId)
-                    }
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "menus",
-                        items = listOf(menuToPush.toSyncDto(userId = cleanUserId, remoteId = remoteMenuId, effectiveHpp = computedHpp)),
-                        onConflict = "id"
-                    )
-
-                    // Sinkronkan resep_menu untuk menu ini
-                    val existingRemoteResep = runCatchingCancellable {
-                        supabase.postgrest.from("resep_menu")
-                            .select {
-                                filter {
-                                    eq("user_id", cleanUserId)
-                                    eq("menu_id", remoteMenuId)
+                        // Ensure dependent Kategori is pushed first if pending/unconfirmed
+                        val cleanKategori = menu.kategori.trim()
+                        if (cleanKategori.isNotBlank()) {
+                            val localKat = repository.getAllKategoriOnce()
+                                .firstOrNull { it.nama.trim().equals(cleanKategori, ignoreCase = true) }
+                            if (localKat != null && PendingSyncStore.isPending(cleanUserId, PendingSyncStore.TABLE_KATEGORI, localKat.id)) {
+                                val katRemoteId = resolveRemoteId("kategori", cleanUserId, localKat.id, localKat.nama)
+                                val katUpdated = localKat.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                                runCatchingCancellable {
+                                    upsertSchemaResilient(
+                                        supabase = supabase,
+                                        table = "kategori",
+                                        items = listOf(localKat.toSyncDto(cleanUserId, katRemoteId, katUpdated)),
+                                        onConflict = "id"
+                                    )
+                                }.onSuccess {
+                                    markRemoteRowConfirmed(cleanUserId, "kategori", katRemoteId)
+                                    PendingSyncStore.clearPendingIfNotNewer(
+                                        userId = cleanUserId,
+                                        table = PendingSyncStore.TABLE_KATEGORI,
+                                        localId = localKat.id,
+                                        pushedUpdatedAt = katUpdated
+                                    )
                                 }
                             }
-                            .decodeList<ResepMenuSyncDto>()
-                    }.getOrDefault(emptyList())
-
-                    val desiredResep = if (menu.isProdukJadi) {
-                        emptyList()
-                    } else {
-                        mwr.resepList.mapNotNull { detail ->
-                            if (detail.resep.jumlahPakai <= 0.0) return@mapNotNull null
-                            val remoteBahanId = resolveRemoteId("bahan_baku", cleanUserId, detail.bahan.id, detail.bahan.nama)
-                            cacheRemoteId("bahan_baku", cleanUserId, detail.bahan.id, detail.bahan.nama, remoteBahanId)
-                            remoteBahanId to detail.resep.jumlahPakai
                         }
-                    }
-                    val desiredResepByBahan = desiredResep.toMap()
-                    val remoteResepByBahan = existingRemoteResep.associateBy { it.bahanBakuId }
 
-                    for (stale in existingRemoteResep.filter { it.bahanBakuId !in desiredResepByBahan }) {
-                        if (stale.id.isNotBlank()) {
-                            runCatchingCancellable {
-                                supabase.postgrest.from("resep_menu").delete {
-                                    filter {
-                                        eq("user_id", cleanUserId)
-                                        eq("id", stale.id)
+                        // Ensure any pending/unconfirmed ingredient BahanBaku rows exist on server BEFORE resep_menu
+                        if (!menu.isProdukJadi && mwr.resepList.isNotEmpty()) {
+                            val pendingIngredientBahan = mwr.resepList.map { it.bahan }.distinctBy { it.id }.filter { b ->
+                                PendingSyncStore.isPending(cleanUserId, PendingSyncStore.TABLE_BAHAN, b.id) ||
+                                    !isRemoteRowConfirmedInSession(cleanUserId, "bahan_baku", resolveRemoteId("bahan_baku", cleanUserId, b.id, b.nama))
+                            }
+                            if (pendingIngredientBahan.isNotEmpty()) {
+                                val bahanRemoteIds = pendingIngredientBahan.map { b ->
+                                    val rid = resolveRemoteId("bahan_baku", cleanUserId, b.id, b.nama)
+                                    cacheRemoteId("bahan_baku", cleanUserId, b.id, b.nama, rid)
+                                    rid
+                                }
+                                runCatchingCancellable {
+                                    upsertSchemaResilient(
+                                        supabase = supabase,
+                                        table = "bahan_baku",
+                                        items = pendingIngredientBahan.mapIndexed { i, b ->
+                                            b.toSyncDto(userId = cleanUserId, remoteId = bahanRemoteIds[i])
+                                        },
+                                        onConflict = "id"
+                                    )
+                                }.onSuccess {
+                                    pendingIngredientBahan.forEachIndexed { i, b ->
+                                        markRemoteRowConfirmed(cleanUserId, "bahan_baku", bahanRemoteIds[i])
+                                        PendingSyncStore.clearPendingIfNotNewer(
+                                            userId = cleanUserId,
+                                            table = PendingSyncStore.TABLE_BAHAN,
+                                            localId = b.id,
+                                            pushedUpdatedAt = b.updatedAt
+                                        )
                                     }
                                 }
                             }
                         }
-                    }
-                    val resepDtos = desiredResep.map { (remoteBahanId, qty) ->
-                        val resolvedResepId = remoteResepByBahan[remoteBahanId]?.id?.takeIf { it.isNotBlank() }
-                            ?: deterministicResepId(cleanUserId, remoteMenuId, remoteBahanId)
-                        ResepMenuSyncDto(
-                            id = resolvedResepId,
-                            userId = cleanUserId,
-                            menuId = remoteMenuId,
-                            bahanBakuId = remoteBahanId,
-                            jumlahPakai = qty
-                        )
-                    }
-                    if (resepDtos.isNotEmpty()) {
-                        upsertSchemaResilient(supabase, "resep_menu", resepDtos, onConflict = "id")
-                    }
 
-                    // Sinkronkan menu_add_on_cross_ref untuk menu ini
-                    val existingRemoteRefs = runCatchingCancellable {
-                        supabase.postgrest.from("menu_add_on_cross_ref")
-                            .select {
-                                filter {
-                                    eq("user_id", cleanUserId)
-                                    eq("menu_id", remoteMenuId)
-                                }
+                        val existingRemoteMenus = runCatchingCancellable {
+                            supabase.postgrest.from("menus")
+                                .select { filter { eq("user_id", cleanUserId) } }
+                                .decodeList<MenuSyncDto>()
+                        }.getOrDefault(emptyList())
+
+                        val cleanCloudId = menu.cloudId.trim()
+                        val cleanPrevCloudId = previousCloudId.trim()
+                        val matchedRemote = existingRemoteMenus.firstOrNull { r ->
+                            cleanCloudId.isNotBlank() &&
+                                (r.cloudId.equals(cleanCloudId, ignoreCase = true) || r.id.equals(cleanCloudId, ignoreCase = true))
+                        } ?: existingRemoteMenus.firstOrNull { r ->
+                            cleanPrevCloudId.isNotBlank() &&
+                                (r.cloudId.equals(cleanPrevCloudId, ignoreCase = true) || r.id.equals(cleanPrevCloudId, ignoreCase = true))
+                        } ?: existingRemoteMenus.firstOrNull { r ->
+                            r.localId > 0L && r.localId == menu.id &&
+                                (cleanCloudId.isBlank() ||
+                                    r.resolvedCloudId().equals(cleanCloudId, ignoreCase = true) ||
+                                    existingRemoteMenus.none { other ->
+                                        other.cloudId.equals(cleanCloudId, ignoreCase = true) ||
+                                            other.id.equals(cleanCloudId, ignoreCase = true)
+                                    })
+                        } ?: existingRemoteMenus.firstOrNull { r ->
+                            cleanPrevName.isNotBlank() && r.nama.trim().equals(cleanPrevName, ignoreCase = true)
+                        } ?: existingRemoteMenus.firstOrNull { r ->
+                            r.nama.trim().equals(menu.nama.trim(), ignoreCase = true)
+                        }
+
+                        val remoteMenuId = matchedRemote?.id?.takeIf { it.isNotBlank() }
+                            ?: matchedRemote?.cloudId?.takeIf { it.isNotBlank() }
+                            ?: cleanCloudId.ifBlank { cleanPrevCloudId }.ifBlank {
+                                resolveRemoteId("menus", cleanUserId, menu.id, cleanPrevName.ifBlank { menu.nama })
                             }
-                            .decodeList<MenuAddOnCrossRefSyncDto>()
-                    }.getOrDefault(emptyList())
 
-                    val desiredAddOnPairs = if (menu.hasAddOn && !menu.isProdukJadi) {
-                        mwr.allowedAddOns.map { addOn ->
-                            val remoteAddOnId = resolveRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama)
-                            cacheRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama, remoteAddOnId)
-                            remoteAddOnId to addOn.id
-                        }.distinctBy { it.first }
-                    } else emptyList()
-                    val desiredAddOnIds = desiredAddOnPairs.map { it.first }.toSet()
-                    val remoteRefsByAddOnId = existingRemoteRefs.associateBy { it.addOnId }
+                        val adoptedCloudId = matchedRemote?.id?.takeIf { it.isNotBlank() } ?: remoteMenuId
+                        if (adoptedCloudId.isNotBlank() && !menu.cloudId.equals(adoptedCloudId, ignoreCase = false)) {
+                            repository.updateMenuCloudId(menu.id, adoptedCloudId)
+                        }
+                        cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteMenuId)
 
-                    for (stale in existingRemoteRefs.filter { it.addOnId !in desiredAddOnIds }) {
-                        if (stale.id.isNotBlank()) {
-                            runCatchingCancellable {
-                                supabase.postgrest.from("menu_add_on_cross_ref").delete {
+                        val computedHpp = if (menu.isProdukJadi) {
+                            menu.hppLangsung
+                        } else {
+                            mwr.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
+                        }
+                        val menuToPush = if (menu.cloudId.equals(adoptedCloudId, ignoreCase = false)) {
+                            menu
+                        } else {
+                            menu.copy(cloudId = adoptedCloudId)
+                        }
+                        upsertSchemaResilient(
+                            supabase = supabase,
+                            table = "menus",
+                            items = listOf(menuToPush.toSyncDto(userId = cleanUserId, remoteId = remoteMenuId, effectiveHpp = computedHpp)),
+                            onConflict = "id"
+                        )
+                        markRemoteRowConfirmed(cleanUserId, "menus", remoteMenuId)
+
+                        // Sinkronkan resep_menu untuk menu ini
+                        val existingRemoteResep = runCatchingCancellable {
+                            supabase.postgrest.from("resep_menu")
+                                .select {
                                     filter {
                                         eq("user_id", cleanUserId)
-                                        eq("id", stale.id)
+                                        eq("menu_id", remoteMenuId)
+                                    }
+                                }
+                                .decodeList<ResepMenuSyncDto>()
+                        }.getOrDefault(emptyList())
+
+                        val desiredResep = if (menu.isProdukJadi) {
+                            emptyList()
+                        } else {
+                            mwr.resepList.mapNotNull { detail ->
+                                if (detail.resep.jumlahPakai <= 0.0) return@mapNotNull null
+                                val remoteBahanId = resolveRemoteId("bahan_baku", cleanUserId, detail.bahan.id, detail.bahan.nama)
+                                cacheRemoteId("bahan_baku", cleanUserId, detail.bahan.id, detail.bahan.nama, remoteBahanId)
+                                remoteBahanId to detail.resep.jumlahPakai
+                            }
+                        }
+                        val desiredResepByBahan = desiredResep.toMap()
+                        val remoteResepByBahan = existingRemoteResep.associateBy { it.bahanBakuId }
+
+                        for (stale in existingRemoteResep.filter { it.bahanBakuId !in desiredResepByBahan }) {
+                            if (stale.id.isNotBlank()) {
+                                runCatchingCancellable {
+                                    supabase.postgrest.from("resep_menu").delete {
+                                        filter {
+                                            eq("user_id", cleanUserId)
+                                            eq("id", stale.id)
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
-                    val refDtos = desiredAddOnPairs.map { (remoteAddOnId, localAddOnId) ->
-                        val resolvedId = remoteRefsByAddOnId[remoteAddOnId]?.id?.takeIf { it.isNotBlank() }
-                            ?: deterministicMenuAddOnId(cleanUserId, remoteMenuId, remoteAddOnId)
-                        MenuAddOnCrossRefSyncDto(
-                            id = resolvedId,
-                            userId = cleanUserId,
-                            menuId = remoteMenuId,
-                            menuLocalId = menu.id,
-                            addOnId = remoteAddOnId,
-                            addOnLocalId = localAddOnId
-                        )
-                    }
-                    if (refDtos.isNotEmpty()) {
-                        upsertSchemaResilient(supabase, "menu_add_on_cross_ref", refDtos, onConflict = "id")
-                    }
+                        val resepDtos = desiredResep.map { (remoteBahanId, qty) ->
+                            val resolvedResepId = remoteResepByBahan[remoteBahanId]?.id?.takeIf { it.isNotBlank() }
+                                ?: deterministicResepId(cleanUserId, remoteMenuId, remoteBahanId)
+                            ResepMenuSyncDto(
+                                id = resolvedResepId,
+                                userId = cleanUserId,
+                                menuId = remoteMenuId,
+                                bahanBakuId = remoteBahanId,
+                                jumlahPakai = qty
+                            )
+                        }
+                        if (resepDtos.isNotEmpty()) {
+                            upsertSchemaResilient(supabase, "resep_menu", resepDtos, onConflict = "id")
+                        }
 
-                    repository.clearMenuPendingPush(menu.id, menu.updatedAt)
-                }.onFailure { err ->
-                    com.example.util.StartupCrashLogger.logException(null, "PushMenuWithResep", err)
+                        // Ensure any pending dependent add_ons are pushed BEFORE menu_add_on_cross_ref
+                        if (menu.hasAddOn && !menu.isProdukJadi && mwr.allowedAddOns.isNotEmpty()) {
+                            val pendingAddOns = mwr.allowedAddOns.filter { addOn ->
+                                PendingSyncStore.isPending(cleanUserId, PendingSyncStore.TABLE_ADD_ONS, addOn.id)
+                            }
+                            if (pendingAddOns.isNotEmpty()) {
+                                val addOnDtos = pendingAddOns.map { addOn ->
+                                    val rid = resolveRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama)
+                                    cacheRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama, rid)
+                                    addOn.toSyncDto(userId = cleanUserId, remoteId = rid, updatedAt = addOn.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis())
+                                }
+                                runCatchingCancellable {
+                                    upsertSchemaResilient(supabase, "add_ons", addOnDtos, onConflict = "id")
+                                }.onSuccess {
+                                    pendingAddOns.forEach { addOn ->
+                                        PendingSyncStore.clearPendingIfNotNewer(
+                                            userId = cleanUserId,
+                                            table = PendingSyncStore.TABLE_ADD_ONS,
+                                            localId = addOn.id,
+                                            pushedUpdatedAt = addOn.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Sinkronkan menu_add_on_cross_ref untuk menu ini
+                        val existingRemoteRefs = runCatchingCancellable {
+                            supabase.postgrest.from("menu_add_on_cross_ref")
+                                .select {
+                                    filter {
+                                        eq("user_id", cleanUserId)
+                                        eq("menu_id", remoteMenuId)
+                                    }
+                                }
+                                .decodeList<MenuAddOnCrossRefSyncDto>()
+                        }.getOrDefault(emptyList())
+
+                        val desiredAddOnPairs = if (menu.hasAddOn && !menu.isProdukJadi) {
+                            mwr.allowedAddOns.map { addOn ->
+                                val remoteAddOnId = resolveRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama)
+                                cacheRemoteId("add_ons", cleanUserId, addOn.id, addOn.nama, remoteAddOnId)
+                                remoteAddOnId to addOn.id
+                            }.distinctBy { it.first }
+                        } else emptyList()
+                        val desiredAddOnIds = desiredAddOnPairs.map { it.first }.toSet()
+                        val remoteRefsByAddOnId = existingRemoteRefs.associateBy { it.addOnId }
+
+                        for (stale in existingRemoteRefs.filter { it.addOnId !in desiredAddOnIds }) {
+                            if (stale.id.isNotBlank()) {
+                                runCatchingCancellable {
+                                    supabase.postgrest.from("menu_add_on_cross_ref").delete {
+                                        filter {
+                                            eq("user_id", cleanUserId)
+                                            eq("id", stale.id)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        val refDtos = desiredAddOnPairs.map { (remoteAddOnId, localAddOnId) ->
+                            val resolvedId = remoteRefsByAddOnId[remoteAddOnId]?.id?.takeIf { it.isNotBlank() }
+                                ?: deterministicMenuAddOnId(cleanUserId, remoteMenuId, remoteAddOnId)
+                            MenuAddOnCrossRefSyncDto(
+                                id = resolvedId,
+                                userId = cleanUserId,
+                                menuId = remoteMenuId,
+                                menuLocalId = menu.id,
+                                addOnId = remoteAddOnId,
+                                addOnLocalId = localAddOnId
+                            )
+                        }
+                        if (refDtos.isNotEmpty()) {
+                            upsertSchemaResilient(supabase, "menu_add_on_cross_ref", refDtos, onConflict = "id")
+                        }
+
+                        repository.clearMenuPendingPush(menu.id, menu.updatedAt)
+                    }.onFailure { err ->
+                        com.example.util.StartupCrashLogger.logException(null, "PushMenuWithResep", err)
+                    }
                 }
+            } finally {
+                repository.endMenuUpload(menuId)
             }
         }
     }
@@ -3769,48 +4125,58 @@ object SupabaseManager {
         val cleanUserId = userId.trim()
         if (menuList.isEmpty() || !isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
         withContext(Dispatchers.IO) {
-            syncMutex.withLock {
-                runCatchingCancellable {
-                    val supabase = requireClient()
-                    ensureActiveSessionForSync(supabase, cleanUserId)
-                    val allWithResep = repository.getAllMenusWithResepOnce().associateBy { it.menu.id }
-                    val dtos = menuList.map { menu ->
-                        val oldName = previousNamesByMenuId[menu.id]?.trim().orEmpty()
-                        if (oldName.isNotBlank() && !oldName.equals(menu.nama.trim(), ignoreCase = true)) {
-                            evictNameOnlyCache("menus", cleanUserId, oldName)
+            menuList.forEach { repository.beginMenuUpload(it.id) }
+            try {
+                syncMutex.withLock {
+                    runCatchingCancellable {
+                        val supabase = requireClient()
+                        ensureActiveSessionForSync(supabase, cleanUserId)
+                        val allWithResep = repository.getAllMenusWithResepOnce().associateBy { it.menu.id }
+                        val remoteIds = mutableListOf<String>()
+                        val dtos = menuList.map { menu ->
+                            val oldName = previousNamesByMenuId[menu.id]?.trim().orEmpty()
+                            if (oldName.isNotBlank() && !oldName.equals(menu.nama.trim(), ignoreCase = true)) {
+                                evictNameOnlyCache("menus", cleanUserId, oldName)
+                            }
+                            val remoteId = menu.cloudId.trim().ifBlank {
+                                resolveRemoteId("menus", cleanUserId, menu.id, oldName.ifBlank { menu.nama })
+                            }
+                            if (menu.cloudId.isBlank() && remoteId.isNotBlank()) {
+                                repository.updateMenuCloudId(menu.id, remoteId)
+                            }
+                            cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
+                            remoteIds.add(remoteId)
+                            val mwr = allWithResep[menu.id]
+                            val computedHpp = if (menu.isProdukJadi) {
+                                menu.hppLangsung
+                            } else {
+                                mwr?.resepList?.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }?.roundToLong() ?: 0L
+                            }
+                            val normalizedMenu = if (menu.cloudId.isBlank()) menu.copy(cloudId = remoteId) else menu
+                            normalizedMenu.toSyncDto(
+                                userId = cleanUserId,
+                                remoteId = remoteId,
+                                effectiveHpp = computedHpp
+                            )
                         }
-                        val remoteId = menu.cloudId.trim().ifBlank {
-                            resolveRemoteId("menus", cleanUserId, menu.id, oldName.ifBlank { menu.nama })
-                        }
-                        if (menu.cloudId.isBlank() && remoteId.isNotBlank()) {
-                            repository.updateMenuCloudId(menu.id, remoteId)
-                        }
-                        cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
-                        val mwr = allWithResep[menu.id]
-                        val computedHpp = if (menu.isProdukJadi) {
-                            menu.hppLangsung
-                        } else {
-                            mwr?.resepList?.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }?.roundToLong() ?: 0L
-                        }
-                        val normalizedMenu = if (menu.cloudId.isBlank()) menu.copy(cloudId = remoteId) else menu
-                        normalizedMenu.toSyncDto(
-                            userId = cleanUserId,
-                            remoteId = remoteId,
-                            effectiveHpp = computedHpp
+                        upsertSchemaResilient(
+                            supabase = supabase,
+                            table = "menus",
+                            items = dtos,
+                            onConflict = "id"
                         )
+                        menuList.forEachIndexed { idx, menu ->
+                            remoteIds.getOrNull(idx)?.let { rid ->
+                                markRemoteRowConfirmed(cleanUserId, "menus", rid)
+                            }
+                            repository.clearMenuPendingPush(menu.id, menu.updatedAt)
+                        }
+                    }.onFailure { err ->
+                        com.example.util.StartupCrashLogger.logException(null, "PushMenuStock", err)
                     }
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "menus",
-                        items = dtos,
-                        onConflict = "id"
-                    )
-                    menuList.forEach { menu ->
-                        repository.clearMenuPendingPush(menu.id, menu.updatedAt)
-                    }
-                }.onFailure { err ->
-                    com.example.util.StartupCrashLogger.logException(null, "PushMenuStock", err)
                 }
+            } finally {
+                menuList.forEach { repository.endMenuUpload(it.id) }
             }
         }
     }
@@ -4000,6 +4366,38 @@ object SupabaseManager {
                         items = listOf(addOn.toSyncDto(userId = cleanUserId, remoteId = remoteAddOnId, updatedAt = now)),
                         onConflict = "id"
                     )
+
+                    val pendingIngredientBahan = addOnWithResep.resepList.map { it.bahan }.distinctBy { it.id }.filter { b ->
+                        PendingSyncStore.isPending(cleanUserId, PendingSyncStore.TABLE_BAHAN, b.id) ||
+                            !isRemoteRowConfirmedInSession(cleanUserId, "bahan_baku", resolveRemoteId("bahan_baku", cleanUserId, b.id, b.nama))
+                    }
+                    if (pendingIngredientBahan.isNotEmpty()) {
+                        val bahanRemoteIds = pendingIngredientBahan.map { b ->
+                            val rid = resolveRemoteId("bahan_baku", cleanUserId, b.id, b.nama)
+                            cacheRemoteId("bahan_baku", cleanUserId, b.id, b.nama, rid)
+                            rid
+                        }
+                        runCatchingCancellable {
+                            upsertSchemaResilient(
+                                supabase = supabase,
+                                table = "bahan_baku",
+                                items = pendingIngredientBahan.mapIndexed { i, b ->
+                                    b.toSyncDto(userId = cleanUserId, remoteId = bahanRemoteIds[i])
+                                },
+                                onConflict = "id"
+                            )
+                        }.onSuccess {
+                            pendingIngredientBahan.forEachIndexed { i, b ->
+                                markRemoteRowConfirmed(cleanUserId, "bahan_baku", bahanRemoteIds[i])
+                                PendingSyncStore.clearPendingIfNotNewer(
+                                    userId = cleanUserId,
+                                    table = PendingSyncStore.TABLE_BAHAN,
+                                    localId = b.id,
+                                    pushedUpdatedAt = b.updatedAt
+                                )
+                            }
+                        }
+                    }
 
                     val existingRemoteResep = runCatchingCancellable {
                         supabase.postgrest.from("resep_add_on")
@@ -4436,9 +4834,11 @@ object SupabaseManager {
                                         deltasByBahanId = bahanDeltas
                                     )
                                 } else {
+                                    val remoteIds = mutableListOf<String>()
                                     val bahanDtos = updatedBahan.map { bahan ->
                                         val remoteId = resolveRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama)
                                         cacheRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama, remoteId)
+                                        remoteIds.add(remoteId)
                                         bahan.toSyncDto(userId = cleanUserId, remoteId = remoteId)
                                     }
                                     val res = upsertSchemaResilientIsolated(
@@ -4447,6 +4847,18 @@ object SupabaseManager {
                                         items = bahanDtos,
                                         onConflict = "id"
                                     )
+                                    res.succeededIndices.forEach { idx ->
+                                        val upserted = updatedBahan.getOrNull(idx) ?: return@forEach
+                                        remoteIds.getOrNull(idx)?.let { rid ->
+                                            markRemoteRowConfirmed(cleanUserId, "bahan_baku", rid)
+                                        }
+                                        PendingSyncStore.clearPendingIfNotNewer(
+                                            userId = cleanUserId,
+                                            table = PendingSyncStore.TABLE_BAHAN,
+                                            localId = upserted.id,
+                                            pushedUpdatedAt = upserted.updatedAt
+                                        )
+                                    }
                                     if (res.errors.isNotEmpty()) {
                                         throw IllegalStateException(res.errors.joinToString("; "))
                                     }
@@ -4464,11 +4876,13 @@ object SupabaseManager {
                                         deltasByMenuId = menuDeltas
                                     )
                                 } else {
+                                    val remoteIds = mutableListOf<String>()
                                     val menuDtos = updatedProdukJadiMenus.map { menu ->
                                         val remoteId = menu.cloudId.trim().ifBlank {
                                             resolveRemoteId("menus", cleanUserId, menu.id, menu.nama)
                                         }
                                         cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
+                                        remoteIds.add(remoteId)
                                         menu.toSyncDto(
                                             userId = cleanUserId,
                                             remoteId = remoteId,
@@ -4481,6 +4895,13 @@ object SupabaseManager {
                                         items = menuDtos,
                                         onConflict = "id"
                                     )
+                                    res.succeededIndices.forEach { idx ->
+                                        val upserted = updatedProdukJadiMenus.getOrNull(idx) ?: return@forEach
+                                        remoteIds.getOrNull(idx)?.let { rid ->
+                                            markRemoteRowConfirmed(cleanUserId, "menus", rid)
+                                        }
+                                        repository.clearMenuPendingPush(upserted.id, upserted.updatedAt, cleanUserId)
+                                    }
                                     if (res.errors.isNotEmpty()) {
                                         throw IllegalStateException(res.errors.joinToString("; "))
                                     }
@@ -5090,12 +5511,21 @@ object SupabaseManager {
             val resolvedRemoteId = remote?.id?.takeIf { it.isNotBlank() }
                 ?: deterministicRemoteId("bahan_baku", userId, local.id)
             localBahanIdToRemoteId[local.id] = resolvedRemoteId
-            val isPendingMaster = PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_BAHAN, local.id)
-            val isCheckoutDeltaOnly = local.id in checkoutDeltaOnlyBahanIds && !isPendingMaster && remote != null
+            if (remote?.id?.isNotBlank() == true) {
+                markRemoteRowConfirmed(userId, "bahan_baku", remote.id)
+            }
+            val requiresFullPush = PendingSyncStore.requiresFullRowUpsert(
+                userId = userId,
+                table = PendingSyncStore.TABLE_BAHAN,
+                localId = local.id
+            )
+            val isPendingAny = PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_BAHAN, local.id)
+            val isCheckoutDeltaOnly = local.id in checkoutDeltaOnlyBahanIds && !requiresFullPush && remote != null
             val shouldPush = (local.id !in rpcAdjustedBahanIds) && (
-                isPendingMaster ||
+                requiresFullPush ||
                     remote == null ||
                     remote.updatedAt == 0L ||
+                    (isPendingAny && !isCheckoutDeltaOnly) ||
                     (!isCheckoutDeltaOnly && local.updatedAt > remote.updatedAt)
                 )
             if (shouldPush) {
@@ -5104,17 +5534,24 @@ object SupabaseManager {
         }
         if (bahanPushCandidates.isNotEmpty()) {
             didPushAny = true
-            val res = upsertSchemaResilientIsolated(supabase, "bahan_baku", bahanPushCandidates.map { it.second }, onConflict = "id")
-            syncErrors.addAll(res.errors)
-            res.succeededIndices.forEach { idx ->
-                val pushedBahan = bahanPushCandidates.getOrNull(idx)?.first ?: return@forEach
-                pushedFullBahanIds.add(pushedBahan.id)
-                PendingSyncStore.clearPendingIfNotNewer(
-                    userId = userId,
-                    table = PendingSyncStore.TABLE_BAHAN,
-                    localId = pushedBahan.id,
-                    pushedUpdatedAt = pushedBahan.updatedAt
-                )
+            bahanPushCandidates.forEach { repository.beginBahanUpload(it.first.id) }
+            try {
+                val res = upsertSchemaResilientIsolated(supabase, "bahan_baku", bahanPushCandidates.map { it.second }, onConflict = "id")
+                syncErrors.addAll(res.errors)
+                res.succeededIndices.forEach { idx ->
+                    val pushedPair = bahanPushCandidates.getOrNull(idx) ?: return@forEach
+                    val pushedBahan = pushedPair.first
+                    markRemoteRowConfirmed(userId, "bahan_baku", pushedPair.second.id)
+                    pushedFullBahanIds.add(pushedBahan.id)
+                    PendingSyncStore.clearPendingIfNotNewer(
+                        userId = userId,
+                        table = PendingSyncStore.TABLE_BAHAN,
+                        localId = pushedBahan.id,
+                        pushedUpdatedAt = pushedBahan.updatedAt
+                    )
+                }
+            } finally {
+                bahanPushCandidates.forEach { repository.endBahanUpload(it.first.id) }
             }
         }
 
@@ -5151,16 +5588,26 @@ object SupabaseManager {
                 ?: local.cloudId.trim().ifBlank { deterministicRemoteId("menus", userId, local.id) }
             localMenuIdToRemoteId[local.id] = resolvedRemoteId
 
-            if (matchedRemote != null && !matchedRemote.nama.trim().equals(local.nama.trim(), ignoreCase = true)) {
-                evictNameOnlyCache("menus", userId, matchedRemote.nama)
+            if (matchedRemote != null) {
+                val rid = matchedRemote.id.trim().ifBlank { matchedRemote.cloudId.trim() }
+                if (rid.isNotBlank()) markRemoteRowConfirmed(userId, "menus", rid)
+                if (!matchedRemote.nama.trim().equals(local.nama.trim(), ignoreCase = true)) {
+                    evictNameOnlyCache("menus", userId, matchedRemote.nama)
+                }
             }
             cacheRemoteId("menus", userId, local.id, local.nama, resolvedRemoteId)
             if (resolvedRemoteId.isNotBlank() && !local.cloudId.equals(resolvedRemoteId, ignoreCase = false)) {
                 repository.updateMenuCloudId(local.id, resolvedRemoteId)
             }
 
+            val requiresFullPush = PendingSyncStore.requiresFullRowUpsert(
+                userId = userId,
+                table = PendingSyncStore.TABLE_MENUS,
+                localId = local.id,
+                cloudId = local.cloudId
+            )
             val isPendingPush = repository.isMenuPendingPush(local.id, userId)
-            val isCheckoutDeltaOnly = local.id in checkoutDeltaOnlyMenuIds && !isPendingPush && matchedRemote != null
+            val isCheckoutDeltaOnly = local.id in checkoutDeltaOnlyMenuIds && !requiresFullPush && matchedRemote != null
             val hasContentDiff = matchedRemote == null ||
                 !matchedRemote.nama.trim().equals(local.nama.trim(), ignoreCase = false) ||
                 !matchedRemote.kategori.trim().equals(local.kategori.trim(), ignoreCase = false) ||
@@ -5174,9 +5621,10 @@ object SupabaseManager {
             val hasUnsyncedLocalEdit = latestPengaturan.lastSyncTime > 0L &&
                 local.updatedAt > latestPengaturan.lastSyncTime
             val shouldPush = (local.id !in rpcAdjustedMenuIds) && (
-                isPendingPush ||
+                requiresFullPush ||
                     matchedRemote == null ||
                     matchedRemote.updatedAt == 0L ||
+                    (isPendingPush && !isCheckoutDeltaOnly) ||
                     (!isCheckoutDeltaOnly && (
                         local.updatedAt > matchedRemote.updatedAt ||
                             (hasUnsyncedLocalEdit && hasContentDiff && matchedRemote.updatedAt <= local.updatedAt + 30_000L)
@@ -5201,17 +5649,24 @@ object SupabaseManager {
         }
         if (menuPushCandidates.isNotEmpty()) {
             didPushAny = true
-            val menuRes = upsertSchemaResilientIsolated(
-                supabase = supabase,
-                table = "menus",
-                items = menuPushCandidates.map { it.second },
-                onConflict = "id"
-            )
-            syncErrors.addAll(menuRes.errors)
-            menuRes.succeededIndices.forEach { idx ->
-                val pushedMenu = menuPushCandidates.getOrNull(idx)?.first ?: return@forEach
-                pushedFullMenuIds.add(pushedMenu.id)
-                repository.clearMenuPendingPush(pushedMenu.id, pushedMenu.updatedAt)
+            menuPushCandidates.forEach { repository.beginMenuUpload(it.first.id) }
+            try {
+                val menuRes = upsertSchemaResilientIsolated(
+                    supabase = supabase,
+                    table = "menus",
+                    items = menuPushCandidates.map { it.second },
+                    onConflict = "id"
+                )
+                syncErrors.addAll(menuRes.errors)
+                menuRes.succeededIndices.forEach { idx ->
+                    val pushedPair = menuPushCandidates.getOrNull(idx) ?: return@forEach
+                    val pushedMenu = pushedPair.first
+                    markRemoteRowConfirmed(userId, "menus", pushedPair.second.id)
+                    pushedFullMenuIds.add(pushedMenu.id)
+                    repository.clearMenuPendingPush(pushedMenu.id, pushedMenu.updatedAt)
+                }
+            } finally {
+                menuPushCandidates.forEach { repository.endMenuUpload(it.first.id) }
             }
         }
 
@@ -5664,9 +6119,12 @@ object SupabaseManager {
                     runCatchingCancellable { repository.updateLocalUserEmail(authEmail) }
                 }
 
+                val syncErrors = mutableListOf<String>()
+
                 // 1. Flush delete tombstones FIRST
                 val preTombstoneCount = SyncDeleteTombstoneStore.getTombstones(userId).size
                 runCatchingCancellable { flushPendingDeleteTombstones(supabase, userId) }
+                    .onFailure { err -> syncErrors.add("hapus_cloud: ${conciseSyncError(err)}") }
                 val pendingTombstones = SyncDeleteTombstoneStore.getTombstones(userId)
                 val didDeleteRemote = pendingTombstones.size < preTombstoneCount
 
@@ -5694,8 +6152,6 @@ object SupabaseManager {
                         }
                     }
                 }
-
-                val syncErrors = mutableListOf<String>()
 
                 // 3. UPLOAD FIRST: Push all pending master data & recipes BEFORE transactions & BEFORE Pull!
                 val unsyncedTransaksi = repository.getAllTransaksiWithDetailsOnce()
@@ -5741,6 +6197,11 @@ object SupabaseManager {
                     now = pushStartedAt,
                     syncErrors = syncErrors
                 )
+
+                // Strict Upload-First Gate: NEVER pull & merge remote data if any local upload failed!
+                if (syncErrors.isNotEmpty()) {
+                    throw IllegalStateException(formatAggregatedSyncError(syncErrors))
+                }
 
                 // 6. PULL LATER: Refresh snapshot after push phase completes (if anything mutated cloud)
                 // then merge remote updates safely into Room.
@@ -5857,7 +6318,14 @@ object SupabaseManager {
         }
     }
 
-    suspend fun renameRemoteKategori(userId: String, oldName: String, newName: String): Boolean {
+    suspend fun renameRemoteKategori(
+        userId: String,
+        oldName: String,
+        newName: String,
+        kategori: Kategori? = null,
+        affectedMenus: List<Menu> = emptyList(),
+        repository: PosRepository? = null
+    ): Boolean {
         val cleanUserId = userId.trim()
         val cleanOld = oldName.trim()
         val cleanNew = newName.trim()
@@ -5867,10 +6335,11 @@ object SupabaseManager {
                 runCatchingCancellable {
                     val supabase = requireClient()
                     ensureActiveSessionForSync(supabase, cleanUserId)
+                    val now = System.currentTimeMillis()
                     supabase.postgrest.from("kategori").update(
                         {
                             set("nama", cleanNew)
-                            set("updated_at", System.currentTimeMillis())
+                            set("updated_at", now)
                         }
                     ) {
                         filter {
@@ -5878,16 +6347,43 @@ object SupabaseManager {
                             ilike("nama", cleanOld)
                         }
                     }
+                    if (kategori != null) {
+                        val remoteId = resolveRemoteId("kategori", cleanUserId, kategori.id, cleanNew)
+                        cacheRemoteId("kategori", cleanUserId, kategori.id, cleanNew, remoteId)
+                        upsertSchemaResilient(
+                            supabase = supabase,
+                            table = "kategori",
+                            items = listOf(kategori.copy(nama = cleanNew).toSyncDto(cleanUserId, remoteId, kategori.updatedAt.takeIf { it > 0L } ?: now)),
+                            onConflict = "id"
+                        )
+                    }
                     supabase.postgrest.from("menus").update(
                         {
                             set("kategori", cleanNew)
-                            set("updated_at", System.currentTimeMillis())
+                            set("updated_at", now)
                         }
                     ) {
                         filter {
                             eq("user_id", cleanUserId)
                             ilike("kategori", cleanOld)
                         }
+                    }
+                    if (affectedMenus.isNotEmpty() && repository != null) {
+                        val allWithResep = repository.getAllMenusWithResepOnce().associateBy { it.menu.id }
+                        val menuDtos = affectedMenus.map { menu ->
+                            val remoteId = menu.cloudId.trim().ifBlank {
+                                resolveRemoteId("menus", cleanUserId, menu.id, menu.nama)
+                            }
+                            cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
+                            val mwr = allWithResep[menu.id]
+                            val computedHpp = if (menu.isProdukJadi) {
+                                menu.hppLangsung
+                            } else {
+                                mwr?.resepList?.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }?.roundToLong() ?: 0L
+                            }
+                            menu.copy(kategori = cleanNew).toSyncDto(cleanUserId, remoteId, effectiveHpp = computedHpp)
+                        }
+                        upsertSchemaResilient(supabase, "menus", menuDtos, onConflict = "id")
                     }
                     evictNameOnlyCache("kategori", cleanUserId, cleanOld)
                     true
