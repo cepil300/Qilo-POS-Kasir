@@ -1,3 +1,7 @@
+## v1.0.24 (2026-12-03)
+
+- Pemeliharaan: Memperbarui Supabase key dan Gradle JVM args
+
 ## v1.0.23 (2026-12-03)
 
 - Penyempurnaan: Rename pembayaran pengaturan dan memperbarui logic
