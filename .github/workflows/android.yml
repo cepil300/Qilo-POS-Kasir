@@ -275,11 +275,20 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
 
+      - name: Prepare QiloPOS.apk from Release Build
+        run: |
+          if [ ! -f app/build/outputs/apk/release/app-release.apk ]; then
+            echo "::error::APK release hasil Gradle tidak ditemukan di app/build/outputs/apk/release/app-release.apk"
+            exit 1
+          fi
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/QiloPOS.apk
+          ls -lh app/build/outputs/apk/release/QiloPOS.apk
+
       - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Qilo-Release-APK
-          path: app/build/outputs/apk/release/app-release.apk
+          name: QiloPOS
+          path: app/build/outputs/apk/release/QiloPOS.apk
 
       - name: Commit version bump, changelog, and push tag
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -289,14 +298,14 @@ jobs:
 
           git add app/build.gradle.kts CHANGELOG.md
           if ! git diff --cached --quiet; then
-            git commit -m "chore: release v${NEW_VERSION} [skip ci]"
+            git commit -m "rilis: pembaruan versi ${NEW_VERSION} [skip ci]"
             git push origin HEAD:main
           fi
 
           if git rev-parse "v${NEW_VERSION}" >/dev/null 2>&1; then
             echo "Tag v${NEW_VERSION} already exists."
           else
-            git tag -a "v${NEW_VERSION}" -m "Release v${NEW_VERSION}"
+            git tag -a "v${NEW_VERSION}" -m "Rilis v${NEW_VERSION}"
             git push origin "v${NEW_VERSION}"
           fi
 
@@ -309,7 +318,7 @@ jobs:
           tag_name: v${{ env.NEW_VERSION }}
           name: Qilo POS v${{ env.NEW_VERSION }}
           body_path: release_notes.md
-          files: app/build/outputs/apk/release/app-release.apk
+          files: app/build/outputs/apk/release/QiloPOS.apk
 
       - name: Attach Release APK to GitHub Release (Manual Tag Push)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -317,4 +326,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          files: app/build/outputs/apk/release/app-release.apk
+          files: app/build/outputs/apk/release/QiloPOS.apk
