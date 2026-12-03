@@ -1,3 +1,7 @@
+## v1.0.20 (2026-12-03)
+
+- Sistem rilis: Rename output APK dan memperbarui unduhan link
+
 ## v1.0.19 (2026-12-02)
 
 - Fitur baru: Add cloudId to Menu entity and remove Realtime
