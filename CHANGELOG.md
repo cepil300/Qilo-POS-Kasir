@@ -1,3 +1,9 @@
+## v1.0.27 (2026-12-03)
+
+- Memperbarui copyright year pada README
+- Fitur baru: Integrate shift tracking into transaction flow
+- Delete public/assets/aistudio directory
+
 ## v1.0.26 (2026-12-03)
 
 - Fitur baru: Integrate shift tracking into transaction flow
