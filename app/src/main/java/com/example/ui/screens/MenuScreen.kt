@@ -66,8 +66,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -125,16 +123,13 @@ fun MenuScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var pendingDeleteMenu by remember { mutableStateOf<MenuWithResep?>(null) }
     var pendingDeleteAddOn by remember { mutableStateOf<AddOnWithResep?>(null) }
     var portraitShowForm by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
-        val msg = uiState.feedbackMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+        if (!uiState.feedbackMessage.isNullOrBlank()) {
             viewModel.clearFeedback()
         }
     }
@@ -254,13 +249,6 @@ fun MenuScreen(
                 }
             }
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(16.dp)
-        )
     }
 
     pendingDeleteMenu?.let { item ->

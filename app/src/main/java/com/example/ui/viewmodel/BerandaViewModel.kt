@@ -74,6 +74,7 @@ data class BerandaUiState(
     val menuPalingJarangDipesan: List<MenuSalesRankStat> = emptyList(),
     val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
     val aktivitasTerakhir: List<BerandaActivityItem> = emptyList(),
+    val isSyncingCloud: Boolean = false,
     val feedbackMessage: String? = null
 ) {
     val isKaryawanMode: Boolean
@@ -97,7 +98,8 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         repository.allMenuWithResep,
         repository.activeShift,
         repository.recentClosedShifts,
-        feedbackMessage
+        feedbackMessage,
+        repository.isSyncingCloudFlow
     ) { values ->
         val pengaturanToko = values[0] as PengaturanToko
         @Suppress("UNCHECKED_CAST")
@@ -120,6 +122,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         @Suppress("UNCHECKED_CAST")
         val closedShifts = values[10] as List<ShiftKasir>
         val feedback = values[11] as String?
+        val isSyncingCloud = values[12] as Boolean
 
         val activeTransaksiToday = transaksiToday.filter { !it.transaksi.isVoid }
         val omzetTunai = activeTransaksiToday.sumOf { it.transaksi.effectiveTunai() }
@@ -304,6 +307,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             menuPalingJarangDipesan = menuPalingJarangDipesan,
             shiftSummary = shiftSummary,
             aktivitasTerakhir = aktivitasTerakhir,
+            isSyncingCloud = isSyncingCloud,
             feedbackMessage = feedback
         )
     }.stateIn(

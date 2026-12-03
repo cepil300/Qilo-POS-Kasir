@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -52,8 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,7 +61,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -106,6 +104,7 @@ import com.example.ui.theme.MintIndicator
 import com.example.ui.theme.NeutralChipSurface
 import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.components.NegativeStockWarningCard
+import com.example.ui.components.NetworkStatusBadge
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.viewmodel.BerandaActivityItem
@@ -114,7 +113,7 @@ import com.example.ui.viewmodel.BerandaUiState
 import com.example.ui.viewmodel.BerandaViewModel
 import com.example.ui.viewmodel.FinancialSummary
 import com.example.util.CurrencyFormatter
-import kotlinx.coroutines.launch
+import com.example.util.rememberIsOnline
 import java.io.File
 
 private const val WEB_DASHBOARD_URL = "https://dashboard.qilopos.web.id/"
@@ -132,18 +131,18 @@ fun BerandaScreen(
     onConsumeTriggerBukaShift: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     val openWebDashboard: () -> Unit = {
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(WEB_DASHBOARD_URL))
             context.startActivity(intent)
         } catch (_: Exception) {
-            coroutineScope.launch {
-                snackbarHostState.showSnackbar("Tidak dapat membuka browser untuk $WEB_DASHBOARD_URL")
-            }
+            Toast.makeText(
+                context,
+                "Tidak dapat membuka browser untuk $WEB_DASHBOARD_URL",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -156,9 +155,7 @@ fun BerandaScreen(
     var showPenjualanMenuSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
-        val msg = uiState.feedbackMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+        if (!uiState.feedbackMessage.isNullOrBlank()) {
             viewModel.clearFeedback()
         }
     }
@@ -175,7 +172,6 @@ fun BerandaScreen(
     Scaffold(
         containerColor = SubtleGrayBg,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         BoxWithConstraints(
@@ -508,6 +504,9 @@ private fun BerandaHeroHeader(
 
     val accent = AppAccentTheme.fromCode(uiState.pengaturanToko.accentTheme)
     val pageBackground = SubtleGrayBg
+    val isOnline = rememberIsOnline()
+    val isCloudLinked = uiState.pengaturanToko.userId.isNotBlank() &&
+        !uiState.pengaturanToko.userId.startsWith("local-skip")
 
     Box(
         modifier = Modifier
@@ -524,7 +523,7 @@ private fun BerandaHeroHeader(
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -631,6 +630,21 @@ private fun BerandaHeroHeader(
                         )
                     }
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NetworkStatusBadge(
+                    isOnline = isOnline,
+                    isSyncingCloud = uiState.isSyncingCloud,
+                    isCloudAccountLinked = isCloudLinked,
+                    isOnDarkHero = true,
+                    showDetailedLabel = true,
+                    modifier = Modifier.testTag("beranda_network_status_badge")
+                )
             }
 
             if (!uiState.isKaryawanMode) {

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.dao.CheckoutLineRequest
 import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.HoldOrder
@@ -669,6 +670,201 @@ class TwoWaySyncAndOwnerTest {
         val settings = repository.getPengaturanOnce()
         assertEquals("Kedai Pertama", settings.namaToko)
         assertEquals("Pak Eko", settings.namaPemilik)
+    }
+
+    @Test
+    fun `prosesCheckout immediately uploads transaction stocks shift hold order and surfaces warning on failure`() = runTest {
+        val now = 1_796_700_000_000L
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = "user-checkout-sync",
+                userEmail = "kasir@qilo.id",
+                autoSyncEnabled = true
+            )
+        )
+        repository.bukaShift(modalAwal = 100_000L)
+
+        val bahanId = db.bahanBakuDao().insertBahan(
+            BahanBaku(nama = "Espresso", satuan = "gram", stok = 500.0, hargaModalPerSatuan = 100.0, updatedAt = now)
+        )
+        val menuId = repository.saveMenuWithResep(null, "Americano", "Kopi", 20_000L, listOf(bahanId to 18.0))
+
+        // Offline pending transaction from earlier
+        db.transaksiDao().insertTransaksi(
+            Transaksi(
+                nomorStruk = "KK-OLD-1",
+                waktuTransaksi = now - 10_000L,
+                subtotal = 15_000L,
+                tipeDiskon = "NOMINAL",
+                nilaiDiskon = 0L,
+                diskonRupiah = 0L,
+                totalBayar = 15_000L,
+                totalHpp = 5_000L,
+                metodePembayaran = "Tunai",
+                uangDiterima = 15_000L,
+                kembalian = 0L,
+                isSynced = false,
+                cloudId = "old-offline-1"
+            )
+        )
+        val holdId = db.transaksiDao().insertHoldOrder(
+            HoldOrder(
+                namaPelangganAtauMeja = "Meja 2",
+                itemsJson = "[]",
+                totalEstimasi = 20_000L,
+                waktuHold = now - 5_000L,
+                cloudId = "hold-checkout-1"
+            )
+        )
+
+        var pushedTrxCloudId: String? = null
+        var pushedBahanDelta: Double? = null
+        var deletedHoldCloudId: String? = null
+        var pushedShiftOmzet: Long? = null
+        var flushedPendingCount = 0
+
+        repository.checkoutPushOverrideForTest = { _, twd, _, _, bahanDeltas, _ ->
+            pushedTrxCloudId = twd.transaksi.cloudId
+            pushedBahanDelta = bahanDeltas[bahanId]
+            repository.markTransaksiSynced(listOf(twd.transaksi.id))
+            Result.success(Unit)
+        }
+        repository.holdDeleteOverrideForTest = { _, hold ->
+            deletedHoldCloudId = hold.cloudId
+            Result.success(Unit)
+        }
+        repository.shiftPushOverrideForTest = { _, shift ->
+            pushedShiftOmzet = shift.totalPenjualanTunai
+            Result.success(Unit)
+        }
+        repository.pendingFlushOverrideForTest = {
+            flushedPendingCount += 1
+            Result.success(1)
+        }
+
+        var warningOnSuccess: String? = null
+        val completed = repository.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = "Americano",
+                    hargaMenu = 20_000L,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 1
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 20_000L,
+            namaPelanggan = "Budi",
+            holdOrderId = holdId,
+            onCloudSyncWarning = { warningOnSuccess = it }
+        )
+
+        assertTrue(completed.transaksi.isSynced)
+        assertEquals(completed.transaksi.cloudId, pushedTrxCloudId)
+        assertEquals(-18.0, pushedBahanDelta!!, 1e-6)
+        assertEquals("hold-checkout-1", deletedHoldCloudId)
+        assertEquals(35_000L, pushedShiftOmzet)
+        assertEquals(1, flushedPendingCount)
+        assertTrue(warningOnSuccess == null)
+
+        // When cloud push fails, local checkout still succeeds with isSynced=false and surfaces warning
+        repository.checkoutPushOverrideForTest = { _, _, _, _, _, _ ->
+            Result.failure(IllegalStateException("koneksi internet tidak terjangkau"))
+        }
+        var warningOnFailure: String? = null
+        val failedSyncCheckout = repository.prosesCheckout(
+            items = listOf(
+                CheckoutLineRequest(
+                    menuId = menuId,
+                    namaMenu = "Americano",
+                    hargaMenu = 20_000L,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 1
+                )
+            ),
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            metodePembayaran = "Tunai",
+            uangDiterimaInput = 20_000L,
+            namaPelanggan = "Siti",
+            holdOrderId = null,
+            onCloudSyncWarning = { warningOnFailure = it }
+        )
+
+        assertFalse(failedSyncCheckout.transaksi.isSynced)
+        assertEquals("koneksi internet tidak terjangkau", warningOnFailure)
+    }
+
+    @Test
+    fun `first login import deduplicates BahanBaku names without UNIQUE crash and restores qrisStaticPayload`() = runTest {
+        val now = 1_796_800_000_000L
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = "user-qris-bahan",
+                autoSyncEnabled = false
+            )
+        )
+
+        val warnings = repository.importPulledCloudDataWithReport(
+            remoteProfile = ProfileReadDto(
+                id = "user-qris-bahan",
+                email = "owner@qilo.id",
+                username = "qiloqris",
+                namaToko = "Kedai QRIS",
+                qrisStaticPayload = "0002010102115802ID5909KEDAIQILO63041234",
+                updatedAt = now
+            ),
+            remoteMenus = emptyList(),
+            remoteBahan = listOf(
+                BahanBakuSyncDto(
+                    id = "bahan-remote-1",
+                    localId = 10L,
+                    userId = "user-qris-bahan",
+                    nama = "Gula Aren",
+                    satuan = "gram",
+                    stok = 1000.0,
+                    hargaModalPerSatuan = 35.0,
+                    updatedAt = now - 1000L
+                ),
+                BahanBakuSyncDto(
+                    id = "bahan-remote-2",
+                    localId = 11L,
+                    userId = "user-qris-bahan",
+                    nama = "Gula Aren ",
+                    satuan = "gram",
+                    stok = 1500.0,
+                    hargaModalPerSatuan = 40.0,
+                    updatedAt = now
+                )
+            ),
+            remoteTransaksi = emptyList(),
+            fetchStatus = CloudFetchStatus(
+                profileSucceeded = true,
+                bahanSucceeded = true,
+                transaksiSucceeded = true
+            )
+        )
+
+        assertTrue(warnings.isEmpty())
+        val allBahan = db.bahanBakuDao().getAllBahanOnce()
+        assertEquals(1, allBahan.size)
+        assertEquals("Gula Aren", allBahan.first().nama)
+        assertEquals(1500.0, allBahan.first().stok, 1e-6)
+        assertEquals(
+            "0002010102115802ID5909KEDAIQILO63041234",
+            repository.getPengaturanOnce().qrisStaticPayload
+        )
     }
 }
 

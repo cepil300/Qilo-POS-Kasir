@@ -84,6 +84,7 @@ import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 internal object FlexibleEpochMillisSerializer : KSerializer<Long> {
@@ -97,8 +98,8 @@ internal object FlexibleEpochMillisSerializer : KSerializer<Long> {
     override fun deserialize(decoder: Decoder): Long {
         val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeLong()
         val element = jsonDecoder.decodeJsonElement()
+        val prim = element as? JsonPrimitive ?: return 0L
         if (element is JsonNull) return 0L
-        val prim = element.jsonPrimitive
         if (!prim.isString) {
             return prim.contentOrNull?.toLongOrNull()
                 ?: prim.contentOrNull?.toDoubleOrNull()?.toLong()
@@ -115,6 +116,7 @@ internal object FlexibleNullableEpochMillisSerializer : KSerializer<Long?> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("FlexibleNullableEpochMillis", PrimitiveKind.STRING)
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     override fun serialize(encoder: Encoder, value: Long?) {
         if (value == null) encoder.encodeNull() else encoder.encodeLong(value)
     }
@@ -123,7 +125,7 @@ internal object FlexibleNullableEpochMillisSerializer : KSerializer<Long?> {
         val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeLong()
         val element = jsonDecoder.decodeJsonElement()
         if (element is JsonNull) return null
-        val prim = element.jsonPrimitive
+        val prim = element as? JsonPrimitive ?: return null
         if (!prim.isString) {
             return prim.contentOrNull?.toLongOrNull()
                 ?: prim.contentOrNull?.toDoubleOrNull()?.toLong()
@@ -146,8 +148,50 @@ internal object FlexibleStringSerializer : KSerializer<String> {
     override fun deserialize(decoder: Decoder): String {
         val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeString()
         val element = jsonDecoder.decodeJsonElement()
-        if (element is JsonNull) return ""
-        return element.jsonPrimitive.contentOrNull.orEmpty()
+        return when (element) {
+            is JsonNull -> ""
+            is JsonPrimitive -> element.contentOrNull.orEmpty()
+            else -> element.toString()
+        }
+    }
+}
+
+internal object FlexibleNullableStringSerializer : KSerializer<String?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleNullableString", PrimitiveKind.STRING)
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: String?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeString(value)
+    }
+
+    override fun deserialize(decoder: Decoder): String? {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeString()
+        val element = jsonDecoder.decodeJsonElement()
+        return when (element) {
+            is JsonNull -> null
+            is JsonPrimitive -> element.contentOrNull
+            else -> element.toString()
+        }
+    }
+}
+
+internal object FlexibleJsonStringSerializer : KSerializer<String> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleJsonString", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: String) {
+        encoder.encodeString(value)
+    }
+
+    override fun deserialize(decoder: Decoder): String {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeString()
+        val element = jsonDecoder.decodeJsonElement()
+        return when (element) {
+            is JsonNull -> "[]"
+            is JsonPrimitive -> element.contentOrNull?.takeIf { it.isNotBlank() } ?: "[]"
+            is JsonArray, is JsonObject -> element.toString()
+        }
     }
 }
 
@@ -162,18 +206,163 @@ internal object FlexibleRoundLongSerializer : KSerializer<Long> {
     override fun deserialize(decoder: Decoder): Long {
         val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeLong()
         val element = jsonDecoder.decodeJsonElement()
+        val prim = element as? JsonPrimitive ?: return 0L
         if (element is JsonNull) return 0L
-        val prim = element.jsonPrimitive
         val raw = prim.contentOrNull?.trim().orEmpty()
         if (raw.isBlank()) return 0L
         return raw.toLongOrNull() ?: raw.toDoubleOrNull()?.roundToLong() ?: 0L
     }
 }
 
+internal object FlexibleRoundNullableLongSerializer : KSerializer<Long?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleRoundNullableLong", PrimitiveKind.LONG)
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: Long?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeLong(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Long? {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeLong()
+        val element = jsonDecoder.decodeJsonElement()
+        if (element is JsonNull) return null
+        val prim = element as? JsonPrimitive ?: return null
+        val raw = prim.contentOrNull?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        return raw.toLongOrNull() ?: raw.toDoubleOrNull()?.roundToLong()
+    }
+}
+
+internal object FlexibleRoundIntSerializer : KSerializer<Int> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleRoundInt", PrimitiveKind.INT)
+
+    override fun serialize(encoder: Encoder, value: Int) {
+        encoder.encodeInt(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Int {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeInt()
+        val element = jsonDecoder.decodeJsonElement()
+        val prim = element as? JsonPrimitive ?: return 0
+        if (element is JsonNull) return 0
+        val raw = prim.contentOrNull?.trim().orEmpty()
+        if (raw.isBlank()) return 0
+        return raw.toIntOrNull() ?: raw.toDoubleOrNull()?.roundToInt() ?: 0
+    }
+}
+
+internal object FlexibleRoundNullableIntSerializer : KSerializer<Int?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleRoundNullableInt", PrimitiveKind.INT)
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: Int?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeInt(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Int? {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeInt()
+        val element = jsonDecoder.decodeJsonElement()
+        if (element is JsonNull) return null
+        val prim = element as? JsonPrimitive ?: return null
+        val raw = prim.contentOrNull?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        return raw.toIntOrNull() ?: raw.toDoubleOrNull()?.roundToInt()
+    }
+}
+
+internal object FlexibleDoubleSerializer : KSerializer<Double> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleDouble", PrimitiveKind.DOUBLE)
+
+    override fun serialize(encoder: Encoder, value: Double) {
+        encoder.encodeDouble(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Double {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeDouble()
+        val element = jsonDecoder.decodeJsonElement()
+        if (element is JsonNull) return 0.0
+        val prim = element as? JsonPrimitive ?: return 0.0
+        val raw = prim.contentOrNull?.trim()?.replace(',', '.').orEmpty()
+        if (raw.isBlank()) return 0.0
+        return raw.toDoubleOrNull() ?: 0.0
+    }
+}
+
+internal object FlexibleNullableDoubleSerializer : KSerializer<Double?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleNullableDouble", PrimitiveKind.DOUBLE)
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: Double?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeDouble(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Double? {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeDouble()
+        val element = jsonDecoder.decodeJsonElement()
+        if (element is JsonNull) return null
+        val prim = element as? JsonPrimitive ?: return null
+        val raw = prim.contentOrNull?.trim()?.replace(',', '.').orEmpty()
+        if (raw.isBlank()) return null
+        return raw.toDoubleOrNull()
+    }
+}
+
+internal object FlexibleBooleanSerializer : KSerializer<Boolean> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleBoolean", PrimitiveKind.BOOLEAN)
+
+    override fun serialize(encoder: Encoder, value: Boolean) {
+        encoder.encodeBoolean(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Boolean {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
+        val element = jsonDecoder.decodeJsonElement()
+        if (element is JsonNull) return false
+        val prim = element as? JsonPrimitive ?: return false
+        val raw = prim.contentOrNull?.trim().orEmpty()
+        return when {
+            raw.equals("true", ignoreCase = true) || raw == "1" -> true
+            raw.equals("false", ignoreCase = true) || raw == "0" -> false
+            else -> prim.contentOrNull?.toBooleanStrictOrNull() ?: false
+        }
+    }
+}
+
+internal object FlexibleNullableBooleanSerializer : KSerializer<Boolean?> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleNullableBoolean", PrimitiveKind.BOOLEAN)
+
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+    override fun serialize(encoder: Encoder, value: Boolean?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeBoolean(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Boolean? {
+        val jsonDecoder = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
+        val element = jsonDecoder.decodeJsonElement()
+        if (element is JsonNull) return null
+        val prim = element as? JsonPrimitive ?: return null
+        val raw = prim.contentOrNull?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        return when {
+            raw.equals("true", ignoreCase = true) || raw == "1" -> true
+            raw.equals("false", ignoreCase = true) || raw == "0" -> false
+            else -> raw.toBooleanStrictOrNull()
+        }
+    }
+}
+
 internal object SupabaseTimestampHelper {
     private val isoMillisRegex = Regex(
-        """^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$"""
+        """^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)?$"""
     )
+    private val dateOnlyRegex = Regex("""^(\d{4}-\d{2}-\d{2})$""")
 
     fun formatIsoUtc(epochMillis: Long): String {
         val safeMillis = if (epochMillis > 0L) epochMillis else System.currentTimeMillis()
@@ -183,7 +372,16 @@ internal object SupabaseTimestampHelper {
     }
 
     fun parseIsoToMillis(raw: String): Long {
-        val match = isoMillisRegex.find(raw.trim()) ?: return 0L
+        val trimmed = raw.trim()
+        val match = isoMillisRegex.find(trimmed)
+        if (match == null) {
+            val dateOnly = dateOnlyRegex.find(trimmed)?.groupValues?.getOrNull(1) ?: return 0L
+            return runCatching {
+                val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                sdf.timeZone = TimeZone.getTimeZone("UTC")
+                sdf.parse(dateOnly)?.time ?: 0L
+            }.getOrDefault(0L)
+        }
         val datePart = match.groupValues[1]
         val timePart = match.groupValues[2]
         val fracPart = match.groupValues[3].take(3).padEnd(3, '0')
@@ -200,10 +398,10 @@ internal object SupabaseTimestampHelper {
             return baseTimeMillis
         }
         val cleanTz = tzPart.replace(":", "")
-        if (cleanTz.length == 5 && (cleanTz[0] == '+' || cleanTz[0] == '-')) {
+        if ((cleanTz.length == 3 || cleanTz.length == 5) && (cleanTz[0] == '+' || cleanTz[0] == '-')) {
             val sign = if (cleanTz[0] == '+') 1L else -1L
             val hours = cleanTz.substring(1, 3).toLongOrNull() ?: 0L
-            val mins = cleanTz.substring(3, 5).toLongOrNull() ?: 0L
+            val mins = if (cleanTz.length == 5) cleanTz.substring(3, 5).toLongOrNull() ?: 0L else 0L
             val offsetMillis = sign * ((hours * 60L) + mins) * 60_000L
             return baseTimeMillis - offsetMillis
         }
@@ -254,34 +452,63 @@ data class ProfileDto(
 
 @Serializable
 data class ProfileReadDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val email: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val username: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_toko") val namaToko: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("alamat_dan_telepon") val alamatDanTelepon: String = "",
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("alamat_toko") val alamatToko: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("no_telepon") val noTelepon: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("nama_pemilik") val namaPemilik: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("header_tambahan") val headerTambahan: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("footer_struk") val footerStruk: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("catatan_struk") val catatanStruk: String? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("tampilkan_logo") val tampilkanLogo: Boolean? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("default_printer_name") val defaultPrinterName: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("default_printer_address") val defaultPrinterAddress: String? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("default_kasir_grid") val defaultKasirGrid: Boolean? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("notif_stok_menipis") val notifStokMenipis: Boolean? = null,
+    @Serializable(with = FlexibleRoundNullableIntSerializer::class)
     @SerialName("persen_stok_menipis") val persenStokMenipis: Int? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("theme_mode") val themeMode: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("accent_theme") val accentTheme: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("owner_pin") val ownerPin: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("security_question") val securityQuestion: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("security_answer") val securityAnswer: String? = null,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
     @SerialName("pajak_persen") val pajakPersen: Double? = null,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
     @SerialName("service_charge_persen") val serviceChargePersen: Double? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("shift_use_modal_awal") val shiftUseModalAwal: Boolean? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("qris_static_payload") val qrisStaticPayload: String? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("auto_sync_enabled") val autoSyncEnabled: Boolean? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("backup_folder_uri") val backupFolderUri: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("backup_folder_label") val backupFolderLabel: String? = null,
     @Serializable(with = FlexibleNullableEpochMillisSerializer::class)
     @SerialName("last_backup_at") val lastBackupAt: Long? = null,
@@ -291,11 +518,17 @@ data class ProfileReadDto(
 
 @Serializable
 data class KaryawanSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     val nama: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val pin: String = "",
+    @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_active") val isActive: Boolean = true,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -303,16 +536,23 @@ data class KaryawanSyncDto(
 
 @Serializable
 private data class UsernameLookupDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val email: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val username: String = ""
 )
 
 @Serializable
 data class KategoriSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     val nama: String = "",
+    @Serializable(with = FlexibleRoundIntSerializer::class)
     val urutan: Int = 0,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -320,28 +560,47 @@ data class KategoriSyncDto(
 
 @Serializable
 data class ResepMenuSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("menu_id") val menuId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("bahan_baku_id") val bahanBakuId: String = "",
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("jumlah_pakai") val jumlahPakai: Double = 0.0
 )
 
 @Serializable
 data class MenuSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("cloud_id") val cloudId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val nama: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val kategori: String = "Kopi",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("harga_jual") val hargaJual: Long = 0L,
+    @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_active") val isActive: Boolean = true,
+    @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("has_add_on") val hasAddOn: Boolean = false,
+    @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_produk_jadi") val isProdukJadi: Boolean = false,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("stok_langsung") val stokLangsung: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("stok_minimum_langsung") val stokMinimumLangsung: Double = 5.0,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     val hpp: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("hpp_langsung") val hppLangsung: Long = 0L,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -351,15 +610,23 @@ data class MenuSyncDto(
 
 @Serializable
 data class BahanBakuSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     val nama: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val satuan: String = "gram",
+    @Serializable(with = FlexibleDoubleSerializer::class)
     val stok: Double = 0.0,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("harga_modal_satuan") val hargaModalSatuan: Long = 0L,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("harga_modal_per_satuan") val hargaModalPerSatuan: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("batas_minimum") val batasMinimum: Double = 150.0,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -367,58 +634,99 @@ data class BahanBakuSyncDto(
 
 @Serializable
 data class TransaksiSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("cloud_id") val cloudId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nomor_struk") val nomorStruk: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val tanggal: Long = 0L,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("waktu_transaksi") val waktuTransaksi: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     val subtotal: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("tipe_diskon") val tipeDiskon: String = "NOMINAL",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("nilai_diskon") val nilaiDiskon: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("diskon_rupiah") val diskonRupiah: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_bayar") val totalBayar: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_hpp") val totalHpp: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("metode_bayar") val metodeBayar: String = "Tunai",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("metode_pembayaran") val metodePembayaran: String = "Tunai",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("uang_diterima") val uangDiterima: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     val kembalian: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_pelanggan") val namaPelanggan: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_kasir") val namaKasir: String = "Pemilik",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("tipe_pesanan") val tipePesanan: String = "Dine-In",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nomor_meja") val nomorMeja: String = "",
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("pajak_persen") val pajakPersen: Double = 0.0,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("pajak_rupiah") val pajakRupiah: Long = 0L,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("service_charge_persen") val serviceChargePersen: Double = 0.0,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("service_charge_rupiah") val serviceChargeRupiah: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("nominal_tunai") val nominalTunai: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("nominal_qris") val nominalQris: Long = 0L,
+    @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_void") val isVoid: Boolean = false,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("alasan_void") val alasanVoid: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("waktu_void") val waktuVoid: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("void_oleh") val voidOleh: String = "",
+    @Serializable(with = FlexibleJsonStringSerializer::class)
     @SerialName("items_json") val itemsJson: String = "[]",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("items_summary") val itemsSummary: String = ""
 )
 
 @Serializable
 data class WasteLogSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("cloud_id") val cloudId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("item_id") val itemId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_item") val namaItem: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("tipe_item") val tipeItem: String = "Bahan Baku",
+    @Serializable(with = FlexibleDoubleSerializer::class)
     val jumlah: Double = 0.0,
+    @Serializable(with = FlexibleStringSerializer::class)
     val satuan: String = "gram",
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("estimasi_kerugian") val estimasiKerugian: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     val keterangan: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_kasir") val namaKasir: String = "Pemilik",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val tanggal: Long = 0L
@@ -426,17 +734,23 @@ data class WasteLogSyncDto(
 
 @Serializable
 data class PengeluaranKasSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("cloud_id") val cloudId: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val waktu: Long = 0L,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val tanggal: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     val keterangan: String = "",
     @Serializable(with = FlexibleRoundLongSerializer::class)
     val nominal: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("metode_pembayaran") val metodePembayaran: String = "Cash",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -444,13 +758,19 @@ data class PengeluaranKasSyncDto(
 
 @Serializable
 data class AddOnSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     val nama: String = "",
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("harga_tambahan") val hargaTambahan: Long = 0L,
+    @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_active") val isActive: Boolean = true,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
     val aktif: Boolean? = null,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -460,33 +780,53 @@ data class AddOnSyncDto(
 
 @Serializable
 data class ResepAddOnSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("add_on_id") val addOnId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("add_on_local_id") val addOnLocalId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("bahan_baku_id") val bahanBakuId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("bahan_baku_local_id") val bahanBakuLocalId: Long = 0L,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("jumlah_pakai") val jumlahPakai: Double = 0.0
 )
 
 @Serializable
 data class MenuAddOnCrossRefSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("menu_id") val menuId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("menu_local_id") val menuLocalId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("add_on_id") val addOnId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("add_on_local_id") val addOnLocalId: Long = 0L
 )
 
 @Serializable
 data class ShiftKasirSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("cloud_id") val cloudId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("device_id") val deviceId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_kasir") val namaKasir: String = "Pemilik",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("waktu_buka") val waktuBuka: Long = 0L,
@@ -512,10 +852,15 @@ data class ShiftKasirSyncDto(
     val selisih: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("selisih_kas") val selisihKas: Long = 0L,
+    @Serializable(with = FlexibleRoundIntSerializer::class)
     @SerialName("jumlah_transaksi") val jumlahTransaksi: Int = 0,
+    @Serializable(with = FlexibleStringSerializer::class)
     val status: String = "BUKA",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("catatan_buka") val catatanBuka: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("catatan_tutup") val catatanTutup: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -523,27 +868,44 @@ data class ShiftKasirSyncDto(
 
 @Serializable
 data class LogStokSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("cloud_id") val cloudId: String = "",
     @SerialName("item_id")
     @Serializable(with = FlexibleStringSerializer::class)
     val itemId: String = "",
+    @Serializable(with = FlexibleRoundNullableLongSerializer::class)
     @SerialName("bahan_baku_local_id") val bahanBakuLocalId: Long? = null,
+    @Serializable(with = FlexibleRoundNullableLongSerializer::class)
     @SerialName("menu_local_id") val menuLocalId: Long? = null,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_item") val namaItem: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val satuan: String = "gram",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("tipe_aksi") val tipeAksi: String = "RESTOCK",
+    @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("jenis_aktivitas") val jenisAktivitas: String? = null,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("kategori_item") val kategoriItem: String = "Bahan Baku",
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("jumlah_tambah") val jumlahTambah: Double = 0.0,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
     @SerialName("jumlah_perubahan") val jumlahPerubahan: Double? = null,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("stok_sebelum") val stokSebelum: Double = 0.0,
+    @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("stok_sesudah") val stokSesudah: Double = 0.0,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_harga_beli") val totalHargaBeli: Long = 0L,
+    @Serializable(with = FlexibleRoundNullableLongSerializer::class)
     @SerialName("total_biaya") val totalBiaya: Long? = null,
+    @Serializable(with = FlexibleStringSerializer::class)
     val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val waktu: Long = 0L
@@ -555,24 +917,35 @@ data class LogStokSyncDto(
 
 @Serializable
 data class HoldOrderSyncDto(
+    @Serializable(with = FlexibleStringSerializer::class)
     val id: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("user_id") val userId: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("local_id") val localId: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("cloud_id") val cloudId: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_pelanggan_atau_meja") val namaPelangganAtauMeja: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nama_pelanggan") val namaPelanggan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("waktu_hold") val waktuHold: Long = 0L,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("waktu_simpan") val waktuSimpan: Long = 0L,
+    @Serializable(with = FlexibleJsonStringSerializer::class)
     @SerialName("items_json") val itemsJson: String = "[]",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("tipe_diskon") val tipeDiskon: String = "NOMINAL",
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("nilai_diskon") val nilaiDiskon: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_estimasi") val totalEstimasi: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("tipe_pesanan") val tipePesanan: String = "Dine-In",
+    @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nomor_meja") val nomorMeja: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
     val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
@@ -1052,7 +1425,7 @@ object SupabaseManager {
         }
     }
 
-    private data class IsolatedUpsertResult(
+    internal data class IsolatedUpsertResult(
         val succeededIndices: Set<Int>,
         val errors: List<String>
     )
@@ -1107,7 +1480,8 @@ object SupabaseManager {
                     !idVal.isNullOrBlank() && !remoteCloudId.isNullOrBlank() &&
                         remoteCloudId.equals(idVal, ignoreCase = true) -> true
                     !idVal.isNullOrBlank() && !remoteId.isNullOrBlank() && remoteId == idVal -> true
-                    localIdVal != null && localIdVal > 0L && remoteLocalId != null && remoteLocalId == localIdVal -> true
+                    (cloudIdVal.isNullOrBlank() || remoteCloudId.isNullOrBlank() || remoteCloudId.equals(cloudIdVal, ignoreCase = true)) &&
+                        localIdVal != null && localIdVal > 0L && remoteLocalId != null && remoteLocalId == localIdVal -> true
                     !menuIdVal.isNullOrBlank() && !addOnIdVal.isNullOrBlank() &&
                         remoteMenuId == menuIdVal && remoteAddOnId == addOnIdVal -> true
                     !menuIdVal.isNullOrBlank() && !bahanBakuIdVal.isNullOrBlank() &&
@@ -1136,23 +1510,24 @@ object SupabaseManager {
                         nowMillis = nowMillis
                     )
                     if (filteredRow.isEmpty()) break
+                    val updateRow = JsonObject(filteredRow.filterKeys { it != "id" }).takeIf { it.isNotEmpty() } ?: filteredRow
 
                     val opResult = runCatchingCancellable {
                         if (matchedRemote != null || forceUpdateByKey) {
                             val remoteIdPrim = matchedRemote?.get("id")?.jsonPrimitive
                             when {
                                 remoteIdPrim != null && remoteIdPrim.isString && remoteIdPrim.content.isNotBlank() -> {
-                                    supabase.postgrest.from(table).update(filteredRow) {
+                                    supabase.postgrest.from(table).update(updateRow) {
                                         filter { eq("id", remoteIdPrim.content) }
                                     }
                                 }
                                 remoteIdPrim != null && remoteIdPrim.contentOrNull?.toLongOrNull() != null -> {
-                                    supabase.postgrest.from(table).update(filteredRow) {
+                                    supabase.postgrest.from(table).update(updateRow) {
                                         filter { eq("id", remoteIdPrim.content.toLong()) }
                                     }
                                 }
                                 userIdVal.isNotBlank() && !cloudIdVal.isNullOrBlank() && "cloud_id" !in excluded -> {
-                                    supabase.postgrest.from(table).update(filteredRow) {
+                                    supabase.postgrest.from(table).update(updateRow) {
                                         filter {
                                             eq("user_id", userIdVal)
                                             eq("cloud_id", cloudIdVal)
@@ -1160,7 +1535,7 @@ object SupabaseManager {
                                     }
                                 }
                                 userIdVal.isNotBlank() && !nomorStrukVal.isNullOrBlank() && "nomor_struk" !in excluded -> {
-                                    supabase.postgrest.from(table).update(filteredRow) {
+                                    supabase.postgrest.from(table).update(updateRow) {
                                         filter {
                                             eq("user_id", userIdVal)
                                             eq("nomor_struk", nomorStrukVal)
@@ -1168,7 +1543,7 @@ object SupabaseManager {
                                     }
                                 }
                                 userIdVal.isNotBlank() && !namaVal.isNullOrBlank() && "nama" !in excluded -> {
-                                    supabase.postgrest.from(table).update(filteredRow) {
+                                    supabase.postgrest.from(table).update(updateRow) {
                                         filter {
                                             eq("user_id", userIdVal)
                                             eq("nama", namaVal)
@@ -1250,6 +1625,10 @@ object SupabaseManager {
         }
         if (batchRes.isSuccess) {
             return IsolatedUpsertResult(rawObjects.indices.toSet(), emptyList())
+        }
+        val batchErr = batchRes.exceptionOrNull()
+        if (batchErr != null && isAuthErrorText(batchErr.message.orEmpty())) {
+            throw batchErr
         }
         val (excluded, isoCols, intCols) = getTableSchemaSets(table)
         val itemErrors = mutableListOf<String>()
@@ -1335,7 +1714,10 @@ object SupabaseManager {
 
             if (activeOnConflict != null &&
                 (msg.contains("unique or exclusion constraint", ignoreCase = true) ||
-                    msg.contains("ON CONFLICT", ignoreCase = true))
+                    msg.contains("ON CONFLICT", ignoreCase = true) ||
+                    msg.contains("duplicate key", ignoreCase = true) ||
+                    msg.contains("23505", ignoreCase = true) ||
+                    msg.contains("already exists", ignoreCase = true))
             ) {
                 upsertRowByRowFallback(supabase, table, rawObjects, excluded, isoCols, intCols)
                 saveTableSchemaSets(table, excluded, isoCols, intCols)
@@ -1635,6 +2017,71 @@ object SupabaseManager {
         }.mapFailureFriendly("Gagal masuk ke akun")
     }
 
+    internal fun decodeBase64UrlToUtf8(input: String): String? {
+        val clean = input.trim().replace('-', '+').replace('_', '/')
+        if (clean.isEmpty()) return null
+        val padded = when (clean.length % 4) {
+            0 -> clean
+            2 -> "$clean=="
+            3 -> "$clean="
+            else -> return null
+        }
+        val out = ArrayList<Byte>((padded.length * 3) / 4)
+        fun charVal(c: Char): Int = when (c) {
+            in 'A'..'Z' -> c.code - 'A'.code
+            in 'a'..'z' -> c.code - 'a'.code + 26
+            in '0'..'9' -> c.code - '0'.code + 52
+            '+' -> 62
+            '/' -> 63
+            '=' -> -1
+            else -> -2
+        }
+        var i = 0
+        while (i < padded.length) {
+            val c0 = charVal(padded[i])
+            val c1 = charVal(padded[i + 1])
+            val c2 = charVal(padded[i + 2])
+            val c3 = charVal(padded[i + 3])
+            if (c0 < 0 || c1 < 0 || c2 == -2 || c3 == -2) return null
+            val b0 = (c0 shl 2) or (c1 ushr 4)
+            out.add(b0.toByte())
+            if (c2 >= 0) {
+                val b1 = ((c1 and 0x0F) shl 4) or (c2 ushr 2)
+                out.add(b1.toByte())
+            }
+            if (c3 >= 0) {
+                val b2 = ((c2 and 0x03) shl 6) or c3
+                out.add(b2.toByte())
+            }
+            i += 4
+        }
+        return out.toByteArray().toString(Charsets.UTF_8)
+    }
+
+    internal fun extractJwtExpiryMillis(jwt: String): Long? {
+        val parts = jwt.trim().split('.')
+        if (parts.size < 2) return null
+        val payloadJson = decodeBase64UrlToUtf8(parts[1]) ?: return null
+        return runCatching {
+            val expSeconds = jsonFormat.parseToJsonElement(payloadJson)
+                .jsonObject["exp"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.toLongOrNull()
+                ?: return@runCatching null
+            if (expSeconds > 0L) expSeconds * 1000L else null
+        }.getOrNull()
+    }
+
+    internal fun isJwtExpiredOrNearExpiry(
+        jwt: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        leewayMillis: Long = 60_000L
+    ): Boolean {
+        val expiryMillis = extractJwtExpiryMillis(jwt) ?: return false
+        return nowMillis + leewayMillis >= expiryMillis
+    }
+
     private suspend fun ensureActiveSessionForSync(
         supabase: SupabaseClient,
         expectedUserId: String
@@ -1646,9 +2093,13 @@ object SupabaseManager {
             }
         }
         var session = supabase.auth.currentSessionOrNull()?.takeIf { it.accessToken.isNotBlank() }
-        if (session == null) {
+        val needsRefresh = session == null || isJwtExpiredOrNearExpiry(session.accessToken)
+        if (needsRefresh) {
             runCatchingCancellable { supabase.auth.refreshCurrentSession() }
-            session = supabase.auth.currentSessionOrNull()?.takeIf { it.accessToken.isNotBlank() }
+            val refreshed = supabase.auth.currentSessionOrNull()?.takeIf { it.accessToken.isNotBlank() }
+            if (refreshed != null || session == null) {
+                session = refreshed
+            }
         }
         if (session == null) {
             throw IllegalStateException(
@@ -1667,6 +2118,26 @@ object SupabaseManager {
         return session
     }
 
+    private suspend fun <T> withAuthSessionRetry(
+        supabase: SupabaseClient,
+        expectedUserId: String,
+        block: suspend () -> T
+    ): T {
+        ensureActiveSessionForSync(supabase, expectedUserId)
+        return try {
+            block()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            if (!isAuthErrorText(t.message.orEmpty())) {
+                throw t
+            }
+            runCatchingCancellable { supabase.auth.refreshCurrentSession() }
+            ensureActiveSessionForSync(supabase, expectedUserId)
+            block()
+        }
+    }
+
     suspend fun ensureActiveSessionReady(expectedUserId: String): Boolean = withContext(Dispatchers.IO) {
         if (!isConfigured()) return@withContext false
         val supabase = clientLazy ?: return@withContext false
@@ -1676,13 +2147,55 @@ object SupabaseManager {
         }.getOrDefault(false)
     }
 
-    private fun isAuthErrorText(raw: String): Boolean {
+    internal fun isMissingTableError(throwable: Throwable): Boolean {
+        val combined = buildString {
+            append(throwable.message.orEmpty())
+            throwable.cause?.message?.let {
+                append(' ')
+                append(it)
+            }
+        }
+        return combined.contains("PGRST205", ignoreCase = true) ||
+            combined.contains("42P01", ignoreCase = true) ||
+            combined.contains("Could not find the table", ignoreCase = true) ||
+            (combined.contains("does not exist", ignoreCase = true) &&
+                (combined.contains("relation ", ignoreCase = true) ||
+                    combined.contains("table ", ignoreCase = true)))
+    }
+
+    internal fun stripJsonNulls(obj: JsonObject): JsonObject =
+        JsonObject(obj.filterValues { it !is JsonNull })
+
+    internal fun <T> decodeRowsResilient(
+        table: String,
+        rawRows: List<JsonObject>,
+        deserializer: KSerializer<T>
+    ): List<T> {
+        if (rawRows.isEmpty()) return emptyList()
+        val decoded = ArrayList<T>(rawRows.size)
+        rawRows.forEachIndexed { index, rawObj ->
+            val sanitized = stripJsonNulls(rawObj)
+            try {
+                decoded.add(jsonFormat.decodeFromJsonElement(deserializer, sanitized))
+            } catch (t: Throwable) {
+                com.example.util.StartupCrashLogger.logException(
+                    null,
+                    "DecodeRowFailed:$table#$index",
+                    t
+                )
+            }
+        }
+        return decoded
+    }
+
+    internal fun isAuthErrorText(raw: String): Boolean {
         return raw.contains("JWT", ignoreCase = true) ||
             raw.contains("unauthorized", ignoreCase = true) ||
             raw.contains("invalid token", ignoreCase = true) ||
             raw.contains("401", ignoreCase = true) ||
             raw.contains("not authenticated", ignoreCase = true) ||
-            raw.contains("sesi login", ignoreCase = true)
+            raw.contains("sesi login", ignoreCase = true) ||
+            raw.contains("sesi/token login", ignoreCase = true)
     }
 
     internal fun conciseSyncError(throwable: Throwable): String {
@@ -2674,12 +3187,15 @@ object SupabaseManager {
                 val remoteId = resolveRemoteId("bahan_baku", userId, bahan.id, bahan.nama)
                 bahan.toSyncDto(userId = userId, remoteId = remoteId)
             }
-            upsertSchemaResilient(
+            val res = upsertSchemaResilientIsolated(
                 supabase = supabase,
                 table = "bahan_baku",
                 items = dtos,
                 onConflict = "id"
             )
+            if (res.errors.isNotEmpty()) {
+                throw IllegalStateException(res.errors.joinToString("; "))
+            }
         }
         return rpcAdjustedIds
     }
@@ -2741,12 +3257,15 @@ object SupabaseManager {
                 }
                 menu.toSyncDto(userId = userId, remoteId = remoteId, effectiveHpp = computedHpp)
             }
-            upsertSchemaResilient(
+            val res = upsertSchemaResilientIsolated(
                 supabase = supabase,
                 table = "menus",
                 items = dtos,
                 onConflict = "id"
             )
+            if (res.errors.isNotEmpty()) {
+                throw IllegalStateException(res.errors.joinToString("; "))
+            }
         }
         return rpcAdjustedIds
     }
@@ -3463,31 +3982,37 @@ object SupabaseManager {
         }
     }
 
-    suspend fun pushShiftKasir(userId: String, shift: ShiftKasir) {
+    suspend fun pushShiftKasir(userId: String, shift: ShiftKasir): Result<Unit> {
         val cleanUserId = userId.trim()
-        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
-        withContext(Dispatchers.IO) {
+        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
+            return Result.success(Unit)
+        }
+        return withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
-                    ensureActiveSessionForSync(supabase, cleanUserId)
-                    val remoteId = shift.cloudId.trim().ifBlank {
-                        resolveRemoteId("shift_kasir", cleanUserId, shift.id)
+                    withAuthSessionRetry(supabase, cleanUserId) {
+                        val remoteId = shift.cloudId.trim().ifBlank {
+                            resolveRemoteId("shift_kasir", cleanUserId, shift.id)
+                        }
+                        cacheRemoteId("shift_kasir", cleanUserId, shift.id, "", remoteId)
+                        upsertSchemaResilient(
+                            supabase = supabase,
+                            table = "shift_kasir",
+                            items = listOf(
+                                shift.toSyncDto(
+                                    userId = cleanUserId,
+                                    remoteId = remoteId,
+                                    updatedAt = shift.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                                )
+                            ),
+                            onConflict = "id"
+                        )
                     }
-                    cacheRemoteId("shift_kasir", cleanUserId, shift.id, "", remoteId)
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "shift_kasir",
-                        items = listOf(
-                            shift.toSyncDto(
-                                userId = cleanUserId,
-                                remoteId = remoteId,
-                                updatedAt = shift.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-                            )
-                        ),
-                        onConflict = "id"
-                    )
-                }
+                    Unit
+                }.onFailure { err ->
+                    com.example.util.StartupCrashLogger.logException(null, "PushShiftKasir", err)
+                }.mapFailureFriendly("Gagal sinkron shift kasir")
             }
         }
     }
@@ -3609,22 +4134,25 @@ object SupabaseManager {
         evictRemoteId("hold_orders", cleanUserId, localId = localId, remoteId = cleanRemoteId)
     }
 
-    suspend fun deleteRemoteHoldOrder(userId: String, holdOrder: HoldOrder) {
+    suspend fun deleteRemoteHoldOrder(userId: String, holdOrder: HoldOrder): Result<Unit> {
         val cleanUserId = userId.trim()
-        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
-        withContext(Dispatchers.IO) {
+        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
+            return Result.success(Unit)
+        }
+        return withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
-                    ensureActiveSessionForSync(supabase, cleanUserId)
-                    deleteRemoteHoldOrderInternal(
-                        supabase = supabase,
-                        userId = cleanUserId,
-                        localId = holdOrder.id,
-                        cloudId = holdOrder.cloudId,
-                        waktuHold = holdOrder.waktuHold,
-                        label = holdOrder.namaPelangganAtauMeja
-                    )
+                    withAuthSessionRetry(supabase, cleanUserId) {
+                        deleteRemoteHoldOrderInternal(
+                            supabase = supabase,
+                            userId = cleanUserId,
+                            localId = holdOrder.id,
+                            cloudId = holdOrder.cloudId,
+                            waktuHold = holdOrder.waktuHold,
+                            label = holdOrder.namaPelangganAtauMeja
+                        )
+                    }
                 }.onSuccess {
                     SyncDeleteTombstoneStore.clearMatchingOnSuccess(
                         userId = cleanUserId,
@@ -3635,8 +4163,50 @@ object SupabaseManager {
                         nameKey = holdOrder.namaPelangganAtauMeja.trim(),
                         timestampKey = holdOrder.waktuHold
                     )
-                }
+                }.onFailure { err ->
+                    com.example.util.StartupCrashLogger.logException(null, "DeleteRemoteHoldOrder", err)
+                }.mapFailureFriendly("Gagal menghapus hold order cloud")
             }
+        }
+    }
+
+    internal suspend fun executeCheckoutOrVoidSync(
+        updatedBahanCount: Int,
+        updatedMenuCount: Int,
+        syncBahanBlock: suspend () -> Unit,
+        syncMenuBlock: suspend () -> Unit,
+        syncTransaksiBlock: suspend () -> IsolatedUpsertResult,
+        markTransaksiSyncedBlock: suspend () -> Unit
+    ): Result<Unit> {
+        val stepErrors = mutableListOf<String>()
+        if (updatedBahanCount > 0) {
+            runCatchingCancellable {
+                syncBahanBlock()
+            }.onFailure { err ->
+                stepErrors.add("stok_bahan: ${conciseSyncError(err)}")
+            }
+        }
+        if (updatedMenuCount > 0) {
+            runCatchingCancellable {
+                syncMenuBlock()
+            }.onFailure { err ->
+                stepErrors.add("stok_menu: ${conciseSyncError(err)}")
+            }
+        }
+        val trxRes = runCatchingCancellable {
+            syncTransaksiBlock()
+        }.getOrElse { err ->
+            return Result.failure(IllegalStateException(formatAggregatedSyncError(stepErrors + "transaksi: ${conciseSyncError(err)}"), err))
+        }
+        if (0 in trxRes.succeededIndices) {
+            markTransaksiSyncedBlock()
+        } else {
+            stepErrors.addAll(trxRes.errors.ifEmpty { listOf("transaksi gagal diunggah ke server") })
+        }
+        return if (stepErrors.isEmpty()) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException(formatAggregatedSyncError(stepErrors)))
         }
     }
 
@@ -3648,64 +4218,17 @@ object SupabaseManager {
         updatedProdukJadiMenus: List<Menu>,
         bahanDeltas: Map<Long, Double> = emptyMap(),
         menuDeltas: Map<Long, Double> = emptyMap()
-    ) {
+    ): Result<Unit> {
         val cleanUserId = userId.trim()
-        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) return
-        withContext(Dispatchers.IO) {
+        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
+            return Result.success(Unit)
+        }
+        return withContext(Dispatchers.IO) {
             syncMutex.withLock {
                 runCatchingCancellable {
                     val supabase = requireClient()
                     ensureActiveSessionForSync(supabase, cleanUserId)
-                    if (updatedBahan.isNotEmpty()) {
-                        if (bahanDeltas.isNotEmpty()) {
-                            adjustBahanStockDeltasInternal(
-                                supabase = supabase,
-                                repository = repository,
-                                userId = cleanUserId,
-                                bahanList = updatedBahan,
-                                deltasByBahanId = bahanDeltas
-                            )
-                        } else {
-                            val bahanDtos = updatedBahan.map { bahan ->
-                                val remoteId = resolveRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama)
-                                cacheRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama, remoteId)
-                                bahan.toSyncDto(userId = cleanUserId, remoteId = remoteId)
-                            }
-                            upsertSchemaResilient(
-                                supabase = supabase,
-                                table = "bahan_baku",
-                                items = bahanDtos,
-                                onConflict = "id"
-                            )
-                        }
-                    }
-                    if (updatedProdukJadiMenus.isNotEmpty()) {
-                        if (menuDeltas.isNotEmpty()) {
-                            adjustMenuStockDeltasInternal(
-                                supabase = supabase,
-                                repository = repository,
-                                userId = cleanUserId,
-                                menuList = updatedProdukJadiMenus,
-                                deltasByMenuId = menuDeltas
-                            )
-                        } else {
-                            val menuDtos = updatedProdukJadiMenus.map { menu ->
-                                val remoteId = resolveRemoteId("menus", cleanUserId, menu.id, menu.nama)
-                                cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
-                                menu.toSyncDto(
-                                    userId = cleanUserId,
-                                    remoteId = remoteId,
-                                    effectiveHpp = menu.hppLangsung
-                                )
-                            }
-                            upsertSchemaResilient(
-                                supabase = supabase,
-                                table = "menus",
-                                items = menuDtos,
-                                onConflict = "id"
-                            )
-                        }
-                    }
+
                     val trxRemoteId = transaksiWithDetails.transaksi.cloudId.trim().ifBlank {
                         resolveRemoteId("transaksi", cleanUserId, transaksiWithDetails.transaksi.id, transaksiWithDetails.transaksi.nomorStruk)
                     }
@@ -3714,13 +4237,134 @@ object SupabaseManager {
                         userId = cleanUserId,
                         remoteId = trxRemoteId
                     )
-                    upsertSchemaResilient(
-                        supabase = supabase,
-                        table = "transaksi",
-                        items = listOf(trxDto),
-                        onConflict = "user_id,cloud_id"
+
+                    val outcome = executeCheckoutOrVoidSync(
+                        updatedBahanCount = updatedBahan.size,
+                        updatedMenuCount = updatedProdukJadiMenus.size,
+                        syncBahanBlock = {
+                            withAuthSessionRetry(supabase, cleanUserId) {
+                                if (bahanDeltas.isNotEmpty()) {
+                                    adjustBahanStockDeltasInternal(
+                                        supabase = supabase,
+                                        repository = repository,
+                                        userId = cleanUserId,
+                                        bahanList = updatedBahan,
+                                        deltasByBahanId = bahanDeltas
+                                    )
+                                } else {
+                                    val bahanDtos = updatedBahan.map { bahan ->
+                                        val remoteId = resolveRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama)
+                                        cacheRemoteId("bahan_baku", cleanUserId, bahan.id, bahan.nama, remoteId)
+                                        bahan.toSyncDto(userId = cleanUserId, remoteId = remoteId)
+                                    }
+                                    val res = upsertSchemaResilientIsolated(
+                                        supabase = supabase,
+                                        table = "bahan_baku",
+                                        items = bahanDtos,
+                                        onConflict = "id"
+                                    )
+                                    if (res.errors.isNotEmpty()) {
+                                        throw IllegalStateException(res.errors.joinToString("; "))
+                                    }
+                                }
+                            }
+                        },
+                        syncMenuBlock = {
+                            withAuthSessionRetry(supabase, cleanUserId) {
+                                if (menuDeltas.isNotEmpty()) {
+                                    adjustMenuStockDeltasInternal(
+                                        supabase = supabase,
+                                        repository = repository,
+                                        userId = cleanUserId,
+                                        menuList = updatedProdukJadiMenus,
+                                        deltasByMenuId = menuDeltas
+                                    )
+                                } else {
+                                    val menuDtos = updatedProdukJadiMenus.map { menu ->
+                                        val remoteId = menu.cloudId.trim().ifBlank {
+                                            resolveRemoteId("menus", cleanUserId, menu.id, menu.nama)
+                                        }
+                                        cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
+                                        menu.toSyncDto(
+                                            userId = cleanUserId,
+                                            remoteId = remoteId,
+                                            effectiveHpp = menu.hppLangsung
+                                        )
+                                    }
+                                    val res = upsertSchemaResilientIsolated(
+                                        supabase = supabase,
+                                        table = "menus",
+                                        items = menuDtos,
+                                        onConflict = "id"
+                                    )
+                                    if (res.errors.isNotEmpty()) {
+                                        throw IllegalStateException(res.errors.joinToString("; "))
+                                    }
+                                }
+                            }
+                        },
+                        syncTransaksiBlock = {
+                            withAuthSessionRetry(supabase, cleanUserId) {
+                                upsertSchemaResilientIsolated(
+                                    supabase = supabase,
+                                    table = "transaksi",
+                                    items = listOf(trxDto),
+                                    onConflict = "user_id,cloud_id"
+                                )
+                            }
+                        },
+                        markTransaksiSyncedBlock = {
+                            repository.markTransaksiSynced(listOf(transaksiWithDetails.transaksi.id))
+                        }
                     )
-                    repository.markTransaksiSynced(listOf(transaksiWithDetails.transaksi.id))
+                    outcome.getOrThrow()
+                }.onFailure { err ->
+                    com.example.util.StartupCrashLogger.logException(null, "PushCheckoutOrVoid", err)
+                }
+            }
+        }
+    }
+
+    suspend fun pushPendingUnsyncedTransaksi(
+        repository: PosRepository,
+        userId: String
+    ): Result<Int> {
+        val cleanUserId = userId.trim()
+        if (!isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
+            return Result.success(0)
+        }
+        return withContext(Dispatchers.IO) {
+            syncMutex.withLock {
+                runCatchingCancellable {
+                    val supabase = requireClient()
+                    val unsyncedCount = repository.getAllTransaksiWithDetailsOnce()
+                        .count { !it.transaksi.isSynced }
+                    if (unsyncedCount == 0) return@runCatchingCancellable 0
+
+                    val remoteTransaksiRaw = withAuthSessionRetry(supabase, cleanUserId) {
+                        supabase.postgrest.from("transaksi")
+                            .select { filter { eq("user_id", cleanUserId) } }
+                            .decodeList<JsonObject>()
+                    }
+                    val remoteTransaksi = decodeRowsResilient(
+                        table = "transaksi",
+                        rawRows = remoteTransaksiRaw,
+                        deserializer = TransaksiSyncDto.serializer()
+                    )
+                    val syncErrors = mutableListOf<String>()
+                    syncPendingOfflineTransactionsAndDeltas(
+                        supabase = supabase,
+                        repository = repository,
+                        userId = cleanUserId,
+                        remoteTransaksi = remoteTransaksi,
+                        syncErrors = syncErrors
+                    )
+                    if (syncErrors.isNotEmpty()) {
+                        throw IllegalStateException(formatAggregatedSyncError(syncErrors))
+                    }
+                    unsyncedCount
+                }.onFailure { err ->
+                    com.example.util.StartupCrashLogger.logException(null, "PushPendingUnsyncedTransaksi", err)
                 }
             }
         }
@@ -3794,108 +4438,105 @@ object SupabaseManager {
         )
     }
 
+    private data class TableFetchOutcome<T>(
+        val rows: List<T>,
+        val succeeded: Boolean,
+        val errorReason: String? = null
+    )
+
+    private suspend fun <T> fetchTableRowsResilient(
+        supabase: SupabaseClient,
+        userId: String,
+        table: String,
+        filterColumn: String = "user_id",
+        filterValue: String = userId,
+        deserializer: KSerializer<T>
+    ): TableFetchOutcome<T> {
+        val rawResult = runCatchingCancellable {
+            withAuthSessionRetry(supabase, userId) {
+                supabase.postgrest.from(table)
+                    .select { filter { eq(filterColumn, filterValue) } }
+                    .decodeList<JsonObject>()
+            }
+        }
+        return rawResult.fold(
+            onSuccess = { rawRows ->
+                TableFetchOutcome(
+                    rows = decodeRowsResilient(table, rawRows, deserializer),
+                    succeeded = true,
+                    errorReason = null
+                )
+            },
+            onFailure = { err ->
+                if (isMissingTableError(err)) {
+                    com.example.util.StartupCrashLogger.logException(
+                        null,
+                        "OptionalTableMissing:$table",
+                        err
+                    )
+                    TableFetchOutcome(
+                        rows = emptyList(),
+                        succeeded = false,
+                        errorReason = null
+                    )
+                } else {
+                    com.example.util.StartupCrashLogger.logException(
+                        null,
+                        "FetchTableFailed:$table",
+                        err
+                    )
+                    TableFetchOutcome(
+                        rows = emptyList(),
+                        succeeded = false,
+                        errorReason = conciseSyncError(err)
+                    )
+                }
+            }
+        )
+    }
+
     private suspend fun fetchCloudSyncSnapshot(
         supabase: SupabaseClient,
         userId: String,
         pendingTombstones: List<SyncDeleteTombstone> = emptyList()
     ): CloudSyncSnapshot {
-        val kategoriResult = runCatchingCancellable {
-            supabase.postgrest.from("kategori")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<KategoriSyncDto>()
-        }
-        val bahanResult = runCatchingCancellable {
-            supabase.postgrest.from("bahan_baku")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<BahanBakuSyncDto>()
-        }
-        val menusResult = runCatchingCancellable {
-            supabase.postgrest.from("menus")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<MenuSyncDto>()
-        }
-        val addOnsResult = runCatchingCancellable {
-            supabase.postgrest.from("add_ons")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<AddOnSyncDto>()
-        }
-        val resepResult = runCatchingCancellable {
-            supabase.postgrest.from("resep_menu")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<ResepMenuSyncDto>()
-        }
-        val resepAddOnResult = runCatchingCancellable {
-            supabase.postgrest.from("resep_add_on")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<ResepAddOnSyncDto>()
-        }
-        val menuAddOnRefsResult = runCatchingCancellable {
-            supabase.postgrest.from("menu_add_on_cross_ref")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<MenuAddOnCrossRefSyncDto>()
-        }
-        val profilesResult = runCatchingCancellable {
-            supabase.postgrest.from("profiles")
-                .select { filter { eq("id", userId) } }
-                .decodeList<ProfileReadDto>()
-        }
-        val karyawanResult = runCatchingCancellable {
-            supabase.postgrest.from("karyawan")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<KaryawanSyncDto>()
-        }
-        val wasteLogsResult = runCatchingCancellable {
-            supabase.postgrest.from("waste_log")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<WasteLogSyncDto>()
-        }
-        val logStokResult = runCatchingCancellable {
-            supabase.postgrest.from("log_stok")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<LogStokSyncDto>()
-        }
-        val shiftsResult = runCatchingCancellable {
-            supabase.postgrest.from("shift_kasir")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<ShiftKasirSyncDto>()
-        }
-        val holdOrdersResult = runCatchingCancellable {
-            supabase.postgrest.from("hold_orders")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<HoldOrderSyncDto>()
-        }
-        val pengeluaranKasResult = runCatchingCancellable {
-            supabase.postgrest.from("pengeluaran_kas")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<PengeluaranKasSyncDto>()
-        }
-        val transaksiResult = runCatchingCancellable {
-            supabase.postgrest.from("transaksi")
-                .select { filter { eq("user_id", userId) } }
-                .decodeList<TransaksiSyncDto>()
-        }
+        val kategoriOut = fetchTableRowsResilient(supabase, userId, "kategori", deserializer = KategoriSyncDto.serializer())
+        val bahanOut = fetchTableRowsResilient(supabase, userId, "bahan_baku", deserializer = BahanBakuSyncDto.serializer())
+        val menusOut = fetchTableRowsResilient(supabase, userId, "menus", deserializer = MenuSyncDto.serializer())
+        val addOnsOut = fetchTableRowsResilient(supabase, userId, "add_ons", deserializer = AddOnSyncDto.serializer())
+        val resepOut = fetchTableRowsResilient(supabase, userId, "resep_menu", deserializer = ResepMenuSyncDto.serializer())
+        val resepAddOnOut = fetchTableRowsResilient(supabase, userId, "resep_add_on", deserializer = ResepAddOnSyncDto.serializer())
+        val menuAddOnRefsOut = fetchTableRowsResilient(supabase, userId, "menu_add_on_cross_ref", deserializer = MenuAddOnCrossRefSyncDto.serializer())
+        val profilesOut = fetchTableRowsResilient(supabase, userId, "profiles", filterColumn = "id", deserializer = ProfileReadDto.serializer())
+        val karyawanOut = fetchTableRowsResilient(supabase, userId, "karyawan", deserializer = KaryawanSyncDto.serializer())
+        val wasteLogsOut = fetchTableRowsResilient(supabase, userId, "waste_log", deserializer = WasteLogSyncDto.serializer())
+        val logStokOut = fetchTableRowsResilient(supabase, userId, "log_stok", deserializer = LogStokSyncDto.serializer())
+        val shiftsOut = fetchTableRowsResilient(supabase, userId, "shift_kasir", deserializer = ShiftKasirSyncDto.serializer())
+        val holdOrdersOut = fetchTableRowsResilient(supabase, userId, "hold_orders", deserializer = HoldOrderSyncDto.serializer())
+        val pengeluaranKasOut = fetchTableRowsResilient(supabase, userId, "pengeluaran_kas", deserializer = PengeluaranKasSyncDto.serializer())
+        val transaksiOut = fetchTableRowsResilient(supabase, userId, "transaksi", deserializer = TransaksiSyncDto.serializer())
 
         val failedErrors = linkedMapOf<String, String>()
-        fun <T> collectErr(table: String, res: Result<List<T>>): List<T> {
-            res.onFailure { err -> failedErrors[table] = conciseSyncError(err) }
-            return res.getOrDefault(emptyList())
+        fun <T> collectOut(table: String, outcome: TableFetchOutcome<T>): List<T> {
+            outcome.errorReason?.let { failedErrors[table] = it }
+            return outcome.rows
         }
 
-        val remoteKategori = collectErr("kategori", kategoriResult)
-        val remoteBahan = collectErr("bahan_baku", bahanResult)
-        val remoteMenus = collectErr("menus", menusResult)
-        val remoteAddOns = collectErr("add_ons", addOnsResult)
-        val remoteResep = collectErr("resep_menu", resepResult)
-        val remoteResepAddOn = collectErr("resep_add_on", resepAddOnResult)
-        val remoteMenuAddOnRefs = collectErr("menu_add_on_cross_ref", menuAddOnRefsResult)
-        val remoteProfiles = collectErr("profiles", profilesResult)
-        val remoteKaryawan = collectErr("karyawan", karyawanResult)
-        val remoteWasteLogs = collectErr("waste_log", wasteLogsResult)
-        val remoteLogStok = collectErr("log_stok", logStokResult)
-        val remoteShifts = collectErr("shift_kasir", shiftsResult)
-        val remoteHoldOrders = collectErr("hold_orders", holdOrdersResult)
-        val remotePengeluaranKas = collectErr("pengeluaran_kas", pengeluaranKasResult)
-        val remoteTransaksi = collectErr("transaksi", transaksiResult)
+        val remoteKategori = collectOut("kategori", kategoriOut)
+        val remoteBahan = collectOut("bahan_baku", bahanOut)
+        val remoteMenus = collectOut("menus", menusOut)
+        val remoteAddOns = collectOut("add_ons", addOnsOut)
+        val remoteResep = collectOut("resep_menu", resepOut)
+        val remoteResepAddOn = collectOut("resep_add_on", resepAddOnOut)
+        val remoteMenuAddOnRefs = collectOut("menu_add_on_cross_ref", menuAddOnRefsOut)
+        val remoteProfiles = collectOut("profiles", profilesOut)
+        val remoteKaryawan = collectOut("karyawan", karyawanOut)
+        val remoteWasteLogs = collectOut("waste_log", wasteLogsOut)
+        val remoteLogStok = collectOut("log_stok", logStokOut)
+        val remoteShifts = collectOut("shift_kasir", shiftsOut)
+        val remoteHoldOrders = collectOut("hold_orders", holdOrdersOut)
+        val remotePengeluaranKas = collectOut("pengeluaran_kas", pengeluaranKasOut)
+        val remoteTransaksi = collectOut("transaksi", transaksiOut)
 
         remoteKaryawan
             .filterNot { dto -> SyncDeleteTombstoneStore.matchesKaryawan(pendingTombstones, dto) }
@@ -3937,21 +4578,21 @@ object SupabaseManager {
             remoteHoldOrders = remoteHoldOrders,
             remotePengeluaranKas = remotePengeluaranKas,
             remoteTransaksi = remoteTransaksi,
-            profileFetchSucceeded = profilesResult.isSuccess,
-            karyawanFetchSucceeded = karyawanResult.isSuccess,
-            kategoriFetchSucceeded = kategoriResult.isSuccess,
-            bahanFetchSucceeded = bahanResult.isSuccess,
-            menusFetchSucceeded = menusResult.isSuccess,
-            addOnsFetchSucceeded = addOnsResult.isSuccess,
-            resepMenuFetchSucceeded = resepResult.isSuccess,
-            resepAddOnFetchSucceeded = resepAddOnResult.isSuccess,
-            menuAddOnRefsFetchSucceeded = menuAddOnRefsResult.isSuccess,
-            wasteLogsFetchSucceeded = wasteLogsResult.isSuccess,
-            logStokFetchSucceeded = logStokResult.isSuccess,
-            shiftsFetchSucceeded = shiftsResult.isSuccess,
-            holdOrdersFetchSucceeded = holdOrdersResult.isSuccess,
-            pengeluaranKasFetchSucceeded = pengeluaranKasResult.isSuccess,
-            transaksiFetchSucceeded = transaksiResult.isSuccess,
+            profileFetchSucceeded = profilesOut.succeeded,
+            karyawanFetchSucceeded = karyawanOut.succeeded,
+            kategoriFetchSucceeded = kategoriOut.succeeded,
+            bahanFetchSucceeded = bahanOut.succeeded,
+            menusFetchSucceeded = menusOut.succeeded,
+            addOnsFetchSucceeded = addOnsOut.succeeded,
+            resepMenuFetchSucceeded = resepOut.succeeded,
+            resepAddOnFetchSucceeded = resepAddOnOut.succeeded,
+            menuAddOnRefsFetchSucceeded = menuAddOnRefsOut.succeeded,
+            wasteLogsFetchSucceeded = wasteLogsOut.succeeded,
+            logStokFetchSucceeded = logStokOut.succeeded,
+            shiftsFetchSucceeded = shiftsOut.succeeded,
+            holdOrdersFetchSucceeded = holdOrdersOut.succeeded,
+            pengeluaranKasFetchSucceeded = pengeluaranKasOut.succeeded,
+            transaksiFetchSucceeded = transaksiOut.succeeded,
             failedTableErrors = failedErrors
         )
     }
@@ -4828,7 +5469,8 @@ object SupabaseManager {
                     userId = cleanUserId
                 )
                 if (snapshot.allFetchesFailed()) {
-                    val sampleErr = snapshot.failedTableErrors.values.firstOrNull() ?: "periksa koneksi internet"
+                    val sampleErr = snapshot.failedTableErrors.values.firstOrNull()
+                        ?: "tabel toko di cloud belum tersedia atau tidak terjangkau"
                     throw IllegalStateException("Gagal mengunduh data awal dari server: $sampleErr")
                 }
 

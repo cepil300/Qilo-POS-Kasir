@@ -56,16 +56,23 @@ import com.example.data.remote.SyncDeleteTombstoneStore
 import com.example.data.remote.TransaksiSyncDto
 import com.example.data.remote.WasteLogSyncDto
 import com.example.util.DeviceIdentityManager
+import com.example.util.StartupCrashLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -100,9 +107,47 @@ class PosRepository(
 ) {
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingMenuPushUpdatedAt = ConcurrentHashMap<Long, Long>()
+    private val activeSyncCounter = AtomicInteger(0)
+    private val _isSyncingCloud = MutableStateFlow(false)
+    val isSyncingCloudFlow: StateFlow<Boolean> = _isSyncingCloud.asStateFlow()
+
+    private suspend fun <T> withSyncTracking(block: suspend () -> T): T {
+        if (activeSyncCounter.incrementAndGet() > 0) {
+            _isSyncingCloud.value = true
+        }
+        return try {
+            block()
+        } finally {
+            if (activeSyncCounter.decrementAndGet() <= 0) {
+                activeSyncCounter.set(0)
+                _isSyncingCloud.value = false
+            }
+        }
+    }
 
     @Volatile
     private var suppressStartupSyncUntilMs: Long = 0L
+
+    @Volatile
+    internal var checkoutPushOverrideForTest: (
+        suspend (
+            userId: String,
+            twd: TransaksiWithDetails,
+            updatedBahan: List<BahanBaku>,
+            updatedMenus: List<Menu>,
+            bahanDeltas: Map<Long, Double>,
+            menuDeltas: Map<Long, Double>
+        ) -> Result<Unit>
+    )? = null
+
+    @Volatile
+    internal var holdDeleteOverrideForTest: (suspend (userId: String, holdOrder: HoldOrder) -> Result<Unit>)? = null
+
+    @Volatile
+    internal var shiftPushOverrideForTest: (suspend (userId: String, shift: ShiftKasir) -> Result<Unit>)? = null
+
+    @Volatile
+    internal var pendingFlushOverrideForTest: (suspend (userId: String) -> Result<Int>)? = null
 
     fun markMenuPendingPush(menuId: Long, updatedAt: Long) {
         if (menuId > 0L) {
@@ -479,14 +524,16 @@ class PosRepository(
     }
 
     suspend fun syncCloudNow(): Result<Long> = withContext(syncScope.coroutineContext) {
-        val current = getPengaturanOnce()
-        if (current.userId.startsWith("local-skip")) {
-            return@withContext Result.failure(
-                IllegalStateException("Mode Skip Login lokal tidak terhubung ke cloud. Login dengan akun email untuk sinkronisasi.")
-            )
+        withSyncTracking {
+            val current = getPengaturanOnce()
+            if (current.userId.startsWith("local-skip")) {
+                return@withSyncTracking Result.failure(
+                    IllegalStateException("Mode Skip Login lokal tidak terhubung ke cloud. Login dengan akun email untuk sinkronisasi.")
+                )
+            }
+            runCatching { syncAuthEmailIfChanged(refreshFromServer = true) }
+            SupabaseManager.syncAllData(this@PosRepository)
         }
-        runCatching { syncAuthEmailIfChanged(refreshFromServer = true) }
-        SupabaseManager.syncAllData(this@PosRepository)
     }
 
     suspend fun syncOnAppOpenIfAuthenticated(): Result<Long>? {
@@ -505,16 +552,28 @@ class PosRepository(
         return syncCloudNow()
     }
 
+    suspend fun flushPendingTransactionsIfEligible(): Result<Int>? = withContext(syncScope.coroutineContext) {
+        val current = getPengaturanOnce()
+        if (!isAutoSyncEligible(current)) return@withContext null
+        if (transaksiDao.getUnsyncedTransaksiOnce().isEmpty()) return@withContext Result.success(0)
+        withSyncTracking {
+            pendingFlushOverrideForTest?.invoke(current.userId)
+                ?: SupabaseManager.pushPendingUnsyncedTransaksi(this@PosRepository, current.userId)
+        }
+    }
+
     suspend fun pullCloudOnLoginIfEmpty(userId: String): Result<Long> =
         withContext(syncScope.coroutineContext) {
-            val menus = menuDao.getAllMenusOnce()
-            val transaksi = transaksiDao.getAllTransaksiWithDetailsOnce()
-            val isEffectivelyEmpty = transaksi.isEmpty() &&
-                (menus.isEmpty() || menus.all { it.nama.startsWith("Dummy ", ignoreCase = true) })
-            if (isEffectivelyEmpty) {
-                SupabaseManager.pullAllDataOnFreshLogin(this@PosRepository, userId)
-            } else {
-                SupabaseManager.syncAllData(this@PosRepository, userIdOverride = userId)
+            withSyncTracking {
+                val menus = menuDao.getAllMenusOnce()
+                val transaksi = transaksiDao.getAllTransaksiWithDetailsOnce()
+                val isEffectivelyEmpty = transaksi.isEmpty() &&
+                    (menus.isEmpty() || menus.all { it.nama.startsWith("Dummy ", ignoreCase = true) })
+                if (isEffectivelyEmpty) {
+                    SupabaseManager.pullAllDataOnFreshLogin(this@PosRepository, userId)
+                } else {
+                    SupabaseManager.syncAllData(this@PosRepository, userIdOverride = userId)
+                }
             }
         }
 
@@ -1054,7 +1113,8 @@ class PosRepository(
         nomorMeja: String = "",
         pajakPersen: Double = 0.0,
         serviceChargePersen: Double = 0.0,
-        nominalTunaiSplitInput: Long = 0L
+        nominalTunaiSplitInput: Long = 0L,
+        onCloudSyncWarning: ((String) -> Unit)? = null
     ): TransaksiWithDetails {
         val holdToDelete = holdOrderId?.let { transaksiDao.getHoldOrderById(it) }
         val pengaturanBefore = getPengaturanOnce()
@@ -1085,20 +1145,21 @@ class PosRepository(
             serviceChargePersen = serviceChargePersen,
             nominalTunaiSplitInput = nominalTunaiSplitInput
         )
-        pushAffectedStocksAndTransaksi(
+        return pushAffectedStocksAndTransaksi(
             twd = twd,
             includeStocks = true,
             isVoidReturn = false,
-            deletedHoldOrder = holdToDelete
+            deletedHoldOrder = holdToDelete,
+            onCloudSyncWarning = onCloudSyncWarning
         )
-        return twd
     }
 
     suspend fun voidTransaksi(
         transaksiId: Long,
         alasan: String,
         voidOleh: String,
-        kembalikanStok: Boolean
+        kembalikanStok: Boolean,
+        onCloudSyncWarning: ((String) -> Unit)? = null
     ): TransaksiWithDetails {
         val twd = transaksiDao.voidTransaksi(
             transaksiId = transaksiId,
@@ -1106,61 +1167,114 @@ class PosRepository(
             voidOleh = voidOleh,
             kembalikanStok = kembalikanStok
         )
-        pushAffectedStocksAndTransaksi(
+        return pushAffectedStocksAndTransaksi(
             twd = twd,
             includeStocks = kembalikanStok,
-            isVoidReturn = true
+            isVoidReturn = true,
+            onCloudSyncWarning = onCloudSyncWarning
         )
-        return twd
     }
 
-    private fun pushAffectedStocksAndTransaksi(
+    private suspend fun pushAffectedStocksAndTransaksi(
         twd: TransaksiWithDetails,
         includeStocks: Boolean,
         isVoidReturn: Boolean = false,
-        deletedHoldOrder: HoldOrder? = null
-    ) {
-        syncScope.launch {
-            runCatching {
-                val pengaturan = getPengaturanOnce()
-                val updatedShift = refreshActiveShiftLiveTotals()
-                if (!isAutoSyncEligible(pengaturan)) return@runCatching
-                val bahanDeltas = linkedMapOf<Long, Double>()
-                val menuDeltas = linkedMapOf<Long, Double>()
-                val sign = if (isVoidReturn) 1.0 else -1.0
-                if (includeStocks) {
-                    twd.details.forEach { detail ->
-                        PotonganBahanItem.fromJson(detail.rincianPotongBahan).forEach { pot ->
-                            if (pot.jumlahTerpotong <= 0.0) return@forEach
-                            val delta = sign * pot.jumlahTerpotong
-                            if (pot.bahanId > 0L) {
-                                bahanDeltas[pot.bahanId] = (bahanDeltas[pot.bahanId] ?: 0.0) + delta
-                            } else if (pot.bahanId < 0L) {
-                                val menuId = -pot.bahanId
-                                menuDeltas[menuId] = (menuDeltas[menuId] ?: 0.0) + delta
-                            }
+        deletedHoldOrder: HoldOrder? = null,
+        onCloudSyncWarning: ((String) -> Unit)? = null
+    ): TransaksiWithDetails {
+        val uploadDeferred = syncScope.async {
+            val pengaturan = getPengaturanOnce()
+            val updatedShift = refreshActiveShiftLiveTotals()
+            val canPushViaTestOverride = checkoutPushOverrideForTest != null &&
+                pengaturan.userId.isNotBlank() &&
+                !pengaturan.userId.startsWith("local-skip") &&
+                pengaturan.autoSyncEnabled
+            if (!canPushViaTestOverride && !isAutoSyncEligible(pengaturan)) {
+                return@async null
+            }
+
+            val bahanDeltas = linkedMapOf<Long, Double>()
+            val menuDeltas = linkedMapOf<Long, Double>()
+            val sign = if (isVoidReturn) 1.0 else -1.0
+            if (includeStocks) {
+                twd.details.forEach { detail ->
+                    PotonganBahanItem.fromJson(detail.rincianPotongBahan).forEach { pot ->
+                        if (pot.jumlahTerpotong <= 0.0) return@forEach
+                        val delta = sign * pot.jumlahTerpotong
+                        if (pot.bahanId > 0L) {
+                            bahanDeltas[pot.bahanId] = (bahanDeltas[pot.bahanId] ?: 0.0) + delta
+                        } else if (pot.bahanId < 0L) {
+                            val menuId = -pot.bahanId
+                            menuDeltas[menuId] = (menuDeltas[menuId] ?: 0.0) + delta
                         }
                     }
                 }
-                val updatedBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
-                val updatedMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
-                SupabaseManager.pushCheckoutOrVoid(
-                    repository = this@PosRepository,
-                    userId = pengaturan.userId,
-                    transaksiWithDetails = twd,
-                    updatedBahan = updatedBahan,
-                    updatedProdukJadiMenus = updatedMenus,
-                    bahanDeltas = bahanDeltas,
-                    menuDeltas = menuDeltas
-                )
-                if (deletedHoldOrder != null) {
-                    SupabaseManager.deleteRemoteHoldOrder(pengaturan.userId, deletedHoldOrder)
-                }
-                if (updatedShift != null) {
-                    SupabaseManager.pushShiftKasir(pengaturan.userId, updatedShift)
+            }
+            val updatedBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
+            val updatedMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
+
+            val pushTrxResult = checkoutPushOverrideForTest?.invoke(
+                pengaturan.userId,
+                twd,
+                updatedBahan,
+                updatedMenus,
+                bahanDeltas,
+                menuDeltas
+            ) ?: SupabaseManager.pushCheckoutOrVoid(
+                repository = this@PosRepository,
+                userId = pengaturan.userId,
+                transaksiWithDetails = twd,
+                updatedBahan = updatedBahan,
+                updatedProdukJadiMenus = updatedMenus,
+                bahanDeltas = bahanDeltas,
+                menuDeltas = menuDeltas
+            )
+
+            val trxSyncWarning = pushTrxResult.exceptionOrNull()?.let { err ->
+                StartupCrashLogger.logException(null, "PushCheckoutOrVoid", err)
+                err.message ?: SupabaseManager.conciseSyncError(err)
+            }
+
+            if (deletedHoldOrder != null) {
+                val holdRes = holdDeleteOverrideForTest?.invoke(pengaturan.userId, deletedHoldOrder)
+                    ?: SupabaseManager.deleteRemoteHoldOrder(pengaturan.userId, deletedHoldOrder)
+                holdRes.onFailure { err ->
+                    StartupCrashLogger.logException(null, "DeleteRemoteHoldOrderCheckout", err)
                 }
             }
+            if (updatedShift != null) {
+                val shiftRes = shiftPushOverrideForTest?.invoke(pengaturan.userId, updatedShift)
+                    ?: SupabaseManager.pushShiftKasir(pengaturan.userId, updatedShift)
+                shiftRes.onFailure { err ->
+                    StartupCrashLogger.logException(null, "PushShiftCheckout", err)
+                }
+            }
+
+            val remainingUnsynced = transaksiDao.getUnsyncedTransaksiOnce()
+                .filter { it.id != twd.transaksi.id }
+            if (remainingUnsynced.isNotEmpty() && pushTrxResult.isSuccess) {
+                val flushRes = pendingFlushOverrideForTest?.invoke(pengaturan.userId)
+                    ?: SupabaseManager.pushPendingUnsyncedTransaksi(
+                        repository = this@PosRepository,
+                        userId = pengaturan.userId
+                    )
+                flushRes.onFailure { err ->
+                    StartupCrashLogger.logException(null, "PushPendingOfflineOnCheckout", err)
+                }
+            }
+
+            trxSyncWarning
         }
+
+        val syncWarning = withContext(Dispatchers.IO) {
+            withTimeoutOrNull(8_000L) {
+                uploadDeferred.await()
+            }
+        }
+        if (!syncWarning.isNullOrBlank()) {
+            onCloudSyncWarning?.invoke(syncWarning)
+        }
+        return transaksiDao.getTransaksiWithDetailsById(twd.transaksi.id) ?: twd
     }
 
     suspend fun stockOpnameMassal(
@@ -1895,8 +2009,8 @@ class PosRepository(
 
         if (filteredRemote.isEmpty()) return
         val currentLocal = karyawanDao.getAllKaryawanOnce()
-        val localById = currentLocal.associateBy { it.id }
-        val localByName = currentLocal.associateBy { it.nama.trim().lowercase() }
+        val localById = currentLocal.associateBy { it.id }.toMutableMap()
+        val localByName = currentLocal.associateBy { it.nama.trim().lowercase() }.toMutableMap()
 
         filteredRemote.forEach { remote ->
             val cleanName = remote.nama.trim()
@@ -1906,24 +2020,27 @@ class PosRepository(
                 ?: localByName[cleanName.lowercase()]
             if (matched != null) {
                 if (remote.updatedAt > matched.updatedAt || matched.updatedAt == 0L) {
-                    karyawanDao.updateKaryawan(
-                        matched.copy(
-                            nama = cleanName,
-                            pin = cleanPin,
-                            isActive = remote.isActive,
-                            updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-                        )
-                    )
-                }
-            } else {
-                karyawanDao.insertKaryawan(
-                    Karyawan(
+                    val updated = matched.copy(
                         nama = cleanName,
                         pin = cleanPin,
                         isActive = remote.isActive,
                         updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
+                    karyawanDao.updateKaryawan(updated)
+                    localById[updated.id] = updated
+                    localByName[cleanName.lowercase()] = updated
+                }
+            } else {
+                val newEntity = Karyawan(
+                    nama = cleanName,
+                    pin = cleanPin,
+                    isActive = remote.isActive,
+                    updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
+                val insertedId = karyawanDao.insertKaryawan(newEntity)
+                val saved = newEntity.copy(id = insertedId)
+                localById[insertedId] = saved
+                localByName[cleanName.lowercase()] = saved
             }
         }
     }
@@ -2028,8 +2145,8 @@ class PosRepository(
         }
 
         val localBahan = bahanBakuDao.getAllBahanOnce()
-        val localBahanById = localBahan.associateBy { it.id }
-        val localBahanByName = localBahan.associateBy { it.nama.trim().lowercase() }
+        val localBahanById = localBahan.associateBy { it.id }.toMutableMap()
+        val localBahanByName = localBahan.associateBy { it.nama.trim().lowercase() }.toMutableMap()
         val remoteBahanIdToLocalId = mutableMapOf<String, Long>()
 
         filteredRemote.forEach { remote ->
@@ -2046,29 +2163,35 @@ class PosRepository(
                 val isRemoteNewer = forceMasterOverwrite ||
                     (remote.updatedAt > 0L && (matched.updatedAt == 0L || remote.updatedAt > matched.updatedAt))
                 if (isRemoteNewer) {
-                    bahanBakuDao.updateBahan(
-                        matched.copy(
-                            nama = cleanName,
-                            satuan = remote.satuan.ifBlank { matched.satuan },
-                            stok = remote.stok,
-                            hargaModalPerSatuan = resolvedHargaModal,
-                            batasMinimum = remote.batasMinimum,
-                            updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-                        )
-                    )
-                }
-                matched.id
-            } else {
-                bahanBakuDao.insertBahan(
-                    BahanBaku(
-                        nama = cleanName,
-                        satuan = remote.satuan.ifBlank { "gram" },
+                    val nameConflict = localBahanByName[cleanName.lowercase()]?.takeIf { it.id != matched.id }
+                    val targetName = if (nameConflict == null) cleanName else matched.nama
+                    val updated = matched.copy(
+                        nama = targetName,
+                        satuan = remote.satuan.ifBlank { matched.satuan },
                         stok = remote.stok,
                         hargaModalPerSatuan = resolvedHargaModal,
                         batasMinimum = remote.batasMinimum,
                         updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
+                    bahanBakuDao.updateBahan(updated)
+                    localBahanById[updated.id] = updated
+                    localBahanByName[updated.nama.trim().lowercase()] = updated
+                }
+                matched.id
+            } else {
+                val newEntity = BahanBaku(
+                    nama = cleanName,
+                    satuan = remote.satuan.ifBlank { "gram" },
+                    stok = remote.stok,
+                    hargaModalPerSatuan = resolvedHargaModal,
+                    batasMinimum = remote.batasMinimum,
+                    updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
+                val insertedId = bahanBakuDao.insertBahan(newEntity)
+                val saved = newEntity.copy(id = insertedId)
+                localBahanById[insertedId] = saved
+                localBahanByName[cleanName.lowercase()] = saved
+                insertedId
             }
             if (remote.id.isNotBlank()) {
                 remoteBahanIdToLocalId[remote.id] = localId
@@ -2292,8 +2415,8 @@ class PosRepository(
         }
 
         val localAddOns = menuDao.getAllAddOnsOnce()
-        val localAddOnById = localAddOns.associateBy { it.id }
-        val localAddOnByName = localAddOns.associateBy { it.nama.trim().lowercase() }
+        val localAddOnById = localAddOns.associateBy { it.id }.toMutableMap()
+        val localAddOnByName = localAddOns.associateBy { it.nama.trim().lowercase() }.toMutableMap()
         val remoteAddOnIdToLocalId = mutableMapOf<String, Long>()
         val updatedOrInsertedAddOnIds = mutableSetOf<Long>()
 
@@ -2310,26 +2433,29 @@ class PosRepository(
                     matched.hargaTambahan != remote.hargaTambahan ||
                     matched.isActive != remoteActive
                 if (isRemoteNewer && isLocalDifferent) {
-                    menuDao.updateAddOn(
-                        matched.copy(
-                            nama = cleanName,
-                            hargaTambahan = remote.hargaTambahan,
-                            isActive = remoteActive,
-                            updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-                        )
-                    )
-                    updatedOrInsertedAddOnIds.add(matched.id)
-                }
-                matched.id
-            } else {
-                val insertedId = menuDao.insertAddOn(
-                    AddOn(
+                    val updated = matched.copy(
                         nama = cleanName,
                         hargaTambahan = remote.hargaTambahan,
                         isActive = remoteActive,
                         updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
+                    menuDao.updateAddOn(updated)
+                    localAddOnById[updated.id] = updated
+                    localAddOnByName[cleanName.lowercase()] = updated
+                    updatedOrInsertedAddOnIds.add(matched.id)
+                }
+                matched.id
+            } else {
+                val newAddOn = AddOn(
+                    nama = cleanName,
+                    hargaTambahan = remote.hargaTambahan,
+                    isActive = remoteActive,
+                    updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
+                val insertedId = menuDao.insertAddOn(newAddOn)
+                val saved = newAddOn.copy(id = insertedId)
+                localAddOnById[insertedId] = saved
+                localAddOnByName[cleanName.lowercase()] = saved
                 updatedOrInsertedAddOnIds.add(insertedId)
                 insertedId
             }
@@ -2409,11 +2535,11 @@ class PosRepository(
             for (row in remoteResepAddOn) {
                 if (row.jumlahPakai <= 0.0) continue
                 val localAddOnId = masterMaps.remoteAddOnIdToLocalId[row.addOnId]
-                    ?: row.addOnLocalId?.takeIf { it in localAddOnWithResepById }
+                    ?: row.addOnLocalId.takeIf { it > 0L && it in localAddOnWithResepById }
                     ?: row.addOnId.toLongOrNull()?.takeIf { it in localAddOnWithResepById }
                     ?: continue
                 val localBahanId = masterMaps.remoteBahanIdToLocalId[row.bahanBakuId]
-                    ?: row.bahanBakuLocalId?.takeIf { it in localBahanIds }
+                    ?: row.bahanBakuLocalId.takeIf { it > 0L && it in localBahanIds }
                     ?: row.bahanBakuId.toLongOrNull()?.takeIf { it in localBahanIds }
                     ?: continue
                 val ingredientMap = groupedByLocalAddOn.getOrPut(localAddOnId) { linkedMapOf() }
@@ -2459,11 +2585,11 @@ class PosRepository(
             val groupedAddOnIdsByMenu = linkedMapOf<Long, MutableSet<Long>>()
             for (row in remoteMenuAddOnRefs) {
                 val localMenuId = masterMaps.remoteMenuIdToLocalId[row.menuId]
-                    ?: row.menuLocalId?.takeIf { it in localMenuWithResepById }
+                    ?: row.menuLocalId.takeIf { it > 0L && it in localMenuWithResepById }
                     ?: row.menuId.toLongOrNull()?.takeIf { it in localMenuWithResepById }
                     ?: continue
                 val localAddOnId = masterMaps.remoteAddOnIdToLocalId[row.addOnId]
-                    ?: row.addOnLocalId?.takeIf { it in localAddOnIds }
+                    ?: row.addOnLocalId.takeIf { it > 0L && it in localAddOnIds }
                     ?: row.addOnId.toLongOrNull()?.takeIf { it in localAddOnIds }
                     ?: continue
                 groupedAddOnIdsByMenu.getOrPut(localMenuId) { linkedSetOf() }.add(localAddOnId)
@@ -3201,6 +3327,10 @@ class PosRepository(
                 }
                 val resolvedRemoteAlamat = remoteProfile.alamatDanTelepon.ifBlank { combinedAlamat }
                 val resolvedRemoteFooter = remoteProfile.footerStruk ?: remoteProfile.catatanStruk
+                val resolvedQrisPayload = remoteProfile.qrisStaticPayload
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: current.qrisStaticPayload
                 // Isolasi peran aktif: jangan timpa activeRole dan activeKaryawanNama dari cloud
                 savePengaturan(
                     current.copy(
@@ -3223,6 +3353,7 @@ class PosRepository(
                         ownerPin = resolvedOwnerPin,
                         securityQuestion = remoteProfile.securityQuestion?.trim()?.ifBlank { current.securityQuestion } ?: current.securityQuestion,
                         securityAnswer = remoteProfile.securityAnswer?.trim()?.ifBlank { current.securityAnswer } ?: current.securityAnswer,
+                        qrisStaticPayload = resolvedQrisPayload,
                         pajakPersen = (remoteProfile.pajakPersen ?: current.pajakPersen).coerceIn(0.0, 100.0),
                         serviceChargePersen = (remoteProfile.serviceChargePersen ?: current.serviceChargePersen).coerceIn(0.0, 100.0),
                         shiftUseModalAwal = remoteProfile.shiftUseModalAwal ?: current.shiftUseModalAwal,

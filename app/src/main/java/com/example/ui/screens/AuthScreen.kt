@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -53,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +71,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -76,6 +80,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
@@ -222,194 +227,231 @@ fun AuthScreen(
         }
     }
 
-    BoxWithConstraints(
+    val scrollState = rememberScrollState()
+    LaunchedEffect(selectedTab) {
+        scrollState.scrollTo(0)
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.White)
             .testTag("auth_screen")
     ) {
-        val isCompactHeight = maxHeight < 620.dp
-        val fixedTopSpacer = if (isCompactHeight) {
-            4.dp
-        } else {
-            ((maxHeight - 560.dp) / 2f).coerceIn(28.dp, 88.dp)
-        }
-
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = if (isCompactHeight) 16.dp else 24.dp),
-            contentAlignment = Alignment.TopCenter
+                .imePadding()
         ) {
+            val isRegister = selectedTab == AuthTab.REGISTER
+            val isCompactHeight = maxHeight < 640.dp
+            val verticalPad = if (isRegister || isCompactHeight) 12.dp else 20.dp
+            val minContentHeight = (maxHeight - (verticalPad * 2)).coerceAtLeast(0.dp)
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 440.dp),
+                    .verticalScroll(scrollState)
+                    .padding(
+                        horizontal = if (isRegister) 20.dp else 24.dp,
+                        vertical = verticalPad
+                    )
+                    .heightIn(min = minContentHeight),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 14.dp else 20.dp)
+                verticalArrangement = Arrangement.Center
             ) {
-                Spacer(modifier = Modifier.height(fixedTopSpacer))
-
-                // Bagian Atas: Logo Qilo Kasir & POS dengan posisi tetap
-                Image(
-                    painter = painterResource(id = R.drawable.img_qilo_splash),
-                    contentDescription = "Logo Qilo Kasir & POS",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth(0.68f)
-                        .widthIn(max = 240.dp)
-                        .height(if (isCompactHeight) 78.dp else 104.dp)
-                )
-
-                // Kartu Utama Minimalis (Login & Register)
-                AuthHeroFormCard(
-                    selectedTab = selectedTab,
-                    loginIdentifier = loginIdentifier,
-                    onLoginIdentifierChange = {
-                        loginIdentifier = it
-                        errorMessage = null
-                    },
-                    storeName = storeName,
-                    onStoreNameChange = {
-                        storeName = it
-                        errorMessage = null
-                    },
-                    username = registerUsername,
-                    onUsernameChange = { input ->
-                        registerUsername = input.filter { !it.isWhitespace() }.lowercase()
-                        errorMessage = null
-                    },
-                    email = email,
-                    onEmailChange = {
-                        email = it
-                        errorMessage = null
-                    },
-                    password = password,
-                    onPasswordChange = {
-                        password = it
-                        errorMessage = null
-                    },
-                    showPassword = showPassword,
-                    onToggleShowPassword = { showPassword = !showPassword },
-                    isLoading = isLoading,
-                    statusMessage = statusMessage,
-                    infoMessage = infoMessage,
-                    errorMessage = errorMessage,
-                    isSupabaseConfigured = isSupabaseConfigured,
-                    onSubmit = ::submitAuth,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Tautan di Bawah Kartu: "Lupa Password ?" dan "Register"
                 Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 440.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                    verticalArrangement = Arrangement.spacedBy(
+                        if (isRegister) {
+                            if (isCompactHeight) 8.dp else 12.dp
+                        } else {
+                            if (isCompactHeight) 14.dp else 18.dp
+                        }
+                    )
                 ) {
-                    TextButton(
-                        onClick = { showForgotPasswordDialog = true },
-                        enabled = !isLoading && !isSkipping,
+                    // Bagian Atas: Logo Qilo Kasir & POS menyesuaikan mode agar muat di layar HP
+                    Image(
+                        painter = painterResource(id = R.drawable.img_qilo_splash),
+                        contentDescription = "Logo Qilo Kasir & POS",
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("auth_forgot_password_button")
-                    ) {
-                        Text(
-                            text = "Lupa Password ?",
-                            color = EmeraldPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-
-                    TextButton(
-                        onClick = {
-                            selectedTab = if (selectedTab == AuthTab.LOGIN) {
-                                AuthTab.REGISTER
-                            } else {
-                                AuthTab.LOGIN
-                            }
-                            errorMessage = null
-                            infoMessage = null
-                        },
-                        enabled = !isLoading && !isSkipping,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("auth_toggle_mode_button")
-                    ) {
-                        Text(
-                            text = if (selectedTab == AuthTab.LOGIN) {
-                                "Register"
-                            } else {
-                                "Sudah punya akun? Masuk"
-                            },
-                            color = EmeraldPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-
-                    if (SHOW_SKIP_LOGIN_BUTTON) {
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        OutlinedButton(
-                            onClick = {
-                                if (!isLoading && !isSkipping) {
-                                    isSkipping = true
-                                    scope.launch {
-                                        try {
-                                            onSkipLogin()
-                                        } finally {
-                                            isSkipping = false
-                                        }
-                                    }
+                            .fillMaxWidth(if (isRegister) 0.50f else 0.68f)
+                            .widthIn(max = if (isRegister) 176.dp else 240.dp)
+                            .height(
+                                when {
+                                    isRegister && isCompactHeight -> 44.dp
+                                    isRegister -> 56.dp
+                                    isCompactHeight -> 78.dp
+                                    else -> 104.dp
                                 }
-                            },
-                            enabled = !isLoading && !isSkipping,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, BorderLight),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = Color.White,
-                                contentColor = InkDark
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("auth_skip_login_button")
-                        ) {
-                            Text(
-                                text = if (isSkipping) "Memasuki Aplikasi..." else "Skip Login (Sementara)",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = InkDark
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
+                    )
+
+                    // Kartu Utama Minimalis (Login & Register)
+                    AuthHeroFormCard(
+                        selectedTab = selectedTab,
+                        loginIdentifier = loginIdentifier,
+                        onLoginIdentifierChange = {
+                            loginIdentifier = it
+                            errorMessage = null
+                        },
+                        storeName = storeName,
+                        onStoreNameChange = {
+                            storeName = it
+                            errorMessage = null
+                        },
+                        username = registerUsername,
+                        onUsernameChange = { input ->
+                            registerUsername = input.filter { !it.isWhitespace() }.lowercase()
+                            errorMessage = null
+                        },
+                        email = email,
+                        onEmailChange = {
+                            email = it
+                            errorMessage = null
+                        },
+                        password = password,
+                        onPasswordChange = {
+                            password = it
+                            errorMessage = null
+                        },
+                        showPassword = showPassword,
+                        onToggleShowPassword = { showPassword = !showPassword },
+                        isLoading = isLoading,
+                        statusMessage = statusMessage,
+                        infoMessage = infoMessage,
+                        errorMessage = errorMessage,
+                        isSupabaseConfigured = isSupabaseConfigured,
+                        onSubmit = ::submitAuth,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // Tautan di Bawah Kartu: "Lupa Password ?" (khusus Login) dan tombol pindah mode
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        if (selectedTab == AuthTab.LOGIN) {
+                            TextButton(
+                                onClick = { showForgotPasswordDialog = true },
+                                enabled = !isLoading && !isSkipping,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("auth_forgot_password_button")
+                            ) {
+                                Text(
+                                    text = "Lupa Password ?",
+                                    color = EmeraldPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
 
-                        Text(
-                            text = "Masuk sementara dengan admin (PIN: 000000) & kasir Test (PIN: 000000)",
-                            fontSize = 11.sp,
-                            color = InkMuted,
-                            textAlign = TextAlign.Center,
+                        TextButton(
+                            onClick = {
+                                selectedTab = if (selectedTab == AuthTab.LOGIN) {
+                                    AuthTab.REGISTER
+                                } else {
+                                    AuthTab.LOGIN
+                                }
+                                errorMessage = null
+                                infoMessage = null
+                            },
+                            enabled = !isLoading && !isSkipping,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 6.dp, start = 8.dp, end = 8.dp)
-                        )
+                                .heightIn(min = 48.dp)
+                                .testTag("auth_toggle_mode_button")
+                        ) {
+                            if (selectedTab == AuthTab.LOGIN) {
+                                Text(
+                                    text = "Register",
+                                    color = EmeraldPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                Text(
+                                    text = buildAnnotatedString {
+                                        withStyle(SpanStyle(color = InkMuted, fontWeight = FontWeight.Medium)) {
+                                            append("Sudah punya akun? ")
+                                        }
+                                        withStyle(SpanStyle(color = EmeraldPrimary, fontWeight = FontWeight.Bold)) {
+                                            append("Masuk")
+                                        }
+                                    },
+                                    fontSize = 15.sp
+                                )
+                            }
+                        }
+
+                        if (SHOW_SKIP_LOGIN_BUTTON) {
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isLoading && !isSkipping) {
+                                        isSkipping = true
+                                        scope.launch {
+                                            try {
+                                                onSkipLogin()
+                                            } finally {
+                                                isSkipping = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isLoading && !isSkipping,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, BorderLight),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color.White,
+                                    contentColor = InkDark
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("auth_skip_login_button")
+                            ) {
+                                Text(
+                                    text = if (isSkipping) "Memasuki Aplikasi..." else "Skip Login (Sementara)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = InkDark
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Text(
+                                text = "Masuk sementara dengan admin (PIN: 000000) & kasir Test (PIN: 000000)",
+                                fontSize = 11.sp,
+                                color = InkMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, start = 8.dp, end = 8.dp)
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    if (showForgotPasswordDialog) {
+    if (showForgotPasswordDialog && selectedTab == AuthTab.LOGIN) {
         ForgotPasswordDialog(
-            initialIdentifier = if (selectedTab == AuthTab.LOGIN) loginIdentifier else email,
+            initialIdentifier = loginIdentifier,
             onDismiss = { showForgotPasswordDialog = false }
         )
     }
@@ -440,6 +482,8 @@ private fun AuthHeroFormCard(
 ) {
     val focusManager = LocalFocusManager.current
 
+    val isRegister = selectedTab == AuthTab.REGISTER
+
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = Color.White,
         unfocusedContainerColor = SubtleGrayBg,
@@ -449,6 +493,8 @@ private fun AuthHeroFormCard(
         disabledTextColor = InkMuted,
         focusedBorderColor = EmeraldPrimary,
         unfocusedBorderColor = BorderLight,
+        focusedLabelColor = EmeraldPrimary,
+        unfocusedLabelColor = InkMuted,
         cursorColor = EmeraldPrimary,
         focusedPlaceholderColor = InkMuted,
         unfocusedPlaceholderColor = InkMuted
@@ -464,14 +510,17 @@ private fun AuthHeroFormCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(
+                    horizontal = if (isRegister) 16.dp else 20.dp,
+                    vertical = if (isRegister) 14.dp else 22.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isRegister) 10.dp else 14.dp)
         ) {
-            if (selectedTab == AuthTab.REGISTER) {
+            if (isRegister) {
                 Text(
                     text = "Register",
                     color = InkDark,
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
@@ -506,114 +555,134 @@ private fun AuthHeroFormCard(
                 }
             }
 
-            if (selectedTab == AuthTab.REGISTER) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Nama Toko / Kedai",
-                        color = InkMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    OutlinedTextField(
-                        value = storeName,
-                        onValueChange = onStoreNameChange,
-                        enabled = !isLoading,
-                        singleLine = true,
-                        placeholder = { Text("Contoh: Kopi Qilo Nusantara") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.Storefront,
-                                contentDescription = null,
-                                tint = EmeraldPrimary
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            capitalization = KeyboardCapitalization.Words,
-                            imeAction = ImeAction.Next
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_store_name_input")
-                    )
-                }
+            if (isRegister) {
+                OutlinedTextField(
+                    value = storeName,
+                    onValueChange = onStoreNameChange,
+                    enabled = !isLoading,
+                    singleLine = true,
+                    label = { Text("Nama Toko / Kedai") },
+                    placeholder = { Text("Contoh: Kopi Qilo Nusantara") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Storefront,
+                            contentDescription = null,
+                            tint = EmeraldPrimary
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_store_name_input")
+                )
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Username",
-                        color = InkMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = onUsernameChange,
-                        enabled = !isLoading,
-                        singleLine = true,
-                        placeholder = { Text("Contoh: kopiqilo") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Filled.AlternateEmail,
-                                contentDescription = null,
-                                tint = EmeraldPrimary
-                            )
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Ascii,
-                            imeAction = ImeAction.Next
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_username_input")
-                    )
-                }
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = onUsernameChange,
+                    enabled = !isLoading,
+                    singleLine = true,
+                    label = { Text("Username") },
+                    placeholder = { Text("Contoh: kopiqilo") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.AlternateEmail,
+                            contentDescription = null,
+                            tint = EmeraldPrimary
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_username_input")
+                )
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Email (Opsional)",
-                        color = InkMuted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = onEmailChange,
-                        enabled = !isLoading,
-                        singleLine = true,
-                        placeholder = {
-                            val fallbackPreview = if (username.isNotBlank()) "${username}@qilopos.app" else "owner@kedaianda.com"
-                            Text(fallbackPreview)
-                        },
-                        leadingIcon = {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = onEmailChange,
+                    enabled = !isLoading,
+                    singleLine = true,
+                    label = { Text("Email (Opsional)") },
+                    placeholder = {
+                        val fallbackPreview = if (username.isNotBlank()) "${username}@qilopos.app" else "owner@kedaianda.com"
+                        Text(fallbackPreview)
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Email,
+                            contentDescription = null,
+                            tint = EmeraldPrimary
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_email_input")
+                )
+
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPasswordChange,
+                    enabled = !isLoading,
+                    singleLine = true,
+                    label = { Text("Password") },
+                    placeholder = { Text("Minimal 6 karakter") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = null,
+                            tint = EmeraldPrimary
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = onToggleShowPassword,
+                            modifier = Modifier.size(48.dp)
+                        ) {
                             Icon(
-                                imageVector = Icons.Filled.Email,
-                                contentDescription = null,
-                                tint = EmeraldPrimary
+                                imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showPassword) "Sembunyikan password" else "Tampilkan password",
+                                tint = InkMuted
                             )
-                        },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("auth_email_input")
-                    )
-                }
+                        }
+                    },
+                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { onSubmit() }
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("auth_password_input")
+                )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -649,54 +718,54 @@ private fun AuthHeroFormCard(
                             .testTag("auth_email_input")
                     )
                 }
-            }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Password",
-                    color = InkMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = onPasswordChange,
-                    enabled = !isLoading,
-                    singleLine = true,
-                    placeholder = { Text("Minimal 6 karakter") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = EmeraldPrimary
-                        )
-                    },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = onToggleShowPassword,
-                            modifier = Modifier.size(48.dp)
-                        ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Password",
+                        color = InkMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = onPasswordChange,
+                        enabled = !isLoading,
+                        singleLine = true,
+                        placeholder = { Text("Minimal 6 karakter") },
+                        leadingIcon = {
                             Icon(
-                                imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (showPassword) "Sembunyikan password" else "Tampilkan password",
-                                tint = InkMuted
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = EmeraldPrimary
                             )
-                        }
-                    },
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { onSubmit() }
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = fieldColors,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("auth_password_input")
-                )
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = onToggleShowPassword,
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showPassword) "Sembunyikan password" else "Tampilkan password",
+                                    tint = InkMuted
+                                )
+                            }
+                        },
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = { onSubmit() }
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_password_input")
+                    )
+                }
             }
 
             if (!errorMessage.isNullOrBlank()) {

@@ -57,8 +57,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -112,7 +110,6 @@ fun BahanScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var restockTarget by remember { mutableStateOf<BahanBaku?>(null) }
     var editTarget by remember { mutableStateOf<BahanBaku?>(null) }
@@ -125,9 +122,7 @@ fun BahanScreen(
     var showOpnameDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
-        val msg = uiState.feedbackMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+        if (!uiState.feedbackMessage.isNullOrBlank()) {
             viewModel.clearFeedback()
         }
     }
@@ -247,13 +242,6 @@ fun BahanScreen(
                 }
             }
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(16.dp)
-        )
     }
 
     if (!uiState.isKaryawanMode) {

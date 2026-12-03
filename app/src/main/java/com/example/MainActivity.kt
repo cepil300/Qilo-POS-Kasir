@@ -137,6 +137,7 @@ import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.BorderLight
+import com.example.ui.components.NetworkStatusBadge
 import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
@@ -160,6 +161,7 @@ import com.example.ui.viewmodel.PosViewModelFactory
 import com.example.util.AppUpdateCoordinator
 import com.example.util.DeviceIdentityManager
 import com.example.util.StartupCrashLogger
+import com.example.util.rememberIsOnline
 import java.util.UUID
 
 enum class PosNavTab(
@@ -367,6 +369,9 @@ class MainActivity : FragmentActivity() {
                                     context = context,
                                     refreshFromServer = true
                                 )
+                            }
+                            runCatching {
+                                repository.flushPendingTransactionsIfEligible()
                             }
                         }
                     }
@@ -793,6 +798,9 @@ fun KopiKasirPosApp(
     } else {
         pengaturan.resolvedNamaPemilik()
     }
+    val isOnline = rememberIsOnline()
+    val isCloudLinked = pengaturan.userId.isNotBlank() &&
+        !pengaturan.userId.startsWith("local-skip")
 
     var showSwitchModeDialog by remember { mutableStateOf(false) }
     var pendingUnlockedTab by remember { mutableStateOf<PosNavTab?>(null) }
@@ -931,6 +939,8 @@ fun KopiKasirPosApp(
                                 roleLabel = roleLabel,
                                 isKaryawanMode = isKaryawanMode,
                                 holdCount = kasirState.holdOrders.size,
+                                isOnline = isOnline,
+                                isCloudLinked = isCloudLinked,
                                 isSyncingCloud = kasirState.isSyncingCloud,
                                 onModeClick = ::onOpenModeBadge,
                                 onSyncClick = kasirViewModel::syncCloudNow,
@@ -1381,6 +1391,8 @@ private fun PortraitRoleStatusBar(
     roleLabel: String,
     isKaryawanMode: Boolean,
     holdCount: Int,
+    isOnline: Boolean,
+    isCloudLinked: Boolean,
     isSyncingCloud: Boolean,
     onModeClick: () -> Unit,
     onSyncClick: () -> Unit,
@@ -1404,17 +1416,30 @@ private fun PortraitRoleStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = storeName,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = InkDark,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("topbar_fixed_brand_title")
-                )
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = storeName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = InkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("topbar_fixed_brand_title")
+                    )
+                    NetworkStatusBadge(
+                        isOnline = isOnline,
+                        isSyncingCloud = isSyncingCloud,
+                        isCloudAccountLinked = isCloudLinked,
+                        isOnDarkHero = false,
+                        showDetailedLabel = false,
+                        modifier = Modifier.testTag("kasir_network_status_badge")
+                    )
+                }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

@@ -228,13 +228,20 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         )
     }
 
+    private val draftWithSyncFlow = combine(
+        draftState,
+        repository.isSyncingCloudFlow
+    ) { draft, repoSyncing ->
+        draft to repoSyncing
+    }
+
     val uiState: StateFlow<KasirUiState> = combine(
         catalogFlow,
         repository.allHoldOrders,
         repository.pengaturanToko,
         shiftLiveFlow,
-        draftState
-    ) { catalog, holdOrders, pengaturanToko, shiftSummary, draft ->
+        draftWithSyncFlow
+    ) { catalog, holdOrders, pengaturanToko, shiftSummary, (draft, repoSyncing) ->
         val menus = catalog.menus
         val addOns = catalog.addOns
         val bahanList = catalog.bahanList
@@ -300,7 +307,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             pengaturanToko = pengaturanToko,
             shiftSummary = shiftSummary,
             isHoldListDialogOpen = draft.isHoldListDialogOpen,
-            isSyncingCloud = draft.isSyncingCloud,
+            isSyncingCloud = draft.isSyncingCloud || repoSyncing,
             feedbackMessage = draft.feedbackMessage
         )
     }.stateIn(
@@ -815,6 +822,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         viewModelScope.launch {
             draftState.update { it.copy(isProcessingCheckout = true) }
             try {
+                var cloudSyncWarning: String? = null
                 val result = repository.prosesCheckout(
                     items = lineRequests,
                     tipeDiskon = state.tipeDiskon.name,
@@ -828,7 +836,8 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else "",
                     pajakPersen = state.pajakPersen,
                     serviceChargePersen = state.serviceChargePersen,
-                    nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L
+                    nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L,
+                    onCloudSyncWarning = { warning -> cloudSyncWarning = warning }
                 )
                 draftState.update {
                     it.copy(
@@ -843,7 +852,10 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                         metodePembayaran = PaymentMethod.TUNAI,
                         isPaymentScreenOpen = false,
                         isProcessingCheckout = false,
-                        lastCompletedTransaksi = result
+                        lastCompletedTransaksi = result,
+                        feedbackMessage = cloudSyncWarning?.let { msg ->
+                            "Transaksi tersimpan lokal, gagal sinkron ke cloud: $msg"
+                        } ?: it.feedbackMessage
                     )
                 }
             } catch (e: Exception) {

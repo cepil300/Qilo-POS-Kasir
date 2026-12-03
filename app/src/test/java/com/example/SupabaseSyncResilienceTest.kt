@@ -26,6 +26,7 @@ import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.remote.WasteLogSyncDto
 import com.example.ui.components.buildNegativeStockWarnings
 import com.example.util.CurrencyFormatter
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -38,6 +39,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import java.util.Base64
 import org.junit.Test
 
 class SupabaseSyncResilienceTest {
@@ -995,6 +997,159 @@ class SupabaseSyncResilienceTest {
             "Sebagian data gagal sinkron (menus: timeout; bahan_baku: RLS)",
             SupabaseManager.formatAggregatedSyncError(listOf("menus: timeout", "menus: timeout", "bahan_baku: RLS"))
         )
+    }
+
+    private fun buildJwtWithExp(expSeconds: Long): String {
+        val header = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray(Charsets.UTF_8))
+        val payload = Base64.getUrlEncoder().withoutPadding()
+            .encodeToString("""{"sub":"user-1","exp":$expSeconds}""".toByteArray(Charsets.UTF_8))
+        return "$header.$payload.sig"
+    }
+
+    @Test
+    fun jwtExpiryHelper_detectsExpiredNearExpiryAndValidTokensCorrectly() {
+        val nowMillis = 1_800_000_000_000L
+        val nowSeconds = nowMillis / 1000L
+
+        val expiredJwt = buildJwtWithExp(nowSeconds - 10L)
+        val nearExpiryJwt = buildJwtWithExp(nowSeconds + 30L)
+        val validJwt = buildJwtWithExp(nowSeconds + 300L)
+
+        assertEquals((nowSeconds - 10L) * 1000L, SupabaseManager.extractJwtExpiryMillis(expiredJwt))
+        assertTrue(SupabaseManager.isJwtExpiredOrNearExpiry(expiredJwt, nowMillis = nowMillis))
+        assertTrue(SupabaseManager.isJwtExpiredOrNearExpiry(nearExpiryJwt, nowMillis = nowMillis))
+        assertFalse(SupabaseManager.isJwtExpiredOrNearExpiry(validJwt, nowMillis = nowMillis))
+        assertFalse(SupabaseManager.isJwtExpiredOrNearExpiry("not-a-jwt", nowMillis = nowMillis))
+        assertTrue(SupabaseManager.isAuthErrorText("sesi/token login belum aktif"))
+    }
+
+    @Test
+    fun executeCheckoutOrVoidSync_isolatesStockFailuresAndStillUploadsAndMarksTransactionSynced() = runTest {
+        var trxUploaded = false
+        var markedSynced = false
+
+        val partialResult = SupabaseManager.executeCheckoutOrVoidSync(
+            updatedBahanCount = 1,
+            updatedMenuCount = 1,
+            syncBahanBlock = { throw IllegalStateException("duplicate key value violates unique constraint (23505)") },
+            syncMenuBlock = { /* succeeds */ },
+            syncTransaksiBlock = {
+                trxUploaded = true
+                SupabaseManager.IsolatedUpsertResult(setOf(0), emptyList())
+            },
+            markTransaksiSyncedBlock = {
+                markedSynced = true
+            }
+        )
+
+        assertTrue(trxUploaded)
+        assertTrue(markedSynced)
+        assertTrue(partialResult.isFailure)
+        assertTrue(partialResult.exceptionOrNull()?.message.orEmpty().contains("stok_bahan"))
+
+        var markedOnFullSuccess = false
+        val fullSuccess = SupabaseManager.executeCheckoutOrVoidSync(
+            updatedBahanCount = 1,
+            updatedMenuCount = 0,
+            syncBahanBlock = { /* succeeds */ },
+            syncMenuBlock = { },
+            syncTransaksiBlock = { SupabaseManager.IsolatedUpsertResult(setOf(0), emptyList()) },
+            markTransaksiSyncedBlock = { markedOnFullSuccess = true }
+        )
+        assertTrue(fullSuccess.isSuccess)
+        assertTrue(markedOnFullSuccess)
+    }
+
+    @Test
+    fun loginDownloadResilience_handlesShortOffsetsJsonNullsJsonbNumericIdsAndMissingTables() {
+        // 1. Short +00 / -05 offsets and date-only strings parse cleanly
+        assertTrue(SupabaseTimestampHelper.parseIsoToMillis("2026-12-01T10:15:30.123456+00") > 1_700_000_000_000L)
+        assertTrue(SupabaseTimestampHelper.parseIsoToMillis("2026-12-01T10:15:30-05") > 1_700_000_000_000L)
+        assertTrue(SupabaseTimestampHelper.parseIsoToMillis("2026-12-01") > 1_700_000_000_000L)
+
+        // 2. Missing optional Supabase table errors are detected cleanly (do not abort login download)
+        assertTrue(SupabaseManager.isMissingTableError(IllegalStateException("""Could not find the table 'public.add_ons' in the schema cache (PGRST205)""")))
+        assertTrue(SupabaseManager.isMissingTableError(IllegalStateException("""ERROR: relation "resep_add_on" does not exist (42P01)""")))
+        assertFalse(SupabaseManager.isMissingTableError(IllegalStateException("Unable to resolve host example.supabase.co")))
+
+        // 3. Row-by-row resilient decoder skips 1 corrupt row and decodes complex rows with jsonb, numeric money, numeric IDs, and JsonNull
+        val rawTransaksiRows = listOf(
+            json.parseToJsonElement(
+                """
+                {
+                  "id": 101,
+                  "user_id": "u-1",
+                  "local_id": 5.0,
+                  "nomor_struk": "TRX-999",
+                  "tanggal": "2026-12-01T08:00:00+00",
+                  "waktu_transaksi": "2026-12-01 08:00:00.5+07",
+                  "subtotal": 25000.0,
+                  "diskon_rupiah": null,
+                  "total_bayar": 25000.0,
+                  "uang_diterima": 50000.0,
+                  "kembalian": 25000.0,
+                  "is_void": false,
+                  "waktu_void": null,
+                  "items_json": [{"nama":"Matcha","qty":1,"harga":25000,"subtotal":25000}]
+                }
+                """.trimIndent()
+            ).jsonObject,
+            json.parseToJsonElement(
+                """
+                {
+                  "id": {"corrupt": "object"},
+                  "user_id": "u-1",
+                  "total_bayar": {"nested": "bad"},
+                  "items_json": []
+                }
+                """.trimIndent()
+            ).jsonObject
+        )
+        // Only valid/recoverable rows are kept cleanly without throwing
+        val decodedTrx = SupabaseManager.decodeRowsResilient(
+            table = "transaksi",
+            rawRows = rawTransaksiRows,
+            deserializer = TransaksiSyncDto.serializer()
+        )
+        assertFalse(decodedTrx.isEmpty())
+        val validTrx = decodedTrx.first()
+        assertEquals("101", validTrx.id)
+        assertEquals(5L, validTrx.localId)
+        assertEquals(25000L, validTrx.totalBayar)
+        assertEquals(0L, validTrx.diskonRupiah)
+        assertEquals(0L, validTrx.waktuVoid)
+        assertTrue(validTrx.itemsJson.contains("Matcha"))
+        assertTrue(validTrx.waktuTransaksi > 1_700_000_000_000L)
+
+        // 4. ProfileReadDto with float persen_stok_menipis, numeric owner_pin, string/null booleans, and null fields
+        val profileRows = listOf(
+            json.parseToJsonElement(
+                """
+                {
+                  "id": "u-1",
+                  "nama_toko": "Kedai Baru",
+                  "persen_stok_menipis": 25.0,
+                  "pajak_persen": "10,5",
+                  "owner_pin": 654321,
+                  "tampilkan_logo": 1,
+                  "qris_static_payload": "0002010102116304ABCD",
+                  "updated_at": "2026-12-01T08:00:00+00"
+                }
+                """.trimIndent()
+            ).jsonObject
+        )
+        val decodedProfiles = SupabaseManager.decodeRowsResilient(
+            table = "profiles",
+            rawRows = profileRows,
+            deserializer = ProfileReadDto.serializer()
+        )
+        assertEquals(1, decodedProfiles.size)
+        assertEquals(25, decodedProfiles.first().persenStokMenipis)
+        assertEquals(10.5, decodedProfiles.first().pajakPersen ?: 0.0, 1e-6)
+        assertEquals("654321", decodedProfiles.first().ownerPin)
+        assertEquals(true, decodedProfiles.first().tampilkanLogo)
+        assertEquals("0002010102116304ABCD", decodedProfiles.first().qrisStaticPayload)
     }
 }
 

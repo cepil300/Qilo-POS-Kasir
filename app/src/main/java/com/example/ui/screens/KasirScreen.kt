@@ -86,8 +86,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -141,12 +139,14 @@ import com.example.ui.theme.NeutralChipSurface
 import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
+import com.example.ui.components.NetworkStatusBadge
 import com.example.ui.viewmodel.CartItem
 import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.MenuCardUi
 import com.example.ui.viewmodel.OrderType
 import com.example.util.CurrencyFormatter
+import com.example.util.rememberIsOnline
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,13 +155,15 @@ fun KasirScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedMenuForAddOn by remember { mutableStateOf<MenuWithResep?>(null) }
     var editingCartItem by remember { mutableStateOf<CartItem?>(null) }
     var showHoldInputDialog by remember { mutableStateOf(false) }
     var showCartSheet by remember { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(uiState.pengaturanToko.defaultKasirGrid) }
+    val isOnline = rememberIsOnline()
+    val isCloudLinked = uiState.pengaturanToko.userId.isNotBlank() &&
+        !uiState.pengaturanToko.userId.startsWith("local-skip")
 
     LaunchedEffect(uiState.pengaturanToko.defaultKasirGrid) {
         isGridView = uiState.pengaturanToko.defaultKasirGrid
@@ -173,9 +175,7 @@ fun KasirScreen(
     }
 
     LaunchedEffect(uiState.feedbackMessage) {
-        val msg = uiState.feedbackMessage
-        if (!msg.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(msg)
+        if (!uiState.feedbackMessage.isNullOrBlank()) {
             viewModel.clearFeedback()
         }
     }
@@ -274,6 +274,8 @@ fun KasirScreen(
                         holdCount = uiState.holdOrders.size,
                         onOpenHoldList = viewModel::openHoldListDialog,
                         showLandscapeHoldButton = true,
+                        isOnline = isOnline,
+                        isCloudLinked = isCloudLinked,
                         isSyncingCloud = uiState.isSyncingCloud,
                         onSyncClick = viewModel::syncCloudNow
                     )
@@ -299,17 +301,6 @@ fun KasirScreen(
                 )
             }
         }
-
-        SnackbarHost(
-            hostState = snackbarHostState,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = if (isPortrait) 88.dp else 16.dp
-                )
-        )
     }
 
     if (showCartSheet) {
@@ -428,6 +419,8 @@ private fun KasirCategoryAndViewStrip(
     holdCount: Int,
     onOpenHoldList: () -> Unit,
     showLandscapeHoldButton: Boolean,
+    isOnline: Boolean = true,
+    isCloudLinked: Boolean = true,
     isSyncingCloud: Boolean = false,
     onSyncClick: () -> Unit = {}
 ) {
@@ -671,6 +664,17 @@ private fun KasirCategoryAndViewStrip(
         }
 
         if (showLandscapeHoldButton) {
+            if (!isSearchExpanded) {
+                NetworkStatusBadge(
+                    isOnline = isOnline,
+                    isSyncingCloud = isSyncingCloud,
+                    isCloudAccountLinked = isCloudLinked,
+                    isOnDarkHero = false,
+                    showDetailedLabel = false,
+                    modifier = Modifier.testTag("kasir_network_status_badge")
+                )
+            }
+
             Surface(
                 onClick = onSyncClick,
                 enabled = !isSyncingCloud,
