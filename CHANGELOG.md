@@ -1,3 +1,7 @@
+## v1.0.22 (2026-12-03)
+
+- Fitur baru: Menambahkan mendukung untuk static QRIS payload
+
 ## v1.0.21 (2026-12-03)
 
 - Sistem rilis: Meningkatkan versi naikkan workflow reliability
