@@ -1,3 +1,7 @@
+## v1.0.23 (2026-12-03)
+
+- Penyempurnaan: Rename pembayaran pengaturan dan memperbarui logic
+
 ## v1.0.22 (2026-12-03)
 
 - Fitur baru: Menambahkan mendukung untuk static QRIS payload
