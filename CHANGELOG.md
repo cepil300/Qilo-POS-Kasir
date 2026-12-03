@@ -1,3 +1,7 @@
+## v1.0.26 (2026-12-03)
+
+- Create cleanup-releases.yml workflow
+
 ## v1.0.25 (2026-12-03)
 
 - Fitur baru: Menambahkan sync management dan database reset utility
