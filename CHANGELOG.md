@@ -1,3 +1,9 @@
+## v1.0.25 (2026-12-03)
+
+- Fitur baru: Menambahkan sync management dan database reset utility
+- Fitur baru: Menambahkan network monitoring dan sync status
+- Delete public/assets/aistudio directory
+
 ## v1.0.24 (2026-12-03)
 
 - Pemeliharaan: Memperbarui Supabase key dan Gradle JVM args
