@@ -1,3 +1,10 @@
+## v1.0.28 (2026-12-05)
+
+- Fitur baru: Menambahkan account switching dan enhanced inventory
+- Memperbarui copyright year pada README
+- Fitur baru: Integrate shift tracking into transaction flow
+- Delete public/assets/aistudio directory
+
 ## v1.0.27 (2026-12-03)
 
 - Memperbarui copyright year pada README
