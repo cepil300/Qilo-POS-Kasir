@@ -1,3 +1,7 @@
+## v1.0.29 (2026-12-05)
+
+- Fitur baru: Mengimplementasikan web order synchronization
+
 ## v1.0.28 (2026-12-05)
 
 - Fitur baru: Menambahkan account switching dan enhanced inventory
