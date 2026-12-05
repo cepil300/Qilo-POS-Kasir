@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,12 +35,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -106,12 +111,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -133,13 +142,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -383,6 +395,8 @@ fun PengaturanScreen(
         }
     }
 
+    val configuration = LocalConfiguration.current
+
     Scaffold(
         containerColor = SubtleGrayBg,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -393,7 +407,8 @@ fun PengaturanScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+            val isTabletLandscapeWidth = configuration.screenWidthDp >= 840 && maxWidth >= 600.dp
+            val isPortrait = if (isTabletLandscapeWidth) false else (maxHeight > maxWidth || maxWidth < 600.dp)
 
             if (isPortrait) {
                 val activePage = uiState.activePage
@@ -415,6 +430,7 @@ fun PengaturanScreen(
                         title = activeSubPage?.title ?: activePage?.title ?: "Pengaturan Qilo",
                         subtitle = if (activePage == null) p.namaToko.ifBlank { "Qilo" } else activePage.toQiloGroup().label,
                         versionLabel = "v${BuildConfig.VERSION_NAME}",
+                        isCompactTablet = false,
                         onBack = {
                             when {
                                 activeSubPage != null -> viewModel.openKaryawanPinSubPage(null)
@@ -457,7 +473,7 @@ fun PengaturanScreen(
             } else {
                 val activePage = uiState.activePage ?: PengaturanPage.PROFIL_TOKO
                 val activeGroup = activePage.toQiloGroup()
-                val sidebarWidth = (maxWidth * 0.28f).coerceIn(240.dp, 300.dp)
+                val sidebarWidth = (maxWidth * 0.28f).coerceIn(230.dp, 270.dp)
 
                 BackHandler(
                     enabled = activePage == PengaturanPage.KARYAWAN_PIN && uiState.karyawanPinSubPage != null
@@ -470,6 +486,7 @@ fun PengaturanScreen(
                         title = "Pengaturan Qilo POS",
                         subtitle = "${activeGroup.label} • ${activePage.shortTabLabel()}",
                         versionLabel = "v${BuildConfig.VERSION_NAME}",
+                        isCompactTablet = true,
                         onBack = onNavigateBack
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
@@ -479,7 +496,7 @@ fun PengaturanScreen(
                             .weight(1f)
                             .fillMaxWidth()
                     ) {
-                        // Panel Kiri: Identitas Toko/Akun + 4 Tab Kategori Vertikal (lebar terjaga 240-300dp)
+                        // Panel Kiri: Identitas Toko/Akun + Grouped List iPad Style + Scroll Independen
                         LandscapeCategorySidebar(
                             uiState = uiState,
                             activeGroup = activeGroup,
@@ -496,7 +513,7 @@ fun PengaturanScreen(
                             thickness = 1.dp
                         )
 
-                        // Panel Kanan: Detail Header + Sub-Tab Pills + Kanvas Konten Modular terpusat (max 960dp)
+                        // Panel Kanan: Compact Sub-Tab Segmented Bar + Konten Modular Scroll Independen
                         Column(
                             modifier = Modifier
                                 .weight(1f)
@@ -682,72 +699,140 @@ private fun PengaturanTopBar(
     title: String,
     subtitle: String,
     versionLabel: String,
+    isCompactTablet: Boolean,
     onBack: () -> Unit
 ) {
     Surface(
         color = CanvasWhite,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Surface(
-                onClick = onBack,
-                shape = RoundedCornerShape(12.dp),
-                color = SubtleGrayBg,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        if (isCompactTablet) {
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .testTag("settings_back_button")
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Kembali",
-                        tint = InkDark,
-                        modifier = Modifier.size(20.dp)
+                Surface(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(8.dp),
+                    color = SubtleGrayBg,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .size(30.dp)
+                        .testTag("settings_back_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = InkDark,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = title,
+                        color = InkDark,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "•  $subtitle",
+                        color = InkMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MintContainer,
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.28f))
+                ) {
+                    Text(
+                        text = versionLabel,
+                        color = EmeraldDeep,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(1.dp)
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = title,
-                    color = InkDark,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    color = InkMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+                Surface(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(12.dp),
+                    color = SubtleGrayBg,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("settings_back_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = InkDark,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
 
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MintContainer,
-                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.28f))
-            ) {
-                Text(
-                    text = versionLabel,
-                    color = EmeraldDeep,
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = title,
+                        color = InkDark,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        color = InkMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MintContainer,
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.28f))
+                ) {
+                    Text(
+                        text = versionLabel,
+                        color = EmeraldDeep,
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
     }
@@ -756,6 +841,7 @@ private fun PengaturanTopBar(
 @Composable
 private fun StoreIdentityCard(
     pengaturan: PengaturanToko,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val logoBitmap = remember(pengaturan.logoPath) {
@@ -767,12 +853,116 @@ private fun StoreIdentityCard(
     } else {
         "Pemilik • ${pengaturan.resolvedNamaPemilik()}"
     }
+    val shortRoleBadge = if (isEmployeeMode) "Kasir" else "Pemilik"
     val accountSubtitle = when {
         pengaturan.username.isNotBlank() && pengaturan.userEmail.isNotBlank() ->
             "@${pengaturan.username} • ${pengaturan.userEmail}"
         pengaturan.userEmail.isNotBlank() -> pengaturan.userEmail
         pengaturan.username.isNotBlank() -> "@${pengaturan.username}"
         else -> "Mode Offline / Lokal"
+    }
+
+    if (compact) {
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = CanvasWhite,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                CanvasWhite
+                            )
+                        )
+                    )
+                    .padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = CanvasWhite,
+                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (logoBitmap != null) {
+                            Image(
+                                bitmap = logoBitmap,
+                                contentDescription = "Logo Toko",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Storefront,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                ) {
+                    Text(
+                        text = pengaturan.namaToko.ifBlank { "Qilo" },
+                        color = InkDark,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = pengaturan.userEmail.ifBlank { accountSubtitle },
+                        color = InkMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (isEmployeeMode) AmberWarningContainer else MintContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isEmployeeMode) AmberWarning.copy(alpha = 0.4f) else EmeraldPrimary.copy(alpha = 0.35f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        if (pengaturan.userId.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (pengaturan.autoSyncEnabled) EmeraldPrimary else InkMuted)
+                            )
+                        }
+                        Text(
+                            text = shortRoleBadge,
+                            color = if (isEmployeeMode) InkDark else EmeraldDeep,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        return
     }
 
     Card(
@@ -927,63 +1117,57 @@ private fun LandscapeCategorySidebar(
 
     Column(
         modifier = modifier
-            .background(CanvasWhite)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(SubtleGrayBg.copy(alpha = 0.55f))
+            .verticalScroll(rememberScrollState())
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        StoreIdentityCard(pengaturan = p)
+        StoreIdentityCard(pengaturan = p, compact = true)
 
         Text(
             text = "KATEGORI PENGATURAN",
             color = InkMuted,
-            fontSize = 11.sp,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
+            letterSpacing = 0.7.sp,
             modifier = Modifier.padding(start = 4.dp, top = 2.dp)
         )
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        // 1 container list terpadu bergaya iPad Settings
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = CanvasWhite,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            QiloSettingsGroup.entries.forEach { group ->
-                val isSelected = group == activeGroup
-                Surface(
-                    onClick = { onSelectGroup(group) },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) MintContainer.copy(alpha = 0.85f) else SubtleGrayBg.copy(alpha = 0.65f),
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) EmeraldPrimary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 60.dp)
-                        .testTag("settings_tab_${group.name.lowercase()}")
-                ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                QiloSettingsGroup.entries.forEachIndexed { index, group ->
+                    val isSelected = group == activeGroup
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                            .heightIn(min = 45.dp)
+                            .background(if (isSelected) MintContainer.copy(alpha = 0.65f) else Color.Transparent)
+                            .clickable { onSelectGroup(group) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("settings_tab_${group.name.lowercase()}"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(4.dp)
-                                .height(30.dp)
+                                .width(3.dp)
+                                .height(22.dp)
                                 .clip(RoundedCornerShape(50))
                                 .background(if (isSelected) EmeraldPrimary else Color.Transparent)
                         )
 
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
+                                .size(26.dp)
+                                .clip(RoundedCornerShape(6.dp))
                                 .background(
-                                    if (isSelected) EmeraldPrimary else CanvasWhite
+                                    if (isSelected) EmeraldPrimary else MintContainer
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
@@ -991,38 +1175,52 @@ private fun LandscapeCategorySidebar(
                                 imageVector = if (isSelected) group.selectedIcon else group.icon,
                                 contentDescription = null,
                                 tint = if (isSelected) Color.White else EmeraldPrimary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
 
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
                         ) {
                             Text(
                                 text = group.label,
                                 color = if (isSelected) EmeraldDeep else InkDark,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                fontSize = 12.5.sp,
+                                lineHeight = 15.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = group.subtitle,
-                                color = if (isSelected) EmeraldDeep.copy(alpha = 0.85f) else InkMuted,
-                                fontSize = 11.sp,
+                                color = if (isSelected) EmeraldDeep.copy(alpha = 0.8f) else InkMuted,
+                                fontSize = 10.5.sp,
+                                lineHeight = 13.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+
+                    if (index < QiloSettingsGroup.entries.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            modifier = Modifier.padding(start = 46.dp)
+                        )
+                    }
                 }
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+            modifier = Modifier.padding(vertical = 2.dp)
+        )
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Button(
                 onClick = {
                     runCatching {
@@ -1041,48 +1239,50 @@ private fun LandscapeCategorySidebar(
                     containerColor = EmeraldPrimary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 ),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(9.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(35.dp)
                     .testTag("settings_support_qilo_button")
             ) {
                 Icon(
                     imageVector = Icons.Filled.Favorite,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Support Qilo",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp
                 )
             }
 
             OutlinedButton(
                 onClick = onRequestExitApp,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(9.dp),
                 border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.5f)),
                 colors = ButtonDefaults.outlinedButtonColors(
                     containerColor = TerracottaContainer.copy(alpha = 0.25f),
                     contentColor = TerracottaRed
                 ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(35.dp)
                     .testTag("settings_row_exit_app")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ExitToApp,
                     contentDescription = null,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Keluar Aplikasi",
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp
+                    fontSize = 11.5.sp
                 )
             }
         }
@@ -1100,55 +1300,12 @@ private fun DetailPaneHeader(
         modifier = Modifier.fillMaxWidth()
     ) {
         CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (activePage == PengaturanPage.RESET_DATA) TerracottaContainer else MintContainer
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = activePage.pageIcon(),
-                        contentDescription = null,
-                        tint = if (activePage == PengaturanPage.RESET_DATA) TerracottaRed else EmeraldDeep,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = activePage.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark
-                    )
-                    Text(
-                        text = "${activeGroup.label} • ${activeGroup.subtitle}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = InkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 activeGroup.pages.forEach { page ->
@@ -1156,11 +1313,11 @@ private fun DetailPaneHeader(
                     val isDanger = page == PengaturanPage.RESET_DATA
                     Surface(
                         onClick = { onSelectSubPage(page) },
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(8.dp),
                         color = when {
                             isSelected && isDanger -> TerracottaRed
                             isSelected -> EmeraldPrimary
-                            isDanger -> TerracottaContainer.copy(alpha = 0.55f)
+                            isDanger -> TerracottaContainer.copy(alpha = 0.5f)
                             else -> SubtleGrayBg
                         },
                         border = BorderStroke(
@@ -1173,13 +1330,13 @@ private fun DetailPaneHeader(
                             }
                         ),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(31.dp)
                             .testTag(page.rowTestTag())
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Icon(
                                 imageVector = page.pageIcon(),
@@ -1189,7 +1346,7 @@ private fun DetailPaneHeader(
                                     isDanger -> TerracottaRed
                                     else -> EmeraldPrimary
                                 },
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Text(
                                 text = page.shortTabLabel(),
@@ -1198,15 +1355,14 @@ private fun DetailPaneHeader(
                                     isDanger -> TerracottaRed
                                     else -> InkDark
                                 },
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                fontSize = 13.sp,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                fontSize = 11.5.sp,
                                 maxLines = 1
                             )
                         }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -1352,20 +1508,21 @@ private fun QiloElevatedCard(
     modifier: Modifier = Modifier,
     containerColor: Color = CanvasWhite,
     borderColor: Color = MaterialTheme.colorScheme.outlineVariant,
+    compact: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (compact) 12.dp else 16.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(1.dp, borderColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (compact) 0.5.dp else 1.dp),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(if (compact) 12.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 9.dp else 12.dp),
             content = content
         )
     }
@@ -1378,17 +1535,18 @@ private fun QiloCardHeader(
     subtitle: String? = null,
     iconBgColor: Color = MintContainer,
     iconTintColor: Color = EmeraldDeep,
+    compact: Boolean = false,
     trailing: (@Composable () -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(if (compact) 30.dp else 40.dp)
+                .clip(RoundedCornerShape(if (compact) 8.dp else 12.dp))
                 .background(iconBgColor),
             contentAlignment = Alignment.Center
         ) {
@@ -1396,29 +1554,201 @@ private fun QiloCardHeader(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconTintColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(if (compact) 16.dp else 20.dp)
             )
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp)
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                fontSize = if (compact) 13.5.sp else 14.sp,
+                lineHeight = if (compact) 17.sp else 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = InkDark
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    lineHeight = if (compact) 14.sp else 16.sp,
                     color = InkMuted
                 )
             }
         }
         if (trailing != null) {
             trailing()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QiloSettingsTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    isCompact: Boolean,
+    modifier: Modifier = Modifier,
+    label: (@Composable () -> Unit)? = null,
+    placeholder: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    suffix: (@Composable () -> Unit)? = null,
+    supportingText: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    isError: Boolean = false,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
+) {
+    if (!isCompact) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            placeholder = placeholder,
+            trailingIcon = trailingIcon,
+            suffix = suffix,
+            supportingText = supportingText,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            enabled = enabled,
+            readOnly = readOnly,
+            isError = isError,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            modifier = modifier
+        )
+        return
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val colors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = EmeraldPrimary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        focusedLabelColor = EmeraldPrimary,
+        unfocusedLabelColor = InkMuted,
+        focusedTextColor = InkDark,
+        unfocusedTextColor = InkDark,
+        cursorColor = EmeraldPrimary
+    )
+    val shape = RoundedCornerShape(10.dp)
+
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        readOnly = readOnly,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        textStyle = LocalTextStyle.current.copy(
+            fontSize = 12.5.sp,
+            color = if (enabled) InkDark else InkMuted
+        ),
+        cursorBrush = SolidColor(EmeraldPrimary),
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        interactionSource = interactionSource,
+        modifier = modifier.then(
+            if (singleLine) {
+                Modifier.defaultMinSize(minHeight = 40.dp)
+            } else {
+                Modifier.defaultMinSize(minHeight = 56.dp)
+            }
+        ),
+        decorationBox = { innerTextField ->
+            OutlinedTextFieldDefaults.DecorationBox(
+                value = value,
+                innerTextField = innerTextField,
+                enabled = enabled,
+                singleLine = singleLine,
+                visualTransformation = visualTransformation,
+                interactionSource = interactionSource,
+                isError = isError,
+                label = label?.let { labelComposable ->
+                    { ProvideTextStyle(TextStyle(fontSize = 11.sp), content = labelComposable) }
+                },
+                placeholder = placeholder?.let { placeholderComposable ->
+                    { ProvideTextStyle(TextStyle(fontSize = 12.sp, color = InkMuted), content = placeholderComposable) }
+                },
+                trailingIcon = trailingIcon,
+                suffix = suffix?.let { suffixComposable ->
+                    { ProvideTextStyle(TextStyle(fontSize = 12.sp), content = suffixComposable) }
+                },
+                supportingText = supportingText?.let { supportComposable ->
+                    { ProvideTextStyle(TextStyle(fontSize = 10.5.sp), content = supportComposable) }
+                },
+                colors = colors,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                container = {
+                    OutlinedTextFieldDefaults.Container(
+                        enabled = enabled,
+                        isError = isError,
+                        interactionSource = interactionSource,
+                        colors = colors,
+                        shape = shape,
+                        focusedBorderThickness = 1.5.dp,
+                        unfocusedBorderThickness = 1.dp
+                    )
+                }
+            )
+        }
+    )
+}
+
+@Composable
+private fun QiloSettingsSaveButton(
+    text: String,
+    onClick: () -> Unit,
+    isCompact: Boolean,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    containerColor: Color = EmeraldPrimary,
+    icon: ImageVector = Icons.Filled.Save
+) {
+    if (isCompact) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Button(
+                onClick = onClick,
+                enabled = enabled,
+                shape = RoundedCornerShape(10.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = containerColor),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                modifier = modifier
+                    .wrapContentWidth()
+                    .height(36.dp)
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = containerColor),
+            modifier = modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(text, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -1548,12 +1878,12 @@ private fun PengaturanDetailHost(
         )
         PengaturanPage.PROFIL_TOKO -> ProfilTokoPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.KARYAWAN_PIN -> KaryawanPinPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
-        PengaturanPage.MODE_SHIFT -> ModeShiftPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.MODE_SHIFT -> ModeShiftPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.TAMPILAN -> TampilanPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
-        PengaturanPage.KATEGORI -> KategoriManagementPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.KATEGORI -> KategoriManagementPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.STRUK -> StrukSettingsPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.PEMBAYARAN_PAJAK -> PembayaranPajakPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
-        PengaturanPage.NOTIFIKASI -> NotifikasiPanel(uiState = uiState, viewModel = viewModel)
+        PengaturanPage.NOTIFIKASI -> NotifikasiPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.RIWAYAT_BACKUP -> RiwayatBackupPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.RESTORE_DATA -> RestoreDataPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
         PengaturanPage.PERANGKAT -> DevicePrinterPanel(uiState = uiState, viewModel = viewModel, isPortrait = isPortrait)
@@ -1571,6 +1901,7 @@ private fun CloudSyncPanel(
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
+    val isCompact = !isPortrait
     val isOwnerRole = p.activeRole.equals("OWNER", ignoreCase = true)
     val isCloudAccount = p.userId.isNotBlank() && !p.userId.startsWith("local-skip")
 
@@ -1593,11 +1924,12 @@ private fun CloudSyncPanel(
 
     @Composable
     fun AccountSummaryCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.AccountCircle,
                 title = if (p.username.isNotBlank()) "Akun Terdaftar (@${p.username})" else "Akun Cloud Backoffice",
-                subtitle = p.userEmail.ifBlank { "Belum masuk akun" }
+                subtitle = p.userEmail.ifBlank { "Belum masuk akun" },
+                compact = isCompact
             )
 
             if (isOwnerRole) {
@@ -1605,13 +1937,13 @@ private fun CloudSyncPanel(
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                 ) {
                     Text(
                         text = "Manajemen Akun",
                         color = InkDark,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp
+                        fontSize = if (isCompact) 11.5.sp else 13.sp
                     )
 
                     Surface(
@@ -1620,7 +1952,7 @@ private fun CloudSyncPanel(
                             showChangeUsernameDialog = true
                         },
                         enabled = isCloudAccount && !uiState.isChangingUsername && !uiState.isChangingEmail && !uiState.isChangingPassword,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                         color = CanvasWhite,
                         border = BorderStroke(
                             1.dp,
@@ -1628,39 +1960,42 @@ private fun CloudSyncPanel(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = if (isCompact) 42.dp else 52.dp)
                             .testTag("account_change_username_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(
+                                    horizontal = if (isCompact) 10.dp else 12.dp,
+                                    vertical = if (isCompact) 6.dp else 10.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 12.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(if (isCompact) 7.dp else 10.dp),
                                 color = MintContainer,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(if (isCompact) 28.dp else 36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.Person,
                                         contentDescription = "Ganti Username",
                                         tint = EmeraldPrimary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                                     )
                                 }
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
                                     text = "Ganti Username",
                                     color = if (isCloudAccount) InkDark else InkMuted,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
+                                    fontSize = if (isCompact) 12.5.sp else 14.sp
                                 )
                                 Text(
                                     text = if (isCloudAccount) {
@@ -1669,7 +2004,7 @@ private fun CloudSyncPanel(
                                         "Login akun cloud untuk mengganti username"
                                     },
                                     color = InkMuted,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isCompact) 10.5.sp else 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1677,7 +2012,8 @@ private fun CloudSyncPanel(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = "Ganti Username",
-                                tint = InkMuted
+                                tint = InkMuted,
+                                modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                             )
                         }
                     }
@@ -1688,7 +2024,7 @@ private fun CloudSyncPanel(
                             showChangeEmailDialog = true
                         },
                         enabled = isCloudAccount && !uiState.isChangingEmail && !uiState.isChangingPassword && !uiState.isChangingUsername,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                         color = CanvasWhite,
                         border = BorderStroke(
                             1.dp,
@@ -1696,39 +2032,42 @@ private fun CloudSyncPanel(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = if (isCompact) 42.dp else 52.dp)
                             .testTag("account_change_email_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(
+                                    horizontal = if (isCompact) 10.dp else 12.dp,
+                                    vertical = if (isCompact) 6.dp else 10.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 12.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(if (isCompact) 7.dp else 10.dp),
                                 color = MintContainer,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(if (isCompact) 28.dp else 36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Outlined.AlternateEmail,
                                         contentDescription = "Ganti Email",
                                         tint = EmeraldPrimary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                                     )
                                 }
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
                                     text = "Ganti Email",
                                     color = if (isCloudAccount) InkDark else InkMuted,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
+                                    fontSize = if (isCompact) 12.5.sp else 14.sp
                                 )
                                 Text(
                                     text = if (isCloudAccount) {
@@ -1737,7 +2076,7 @@ private fun CloudSyncPanel(
                                         "Login akun cloud untuk mengganti email"
                                     },
                                     color = InkMuted,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isCompact) 10.5.sp else 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1745,7 +2084,8 @@ private fun CloudSyncPanel(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = InkMuted
+                                tint = InkMuted,
+                                modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                             )
                         }
                     }
@@ -1756,7 +2096,7 @@ private fun CloudSyncPanel(
                             showChangePasswordDialog = true
                         },
                         enabled = isCloudAccount && !uiState.isChangingPassword && !uiState.isChangingEmail && !uiState.isChangingUsername,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                         color = CanvasWhite,
                         border = BorderStroke(
                             1.dp,
@@ -1764,39 +2104,42 @@ private fun CloudSyncPanel(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 52.dp)
+                            .heightIn(min = if (isCompact) 42.dp else 52.dp)
                             .testTag("account_change_password_button")
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(
+                                    horizontal = if (isCompact) 10.dp else 12.dp,
+                                    vertical = if (isCompact) 6.dp else 10.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 12.dp)
                         ) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(if (isCompact) 7.dp else 10.dp),
                                 color = MintContainer,
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(if (isCompact) 28.dp else 36.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.Lock,
                                         contentDescription = "Ganti Password",
                                         tint = EmeraldPrimary,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                                     )
                                 }
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                verticalArrangement = Arrangement.spacedBy(1.dp)
                             ) {
                                 Text(
                                     text = "Ganti Password",
                                     color = if (isCloudAccount) InkDark else InkMuted,
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp
+                                    fontSize = if (isCompact) 12.5.sp else 14.sp
                                 )
                                 Text(
                                     text = if (isCloudAccount) {
@@ -1805,7 +2148,7 @@ private fun CloudSyncPanel(
                                         "Login akun cloud untuk mengganti password"
                                     },
                                     color = InkMuted,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isCompact) 10.5.sp else 12.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1813,7 +2156,8 @@ private fun CloudSyncPanel(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = InkMuted
+                                tint = InkMuted,
+                                modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                             )
                         }
                     }
@@ -1830,7 +2174,7 @@ private fun CloudSyncPanel(
                 Text(
                     text = "Sinkronisasi Terakhir",
                     color = InkMuted,
-                    fontSize = 13.sp
+                    fontSize = if (isCompact) 11.5.sp else 13.sp
                 )
                 Surface(
                     shape = RoundedCornerShape(50),
@@ -1841,8 +2185,11 @@ private fun CloudSyncPanel(
                         text = lastSyncDisplay,
                         color = InkDark,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        fontSize = if (isCompact) 10.5.sp else 12.sp,
+                        modifier = Modifier.padding(
+                            horizontal = if (isCompact) 8.dp else 10.dp,
+                            vertical = if (isCompact) 3.dp else 4.dp
+                        )
                     )
                 }
             }
@@ -1850,27 +2197,29 @@ private fun CloudSyncPanel(
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = if (isCompact) 42.dp else 48.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(1.dp)
                 ) {
                     Text(
                         text = "Sinkronisasi Otomatis",
                         color = InkDark,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
+                        fontSize = if (isCompact) 12.5.sp else 14.sp
                     )
                     Text(
                         text = "Kirim data otomatis setelah checkout, ubah menu, atau ubah stok bahan.",
                         color = InkMuted,
-                        fontSize = 12.sp
+                        fontSize = if (isCompact) 10.5.sp else 12.sp
                     )
                 }
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Switch(
                     checked = p.autoSyncEnabled,
                     onCheckedChange = viewModel::setAutoSyncEnabled,
@@ -1886,65 +2235,80 @@ private fun CloudSyncPanel(
 
     @Composable
     fun CloudActionsCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.CloudSync,
                 title = "Kontrol Sinkronisasi & Sesi",
-                subtitle = "Perbarui data dua arah dengan Web Backoffice Supabase."
+                subtitle = "Perbarui data dua arah dengan Web Backoffice Supabase.",
+                compact = isCompact
             )
 
             Button(
                 onClick = viewModel::syncCloudNow,
                 enabled = !uiState.isSyncingCloud && p.userId.isNotBlank(),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EmeraldPrimary,
                     contentColor = Color.White
                 ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(if (isCompact) 36.dp else 50.dp)
                     .testTag("detail_cloud_sync_now_button")
             ) {
                 if (uiState.isSyncingCloud) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp),
                         strokeWidth = 2.dp,
                         color = Color.White
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Menyinkronkan Data...", fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Menyinkronkan Data...",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isCompact) 12.sp else 14.sp
+                    )
                 } else {
                     Icon(
                         imageVector = Icons.Filled.CloudSync,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sinkronkan Sekarang", fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Sinkronkan Sekarang",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isCompact) 12.sp else 14.sp
+                    )
                 }
             }
 
             Button(
                 onClick = { showConfirmLogout = true },
                 enabled = !uiState.isLoggingOutCloud && p.userId.isNotBlank(),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = TerracottaRed,
                     contentColor = Color.White
                 ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(if (isCompact) 36.dp else 50.dp)
                     .testTag("detail_cloud_logout_button")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.Logout,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Logout Akun", fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Logout Akun",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (isCompact) 12.sp else 14.sp
+                )
             }
         }
     }
@@ -1953,8 +2317,8 @@ private fun CloudSyncPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             AccountSummaryCard()
@@ -1962,11 +2326,11 @@ private fun CloudSyncPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                AccountSummaryCard(modifier = Modifier.weight(0.56f))
-                CloudActionsCard(modifier = Modifier.weight(0.44f))
+                AccountSummaryCard(modifier = Modifier.weight(0.58f))
+                CloudActionsCard(modifier = Modifier.weight(0.42f))
             }
         }
     }
@@ -2609,6 +2973,7 @@ private fun TentangAplikasiPanel(
     isPortrait: Boolean
 ) {
     val context = LocalContext.current
+    val isCompact = !isPortrait
     val saweriaUrl = "https://saweria.co/adiev"
     val whatsappUrl = ""
     val instagramUrl = "https://www.instagram.com/adievmo/"
@@ -2663,19 +3028,19 @@ private fun TentangAplikasiPanel(
     fun BrandAndUpdatesColumn(modifier: Modifier = Modifier) {
         Column(
             modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 16.dp)
         ) {
-            QiloElevatedCard {
+            QiloElevatedCard(compact = isCompact) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(if (isCompact) 14.dp else 20.dp),
                         color = SubtleGrayBg,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.size(84.dp)
+                        modifier = Modifier.size(if (isCompact) 60.dp else 84.dp)
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_qilo_about_logo),
@@ -2683,21 +3048,21 @@ private fun TentangAplikasiPanel(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(8.dp)
+                                .padding(if (isCompact) 6.dp else 8.dp)
                         )
                     }
                     Text(
                         text = "Qilo POS & Kasir",
                         color = EmeraldPrimary,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
+                        fontSize = if (isCompact) 15.sp else 20.sp,
                         textAlign = TextAlign.Center
                     )
                     Text(
                         text = "v${BuildConfig.VERSION_NAME}",
                         color = InkMuted,
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 13.sp,
+                        fontSize = if (isCompact) 11.5.sp else 13.sp,
                         textAlign = TextAlign.Center
                     )
 
@@ -2707,30 +3072,32 @@ private fun TentangAplikasiPanel(
                             containerColor = EmeraldPrimary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 50.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(if (isCompact) 36.dp else 48.dp)
                             .testTag("support_qilo_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Favorite,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Support Qilo",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (isCompact) 12.sp else 14.sp
                         )
                     }
                 }
             }
 
             QiloElevatedCard(
+                compact = isCompact,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(if (isCompact) 12.dp else 16.dp))
                     .clickable(enabled = !uiState.isCheckingUpdate) {
                         viewModel.checkForAppUpdate()
                     }
@@ -2746,10 +3113,11 @@ private fun TentangAplikasiPanel(
                     },
                     iconBgColor = if (pendingUpdate != null) MintContainer else SubtleGrayBg,
                     iconTintColor = if (pendingUpdate != null) EmeraldPrimary else EmeraldDeep,
+                    compact = isCompact,
                     trailing = {
                         if (uiState.isCheckingUpdate) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(18.dp),
                                 color = EmeraldPrimary,
                                 strokeWidth = 2.dp
                             )
@@ -2758,7 +3126,7 @@ private fun TentangAplikasiPanel(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = "Periksa Pembaruan Aplikasi",
                                 tint = if (pendingUpdate != null) EmeraldPrimary else InkMuted,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                             )
                         }
                     }
@@ -2769,19 +3137,19 @@ private fun TentangAplikasiPanel(
 
     @Composable
     fun StoryAndSocialColumn(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             Text(
                 text = "Adiev's Note",
                 color = InkDark,
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
+                fontSize = if (isCompact) 14.sp else 18.sp
             )
             Text(
                 text = "Qilo hadir dari pemahaman kami bahwa mengurus penjualan dan menjaga ketersediaan stok sering kali menyita tenaga di balik layar. Kami ingin menjadi teman seperjalanan yang membuat pencatatan harian dan pemantauan stok terasa lebih ringan, tenang, dan tertata, sehingga Anda bisa melangkah dengan penuh kepastian dan mencurahkan energi terbaik untuk melayani pelanggan serta membesarkan usaha Anda.\n\nDukunganmu bantu kami menjaga Qilo tetap gratis dan terus update. Terimakasih 💚",
                 color = InkDark.copy(alpha = 0.88f),
                 fontWeight = FontWeight.Normal,
-                fontSize = 14.sp,
-                lineHeight = 21.sp
+                fontSize = if (isCompact) 12.sp else 14.sp,
+                lineHeight = if (isCompact) 17.sp else 21.sp
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -2789,30 +3157,34 @@ private fun TentangAplikasiPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 4.dp),
+                    .padding(top = 2.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 AboutSocialCircleButton(
                     icon = Icons.Outlined.Chat,
                     label = "WhatsApp",
+                    compact = isCompact,
                     onClick = { openExternalUrl(whatsappUrl, "WhatsApp") },
                     testTag = "about_social_whatsapp"
                 )
                 AboutSocialCircleButton(
                     painter = painterResource(id = R.drawable.ic_instagram),
                     label = "Instagram",
+                    compact = isCompact,
                     onClick = { openExternalUrl(instagramUrl, "Instagram") },
                     testTag = "about_social_instagram"
                 )
                 AboutSocialCircleButton(
                     icon = Icons.Outlined.AlternateEmail,
                     label = "Threads",
+                    compact = isCompact,
                     onClick = { openExternalUrl(threadsUrl, "Threads") },
                     testTag = "about_social_threads"
                 )
                 AboutSocialCircleButton(
                     icon = Icons.Filled.Email,
                     label = "Email",
+                    compact = isCompact,
                     onClick = { openGmailEmail(emailAddress) },
                     testTag = "about_social_email"
                 )
@@ -2824,8 +3196,8 @@ private fun TentangAplikasiPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             BrandAndUpdatesColumn()
@@ -2833,7 +3205,7 @@ private fun TentangAplikasiPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 BrandAndUpdatesColumn(modifier = Modifier.weight(0.42f))
@@ -2848,21 +3220,22 @@ private fun AboutSocialCircleButton(
     label: String,
     onClick: () -> Unit,
     testTag: String,
+    compact: Boolean = false,
     icon: ImageVector? = null,
     painter: Painter? = null
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 4.dp)
             .testTag(testTag)
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(if (compact) 36.dp else 48.dp)
                 .clip(CircleShape)
                 .background(MintContainer),
             contentAlignment = Alignment.Center
@@ -2873,7 +3246,7 @@ private fun AboutSocialCircleButton(
                         painter = painter,
                         contentDescription = label,
                         tint = EmeraldPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (compact) 17.dp else 22.dp)
                     )
                 }
                 icon != null -> {
@@ -2881,7 +3254,7 @@ private fun AboutSocialCircleButton(
                         imageVector = icon,
                         contentDescription = label,
                         tint = EmeraldPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (compact) 17.dp else 22.dp)
                     )
                 }
             }
@@ -2889,7 +3262,7 @@ private fun AboutSocialCircleButton(
         Text(
             text = label,
             color = InkMuted,
-            fontSize = 11.sp,
+            fontSize = if (compact) 10.sp else 11.sp,
             fontWeight = FontWeight.Medium
         )
     }
@@ -3016,6 +3389,7 @@ private fun ProfilTokoPanel(
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
+    val isCompact = !isPortrait
     val launchImagePicker = rememberSafeImagePickerLauncher(
         onImageSelected = { uri -> viewModel.saveLogoFromUri(context, uri) },
         onLaunchError = viewModel::showFeedback
@@ -3026,24 +3400,25 @@ private fun ProfilTokoPanel(
 
     @Composable
     fun LogoBrandCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Filled.Image,
                 title = "Logo Kedai",
-                subtitle = "Tampil di identitas & struk"
+                subtitle = "Tampil di identitas & struk",
+                compact = isCompact
             )
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp),
+                    .padding(vertical = if (isCompact) 2.dp else 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Surface(
                     color = SubtleGrayBg,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(if (isCompact) 12.dp else 16.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.size(104.dp)
+                    modifier = Modifier.size(if (isCompact) 76.dp else 104.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (logoBitmap != null) {
@@ -3058,7 +3433,7 @@ private fun ProfilTokoPanel(
                                 imageVector = Icons.Filled.Image,
                                 contentDescription = null,
                                 tint = InkMuted,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(if (isCompact) 28.dp else 34.dp)
                             )
                         }
                     }
@@ -3067,38 +3442,50 @@ private fun ProfilTokoPanel(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedButton(
                     onClick = launchImagePicker,
                     enabled = !uiState.isSavingLogo,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
+                    contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 16.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
+                        .height(if (isCompact) 32.dp else 48.dp)
                         .testTag("profil_pick_logo_button")
                 ) {
                     if (uiState.isSavingLogo) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(if (isCompact) 14.dp else 16.dp),
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Memproses...")
+                        Text("Memproses...", fontSize = if (isCompact) 11.5.sp else 13.sp)
                     } else {
-                        Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                        Text(
+                            text = if (logoBitmap == null) "Pilih Logo" else "Ganti Logo",
+                            fontSize = if (isCompact) 11.5.sp else 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1
+                        )
                     }
                 }
                 if (logoBitmap != null) {
                     TextButton(
                         onClick = { viewModel.removeLogo(context) },
                         enabled = !uiState.isSavingLogo,
+                        contentPadding = PaddingValues(horizontal = if (isCompact) 8.dp else 12.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(if (isCompact) 32.dp else 48.dp)
                             .testTag("profil_remove_logo_button")
                     ) {
-                        Text("Hapus", color = TerracottaRed, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Hapus",
+                            color = TerracottaRed,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (isCompact) 11.5.sp else 13.sp
+                        )
                     }
                 }
             }
@@ -3108,17 +3495,19 @@ private fun ProfilTokoPanel(
     @Composable
     fun StoreDetailsFormCard(modifier: Modifier = Modifier) {
         val isOwnerRole = p.activeRole.equals("OWNER", ignoreCase = true)
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.Storefront,
                 title = "Identitas & Informasi Toko",
-                subtitle = "Ditampilkan di header aplikasi, laporan & struk pelanggan"
+                subtitle = "Ditampilkan di header aplikasi, laporan & struk pelanggan",
+                compact = isCompact
             )
 
             if (!isOwnerRole) {
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = p.namaToko,
                     onValueChange = viewModel::onNamaTokoChange,
+                    isCompact = isCompact,
                     label = { Text("Nama Coffee Shop") },
                     singleLine = true,
                     modifier = Modifier
@@ -3126,9 +3515,10 @@ private fun ProfilTokoPanel(
                         .testTag("profil_store_name_input")
                 )
             } else if (isPortrait) {
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = p.namaPemilik,
                     onValueChange = viewModel::onNamaPemilikChange,
+                    isCompact = false,
                     label = { Text("Nama Pemilik") },
                     placeholder = { Text("Misal: Pemilik / Budi") },
                     singleLine = true,
@@ -3137,9 +3527,10 @@ private fun ProfilTokoPanel(
                         .testTag("profil_owner_name_input")
                 )
 
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = p.namaToko,
                     onValueChange = viewModel::onNamaTokoChange,
+                    isCompact = false,
                     label = { Text("Nama Coffee Shop") },
                     singleLine = true,
                     modifier = Modifier
@@ -3149,11 +3540,12 @@ private fun ProfilTokoPanel(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    OutlinedTextField(
+                    QiloSettingsTextField(
                         value = p.namaPemilik,
                         onValueChange = viewModel::onNamaPemilikChange,
+                        isCompact = true,
                         label = { Text("Nama Pemilik") },
                         placeholder = { Text("Misal: Pemilik / Budi") },
                         singleLine = true,
@@ -3162,9 +3554,10 @@ private fun ProfilTokoPanel(
                             .testTag("profil_owner_name_input")
                     )
 
-                    OutlinedTextField(
+                    QiloSettingsTextField(
                         value = p.namaToko,
                         onValueChange = viewModel::onNamaTokoChange,
+                        isCompact = true,
                         label = { Text("Nama Coffee Shop") },
                         singleLine = true,
                         modifier = Modifier
@@ -3174,37 +3567,33 @@ private fun ProfilTokoPanel(
                 }
             }
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = p.headerTambahan,
                 onValueChange = viewModel::onHeaderTambahanChange,
+                isCompact = isCompact,
                 label = { Text("Slogan / Tagline Toko") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = p.alamatDanTelepon,
                 onValueChange = viewModel::onAlamatChange,
+                isCompact = isCompact,
                 label = { Text("Alamat & Nomor Telepon") },
+                singleLine = false,
                 minLines = 2,
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Button(
+            QiloSettingsSaveButton(
+                text = "Simpan Profil Toko",
                 onClick = viewModel::saveStrukSettingsNow,
+                isCompact = isCompact,
                 enabled = !uiState.isSavingStruk,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("save_profil_toko_button")
-            ) {
-                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Simpan Profil Toko", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.testTag("save_profil_toko_button")
+            )
         }
     }
 
@@ -3212,8 +3601,8 @@ private fun ProfilTokoPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             LogoBrandCard()
@@ -3221,11 +3610,11 @@ private fun ProfilTokoPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                LogoBrandCard(modifier = Modifier.weight(0.36f))
-                StoreDetailsFormCard(modifier = Modifier.weight(0.64f))
+                LogoBrandCard(modifier = Modifier.weight(0.32f))
+                StoreDetailsFormCard(modifier = Modifier.weight(0.68f))
             }
         }
     }
@@ -3238,6 +3627,7 @@ private fun TampilanPanel(
     isPortrait: Boolean
 ) {
     val p = uiState.pengaturan
+    val isCompact = !isPortrait
     val selectedMode = AppThemeMode.fromCode(p.themeMode)
     val selectedAccent = AppAccentTheme.fromCode(p.accentTheme)
     val isGrid = p.defaultKasirGrid
@@ -3246,15 +3636,16 @@ private fun TampilanPanel(
     fun ModeAndLayoutColumn(modifier: Modifier = Modifier) {
         Column(
             modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 16.dp)
         ) {
-            QiloElevatedCard {
+            QiloElevatedCard(compact = isCompact) {
                 QiloCardHeader(
                     icon = Icons.Outlined.SettingsBrightness,
                     title = "Mode Tema",
-                    subtitle = "Sesuaikan tampilan terang atau gelap"
+                    subtitle = "Sesuaikan tampilan terang atau gelap",
+                    compact = isCompact
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     AppThemeMode.entries.forEach { mode ->
                         val isSelected = selectedMode == mode
                         val modeIcon = when (mode) {
@@ -3265,7 +3656,7 @@ private fun TampilanPanel(
 
                         Surface(
                             onClick = { viewModel.onThemeModeChange(mode.code) },
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                             color = if (isSelected) MintContainer.copy(alpha = 0.65f) else SubtleGrayBg,
                             border = BorderStroke(
                                 width = if (isSelected) 1.5.dp else 1.dp,
@@ -3273,19 +3664,23 @@ private fun TampilanPanel(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = if (isCompact) 42.dp else 56.dp)
                                 .testTag("theme_mode_${mode.code}")
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                    .padding(
+                                        horizontal = if (isCompact) 10.dp else 12.dp,
+                                        vertical = if (isCompact) 7.dp else 12.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 12.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .size(if (isCompact) 28.dp else 38.dp)
+                                        .clip(RoundedCornerShape(if (isCompact) 7.dp else 10.dp))
                                         .background(if (isSelected) EmeraldPrimary.copy(alpha = 0.16f) else MintContainer),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -3293,24 +3688,26 @@ private fun TampilanPanel(
                                         imageVector = modeIcon,
                                         contentDescription = null,
                                         tint = EmeraldPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                                     )
                                 }
 
                                 Column(
                                     modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
                                 ) {
                                     Text(
                                         text = mode.label,
                                         color = InkDark,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 14.sp
+                                        fontSize = if (isCompact) 12.5.sp else 14.sp
                                     )
                                     Text(
                                         text = mode.description,
                                         color = InkMuted,
-                                        fontSize = 11.sp
+                                        fontSize = if (isCompact) 10.5.sp else 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
 
@@ -3319,7 +3716,7 @@ private fun TampilanPanel(
                                         imageVector = Icons.Filled.CheckCircle,
                                         contentDescription = "Aktif",
                                         tint = EmeraldPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                                     )
                                 }
                             }
@@ -3328,19 +3725,20 @@ private fun TampilanPanel(
                 }
             }
 
-            QiloElevatedCard {
+            QiloElevatedCard(compact = isCompact) {
                 QiloCardHeader(
                     icon = Icons.Filled.GridView,
                     title = "Tata Letak Menu Kasir",
-                    subtitle = "Tampilan default daftar produk di Kasir"
+                    subtitle = "Tampilan default daftar produk di Kasir",
+                    compact = isCompact
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Surface(
                         onClick = { viewModel.onDefaultKasirGridChange(false) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                         color = if (!isGrid) MintContainer else SubtleGrayBg,
                         border = BorderStroke(
                             1.dp,
@@ -3348,31 +3746,35 @@ private fun TampilanPanel(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = if (isCompact) 38.dp else 48.dp)
                             .testTag("tampilan_list_option")
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 10.dp else 12.dp,
+                                vertical = if (isCompact) 8.dp else 12.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.ViewList,
                                 contentDescription = null,
-                                tint = if (!isGrid) EmeraldDeep else InkMuted
+                                tint = if (!isGrid) EmeraldDeep else InkMuted,
+                                modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                             )
                             Text(
                                 text = "List Garis",
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (!isGrid) EmeraldDeep else InkDark,
-                                fontSize = 13.sp
+                                fontSize = if (isCompact) 12.sp else 13.sp
                             )
                         }
                     }
 
                     Surface(
                         onClick = { viewModel.onDefaultKasirGridChange(true) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                         color = if (isGrid) MintContainer else SubtleGrayBg,
                         border = BorderStroke(
                             1.dp,
@@ -3380,24 +3782,28 @@ private fun TampilanPanel(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = if (isCompact) 38.dp else 48.dp)
                             .testTag("tampilan_grid_option")
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 10.dp else 12.dp,
+                                vertical = if (isCompact) 8.dp else 12.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.GridView,
                                 contentDescription = null,
-                                tint = if (isGrid) EmeraldDeep else InkMuted
+                                tint = if (isGrid) EmeraldDeep else InkMuted,
+                                modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                             )
                             Text(
                                 text = "Grid Kotak",
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (isGrid) EmeraldDeep else InkDark,
-                                fontSize = 13.sp
+                                fontSize = if (isCompact) 12.sp else 13.sp
                             )
                         }
                     }
@@ -3408,25 +3814,26 @@ private fun TampilanPanel(
 
     @Composable
     fun AccentColorsCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.Palette,
                 title = "Warna Tema",
-                subtitle = "Pilih warna aksen utama yang diterapkan ke tombol, ikon, dan indikator aplikasi."
+                subtitle = "Pilih warna aksen utama yang diterapkan ke tombol, ikon, dan indikator aplikasi.",
+                compact = isCompact
             )
 
             val rows = AppAccentTheme.entries.chunked(2)
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)) {
                 rows.forEach { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                     ) {
                         pair.forEach { accent ->
                             val isSelected = selectedAccent == accent
                             Surface(
                                 onClick = { viewModel.onAccentThemeChange(accent.code) },
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                                 color = if (isSelected) MintContainer.copy(alpha = 0.75f) else SubtleGrayBg,
                                 border = BorderStroke(
                                     width = if (isSelected) 1.5.dp else 1.dp,
@@ -3434,19 +3841,22 @@ private fun TampilanPanel(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 52.dp)
+                                    .heightIn(min = if (isCompact) 42.dp else 52.dp)
                                     .testTag("accent_theme_${accent.code}")
                             ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                        .padding(
+                                            horizontal = if (isCompact) 10.dp else 12.dp,
+                                            vertical = if (isCompact) 8.dp else 12.dp
+                                        ),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(if (isCompact) 22.dp else 28.dp)
                                             .clip(CircleShape)
                                             .background(accent.lightPrimary)
                                             .border(2.dp, accent.lightContainer, CircleShape),
@@ -3457,7 +3867,7 @@ private fun TampilanPanel(
                                                 imageVector = Icons.Filled.Check,
                                                 contentDescription = "Terpilih",
                                                 tint = if (accent == AppAccentTheme.QILO_MINT) Color(0xFF042F21) else Color.White,
-                                                modifier = Modifier.size(16.dp)
+                                                modifier = Modifier.size(if (isCompact) 13.dp else 16.dp)
                                             )
                                         }
                                     }
@@ -3466,7 +3876,7 @@ private fun TampilanPanel(
                                         text = accent.label,
                                         color = InkDark,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        fontSize = 13.sp,
+                                        fontSize = if (isCompact) 12.sp else 13.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
@@ -3487,8 +3897,8 @@ private fun TampilanPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             ModeAndLayoutColumn()
@@ -3496,7 +3906,7 @@ private fun TampilanPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 ModeAndLayoutColumn(modifier = Modifier.weight(0.46f))
@@ -3509,26 +3919,29 @@ private fun TampilanPanel(
 @Composable
 private fun NotifikasiPanel(
     uiState: PengaturanUiState,
-    viewModel: PengaturanViewModel
+    viewModel: PengaturanViewModel,
+    isPortrait: Boolean
 ) {
     val p = uiState.pengaturan
+    val isCompact = !isPortrait
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
-        QiloElevatedCard {
+        QiloElevatedCard(compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.Notifications,
                 title = "Notifikasi & Peringatan Toko",
-                subtitle = "Kelola pengingat operasional harian di halaman Beranda"
+                subtitle = "Kelola pengingat operasional harian di halaman Beranda",
+                compact = isCompact
             )
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 color = SubtleGrayBg,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
@@ -3536,9 +3949,10 @@ private fun NotifikasiPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .heightIn(min = if (isCompact) 42.dp else 56.dp)
+                        .padding(if (isCompact) 10.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
@@ -3548,12 +3962,12 @@ private fun NotifikasiPanel(
                             text = "Peringatan Stok Menipis di Beranda",
                             fontWeight = FontWeight.SemiBold,
                             color = InkDark,
-                            fontSize = 14.sp
+                            fontSize = if (isCompact) 12.5.sp else 14.sp
                         )
                         Text(
                             text = "Tampilkan banner pengingat di Beranda ketika ada bahan baku di bawah batas minimum.",
                             color = InkMuted,
-                            fontSize = 12.sp
+                            fontSize = if (isCompact) 11.sp else 12.sp
                         )
                     }
                     Switch(
@@ -3571,26 +3985,29 @@ private fun NotifikasiPanel(
 @Composable
 private fun ModeShiftPanel(
     uiState: PengaturanUiState,
-    viewModel: PengaturanViewModel
+    viewModel: PengaturanViewModel,
+    isPortrait: Boolean
 ) {
     val p = uiState.pengaturan
+    val isCompact = !isPortrait
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
-        QiloElevatedCard {
+        QiloElevatedCard(compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.PointOfSale,
                 title = "Pengaturan Mode Shift Kasir",
-                subtitle = "Tentukan alur kas laci saat kasir membuka dan menutup shift"
+                subtitle = "Tentukan alur kas laci saat kasir membuka dan menutup shift",
+                compact = isCompact
             )
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 color = SubtleGrayBg,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
@@ -3598,19 +4015,20 @@ private fun ModeShiftPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .heightIn(min = if (isCompact) 42.dp else 56.dp)
+                        .padding(if (isCompact) 10.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
                             text = "Gunakan Uang Modal Awal",
                             fontWeight = FontWeight.SemiBold,
                             color = InkDark,
-                            fontSize = 14.sp
+                            fontSize = if (isCompact) 12.5.sp else 14.sp
                         )
                         Text(
                             text = if (p.shiftUseModalAwal) {
@@ -3619,7 +4037,7 @@ private fun ModeShiftPanel(
                                 "Nonaktif: Buka shift tanpa mengisi uang modal awal (Rp 0). Uang diharapkan = penjualan tunai - kas kecil."
                             },
                             color = InkMuted,
-                            fontSize = 12.sp
+                            fontSize = if (isCompact) 11.sp else 12.sp
                         )
                     }
                     Switch(
@@ -3641,6 +4059,7 @@ private fun RiwayatBackupPanel(
     isPortrait: Boolean
 ) {
     val context = LocalContext.current
+    val isCompact = !isPortrait
     var pendingRestore by remember { mutableStateOf<BackupFileInfo?>(null) }
     val p = uiState.pengaturan
     val hasCustomFolder = p.backupFolderUri.isNotBlank()
@@ -3664,7 +4083,7 @@ private fun RiwayatBackupPanel(
 
     @Composable
     fun BackupControlsCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.FolderOpen,
                 title = "Lokasi Penyimpanan Backup",
@@ -3672,22 +4091,26 @@ private fun RiwayatBackupPanel(
                     "Lokasi manual dipilih pengguna"
                 } else {
                     "Otomatis tersimpan di internal handphone"
-                }
+                },
+                compact = isCompact
             )
 
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                 color = SubtleGrayBg,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = currentLocationLabel,
-                    fontSize = 12.sp,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = InkDark,
                     modifier = Modifier
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .padding(
+                            horizontal = if (isCompact) 10.dp else 12.dp,
+                            vertical = if (isCompact) 8.dp else 10.dp
+                        )
                         .testTag("backup_location_label")
                 )
             }
@@ -3699,42 +4122,44 @@ private fun RiwayatBackupPanel(
             ) {
                 OutlinedButton(
                     onClick = { folderPickerLauncher.launch(null) },
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
                     border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = CanvasWhite,
                         contentColor = EmeraldDeep
                     ),
+                    contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 14.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
+                        .height(if (isCompact) 34.dp else 48.dp)
                         .testTag("pick_backup_folder_button")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.FolderOpen,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (hasCustomFolder) "Ubah Lokasi" else "Pilih Folder Manual",
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp
+                        fontSize = if (isCompact) 11.5.sp else 12.sp
                     )
                 }
 
                 if (hasCustomFolder) {
                     TextButton(
                         onClick = { viewModel.clearBackupFolder() },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(if (isCompact) 34.dp else 48.dp)
                             .testTag("reset_backup_folder_button")
                     ) {
                         Text(
                             text = "Default Internal",
                             color = InkMuted,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp
+                            fontSize = if (isCompact) 11.sp else 12.sp
                         )
                     }
                 }
@@ -3743,25 +4168,34 @@ private fun RiwayatBackupPanel(
             Button(
                 onClick = { viewModel.backupNow(context) },
                 enabled = !uiState.isBackingUp,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(if (isCompact) 36.dp else 48.dp)
                     .testTag("create_backup_button")
             ) {
                 if (uiState.isBackingUp) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp),
                         color = Color.White,
                         strokeWidth = 2.dp
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Membuat Backup...")
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Membuat Backup...", fontSize = if (isCompact) 12.sp else 14.sp)
                 } else {
-                    Icon(Icons.Outlined.Backup, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Buat Backup Sekarang", fontWeight = FontWeight.Bold)
+                    Icon(
+                        Icons.Outlined.Backup,
+                        contentDescription = null,
+                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Buat Backup Sekarang",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isCompact) 12.sp else 14.sp
+                    )
                 }
             }
         }
@@ -3769,60 +4203,66 @@ private fun RiwayatBackupPanel(
 
     @Composable
     fun BackupListCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.History,
                 title = "Riwayat File Backup (${uiState.backupFiles.size})",
-                subtitle = "Bagikan, pulihkan, atau kelola cadangan database"
+                subtitle = "Bagikan, pulihkan, atau kelola cadangan database",
+                compact = isCompact
             )
 
             if (uiState.backupFiles.isEmpty()) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 24.dp),
+                        .padding(vertical = if (isCompact) 16.dp else 24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.History,
                         contentDescription = null,
                         tint = InkMuted,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (isCompact) 28.dp else 36.dp)
                     )
                     Text(
                         text = "Belum ada file backup tersimpan",
                         fontWeight = FontWeight.SemiBold,
+                        fontSize = if (isCompact) 12.5.sp else 14.sp,
                         color = InkDark
                     )
                     Text(
                         text = "Ketuk tombol Buat Backup Sekarang untuk menyimpan cadangan ke penyimpanan internal atau folder pilihan.",
                         color = InkMuted,
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         textAlign = TextAlign.Center
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     uiState.backupFiles.forEach { backup ->
                         Surface(
                             color = SubtleGrayBg,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .heightIn(min = if (isCompact) 42.dp else 56.dp)
+                                    .padding(
+                                        horizontal = if (isCompact) 10.dp else 12.dp,
+                                        vertical = if (isCompact) 6.dp else 10.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = backup.fileName,
                                         fontWeight = FontWeight.SemiBold,
-                                        fontSize = 13.sp,
+                                        fontSize = if (isCompact) 12.sp else 13.sp,
                                         color = InkDark,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -3832,37 +4272,40 @@ private fun RiwayatBackupPanel(
                                             DatabaseBackupHelper.formatFileSize(backup.sizeBytes)
                                         }",
                                         color = InkMuted,
-                                        fontSize = 11.sp
+                                        fontSize = if (isCompact) 10.5.sp else 11.sp
                                     )
                                 }
                                 IconButton(
                                     onClick = { viewModel.shareBackup(context, backup.filePath) },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Share,
                                         contentDescription = "Bagikan Backup",
-                                        tint = EmeraldPrimary
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(if (isCompact) 17.dp else 22.dp)
                                     )
                                 }
                                 IconButton(
                                     onClick = { pendingRestore = backup },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Restore,
                                         contentDescription = "Restore Backup Ini",
-                                        tint = InkDark
+                                        tint = InkDark,
+                                        modifier = Modifier.size(if (isCompact) 17.dp else 22.dp)
                                     )
                                 }
                                 IconButton(
                                     onClick = { viewModel.deleteBackup(context, backup.filePath) },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Delete,
                                         contentDescription = "Hapus Backup",
-                                        tint = TerracottaRed
+                                        tint = TerracottaRed,
+                                        modifier = Modifier.size(if (isCompact) 17.dp else 22.dp)
                                     )
                                 }
                             }
@@ -3877,8 +4320,8 @@ private fun RiwayatBackupPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             BackupControlsCard()
@@ -3886,7 +4329,7 @@ private fun RiwayatBackupPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 BackupControlsCard(modifier = Modifier.weight(0.45f))
@@ -3932,6 +4375,7 @@ private fun RestoreDataPanel(
     isPortrait: Boolean
 ) {
     val context = LocalContext.current
+    val isCompact = !isPortrait
     val openBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -3942,64 +4386,93 @@ private fun RestoreDataPanel(
 
     @Composable
     fun PickBackupFileCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.Restore,
                 title = "Pulihkan Data dari File Backup (.db)",
-                subtitle = "Pilih file backup Qilo (.db) dari penyimpanan perangkat Anda."
+                subtitle = "Pilih file backup Qilo (.db) dari penyimpanan perangkat Anda.",
+                compact = isCompact
             )
 
             OutlinedButton(
                 onClick = { openBackupLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
                 enabled = !uiState.isRestoring,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(if (isCompact) 36.dp else 48.dp)
                     .testTag("pick_restore_file_button")
             ) {
-                Icon(Icons.Outlined.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Pilih File Backup dari Penyimpanan", fontWeight = FontWeight.SemiBold)
+                Icon(
+                    Icons.Outlined.FolderOpen,
+                    contentDescription = null,
+                    modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Pilih File Backup dari Penyimpanan",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = if (isCompact) 11.5.sp else 13.sp
+                )
             }
         }
     }
 
     @Composable
     fun QuickRestoreListCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.History,
                 title = "Atau Pulihkan dari Daftar Backup",
-                subtitle = "Daftar file backup lokal terbaru yang tersedia"
+                subtitle = "Daftar file backup lokal terbaru yang tersedia",
+                compact = isCompact
             )
 
             if (uiState.backupFiles.isEmpty()) {
                 Text(
                     text = "Belum ada file backup lokal tersedia.",
                     color = InkMuted,
-                    fontSize = 13.sp
+                    fontSize = if (isCompact) 11.5.sp else 13.sp
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     uiState.backupFiles.take(5).forEach { backup ->
                         Surface(
                             onClick = { viewModel.restoreFromBackupFile(context, backup.filePath) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                             color = SubtleGrayBg,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier
+                                    .heightIn(min = if (isCompact) 42.dp else 52.dp)
+                                    .padding(horizontal = 10.dp, vertical = if (isCompact) 7.dp else 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(backup.fileName, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = InkDark)
-                                    Text(CurrencyFormatter.formatDateTime(backup.createdAt), fontSize = 11.sp, color = InkMuted)
+                                    Text(
+                                        text = backup.fileName,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = if (isCompact) 12.sp else 13.sp,
+                                        color = InkDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = CurrencyFormatter.formatDateTime(backup.createdAt),
+                                        fontSize = if (isCompact) 10.5.sp else 11.sp,
+                                        color = InkMuted
+                                    )
                                 }
-                                Icon(Icons.Outlined.Restore, contentDescription = "Pulihkan", tint = EmeraldPrimary)
+                                Icon(
+                                    Icons.Outlined.Restore,
+                                    contentDescription = "Pulihkan",
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
+                                )
                             }
                         }
                     }
@@ -4012,8 +4485,8 @@ private fun RestoreDataPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             PickBackupFileCard()
@@ -4023,7 +4496,7 @@ private fun RestoreDataPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 PickBackupFileCard(modifier = Modifier.weight(0.46f))
@@ -4036,96 +4509,129 @@ private fun RestoreDataPanel(
 @Composable
 private fun KategoriManagementPanel(
     uiState: PengaturanUiState,
-    viewModel: PengaturanViewModel
+    viewModel: PengaturanViewModel,
+    isPortrait: Boolean
 ) {
+    val isCompact = !isPortrait
     var editingKategori by remember { mutableStateOf<Kategori?>(null) }
     var deletingKategori by remember { mutableStateOf<Kategori?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        QiloElevatedCard {
+    @Composable
+    fun AddKategoriCard(modifier: Modifier = Modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.Category,
                 title = "Manajemen Kategori Menu",
-                subtitle = "Urutan kategori otomatis diterapkan pada filter chip di layar Kasir & Menu."
+                subtitle = "Urutan kategori otomatis diterapkan pada filter chip di layar Kasir & Menu.",
+                compact = isCompact
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
+            if (isCompact) {
+                QiloSettingsTextField(
                     value = uiState.newKategoriInput,
                     onValueChange = viewModel::onNewKategoriInputChange,
+                    isCompact = true,
                     label = { Text("Nama Kategori Baru") },
                     placeholder = { Text("Misal: Snack, Pastry, Manual Brew") },
                     singleLine = true,
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .testTag("new_kategori_input")
                 )
-                Button(
+                QiloSettingsSaveButton(
+                    text = "Tambah",
                     onClick = viewModel::addKategori,
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-                    modifier = Modifier
-                        .height(54.dp)
-                        .testTag("add_kategori_button")
+                    isCompact = true,
+                    containerColor = SageGreen,
+                    icon = Icons.Filled.Add,
+                    modifier = Modifier.testTag("add_kategori_button")
+                )
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Tambah", fontWeight = FontWeight.Bold)
+                    QiloSettingsTextField(
+                        value = uiState.newKategoriInput,
+                        onValueChange = viewModel::onNewKategoriInputChange,
+                        isCompact = false,
+                        label = { Text("Nama Kategori Baru") },
+                        placeholder = { Text("Misal: Snack, Pastry, Manual Brew") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("new_kategori_input")
+                    )
+                    Button(
+                        onClick = viewModel::addKategori,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                        modifier = Modifier
+                            .height(54.dp)
+                            .testTag("add_kategori_button")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Tambah", fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
+    }
 
+    @Composable
+    fun KategoriListCard(modifier: Modifier = Modifier) {
         Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(if (isCompact) 12.dp else 16.dp),
             colors = CardDefaults.cardColors(containerColor = CanvasWhite),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
+            elevation = CardDefaults.cardElevation(defaultElevation = if (isCompact) 0.5.dp else 1.dp),
+            modifier = modifier.fillMaxWidth()
         ) {
             if (uiState.kategoriList.isEmpty()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Belum ada kategori menu.", color = TextSecondaryMocha)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Belum ada kategori menu.", color = TextSecondaryMocha, fontSize = if (isCompact) 12.sp else 14.sp)
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(if (isCompact) 10.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(uiState.kategoriList, key = { _, kat -> kat.id }) { index, kategori ->
                         Surface(
                             color = SubtleGrayBg,
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .heightIn(min = if (isCompact) 42.dp else 54.dp)
+                                    .padding(
+                                        horizontal = if (isCompact) 10.dp else 12.dp,
+                                        vertical = if (isCompact) 5.dp else 10.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                             ) {
                                 Surface(
                                     color = CaramelContainer,
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.size(34.dp)
+                                    shape = RoundedCornerShape(if (isCompact) 7.dp else 10.dp),
+                                    modifier = Modifier.size(if (isCompact) 26.dp else 34.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Text(
                                             text = "${index + 1}",
                                             fontFamily = JetBrainsMonoFamily,
                                             fontWeight = FontWeight.Bold,
+                                            fontSize = if (isCompact) 11.5.sp else 13.sp,
                                             color = EspressoDark
                                         )
                                     }
@@ -4133,53 +4639,59 @@ private fun KategoriManagementPanel(
 
                                 Text(
                                     text = kategori.nama,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    fontSize = if (isCompact) 12.5.sp else 14.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = EspressoDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
 
                                 IconButton(
                                     onClick = { viewModel.moveKategoriUp(index) },
                                     enabled = index > 0,
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.KeyboardArrowUp,
                                         contentDescription = "Naikkan urutan",
-                                        tint = if (index > 0) EspressoDark else TextSecondaryMocha.copy(alpha = 0.35f)
+                                        tint = if (index > 0) EspressoDark else TextSecondaryMocha.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                                     )
                                 }
                                 IconButton(
                                     onClick = { viewModel.moveKategoriDown(index) },
                                     enabled = index < uiState.kategoriList.lastIndex,
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.KeyboardArrowDown,
                                         contentDescription = "Turunkan urutan",
-                                        tint = if (index < uiState.kategoriList.lastIndex) EspressoDark else TextSecondaryMocha.copy(alpha = 0.35f)
+                                        tint = if (index < uiState.kategoriList.lastIndex) EspressoDark else TextSecondaryMocha.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                                     )
                                 }
                                 IconButton(
                                     onClick = { editingKategori = kategori },
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Edit,
                                         contentDescription = "Edit kategori",
-                                        tint = CaramelAccent
+                                        tint = CaramelAccent,
+                                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                                     )
                                 }
                                 IconButton(
                                     onClick = { deletingKategori = kategori },
                                     enabled = uiState.kategoriList.size > 1,
-                                    modifier = Modifier.size(44.dp)
+                                    modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Delete,
                                         contentDescription = "Hapus kategori",
-                                        tint = if (uiState.kategoriList.size > 1) TerracottaRed else TextSecondaryMocha.copy(alpha = 0.35f)
+                                        tint = if (uiState.kategoriList.size > 1) TerracottaRed else TextSecondaryMocha.copy(alpha = 0.35f),
+                                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                                     )
                                 }
                             }
@@ -4187,6 +4699,41 @@ private fun KategoriManagementPanel(
                     }
                 }
             }
+        }
+    }
+
+    if (isPortrait) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            AddKategoriCard()
+            KategoriListCard(modifier = Modifier.weight(1f))
+        }
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(0.38f)
+                    .fillMaxHeight()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AddKategoriCard()
+            }
+            KategoriListCard(
+                modifier = Modifier
+                    .weight(0.62f)
+                    .fillMaxHeight()
+            )
         }
     }
 
@@ -4254,6 +4801,7 @@ private fun StrukSettingsPanel(
     isPortrait: Boolean
 ) {
     val context = LocalContext.current
+    val isCompact = !isPortrait
     val launchImagePicker = rememberSafeImagePickerLauncher(
         onImageSelected = { uri -> viewModel.saveLogoFromUri(context, uri) },
         onLaunchError = viewModel::showFeedback
@@ -4340,15 +4888,15 @@ private fun StrukSettingsPanel(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(
                 modifier = Modifier
                     .weight(0.55f)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 StrukFormContent(
                     uiState = uiState,
@@ -4359,6 +4907,7 @@ private fun StrukSettingsPanel(
             }
 
             QiloElevatedCard(
+                compact = isCompact,
                 modifier = Modifier
                     .weight(0.45f)
                     .fillMaxHeight()
@@ -4366,7 +4915,8 @@ private fun StrukSettingsPanel(
                 QiloCardHeader(
                     icon = Icons.Outlined.ReceiptLong,
                     title = "Live Preview Struk",
-                    subtitle = "Pratinjau langsung hasil cetak thermal 58mm"
+                    subtitle = "Pratinjau langsung hasil cetak thermal 58mm",
+                    compact = isCompact
                 )
                 Column(
                     modifier = Modifier
@@ -4393,26 +4943,29 @@ private fun StrukFormContent(
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
+    val isCompact = isWide
     val logoBitmap = remember(p.logoPath) {
         decodeLogoImageBitmapSafely(p.logoPath)
     }
 
-    QiloElevatedCard {
+    QiloElevatedCard(compact = isCompact) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isCompact) 42.dp else 48.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Tampilkan Logo di Struk",
-                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = if (isCompact) 13.sp else 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = EspressoDark
                 )
                 Text(
                     text = "Disimpan di penyimpanan internal aplikasi",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     color = TextSecondaryMocha
                 )
             }
@@ -4427,13 +4980,13 @@ private fun StrukFormContent(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Surface(
                 color = SubtleGrayBg,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.size(64.dp)
+                modifier = Modifier.size(if (isCompact) 52.dp else 64.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (logoBitmap != null) {
@@ -4449,7 +5002,8 @@ private fun StrukFormContent(
                         Icon(
                             imageVector = Icons.Filled.Image,
                             contentDescription = null,
-                            tint = TextSecondaryMocha.copy(alpha = 0.5f)
+                            tint = TextSecondaryMocha.copy(alpha = 0.5f),
+                            modifier = Modifier.size(if (isCompact) 20.dp else 24.dp)
                         )
                     }
                 }
@@ -4458,22 +5012,30 @@ private fun StrukFormContent(
             OutlinedButton(
                 onClick = onPickLogo,
                 enabled = !uiState.isSavingLogo,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
+                contentPadding = PaddingValues(horizontal = if (isCompact) 12.dp else 16.dp, vertical = 0.dp),
                 modifier = Modifier
-                    .height(48.dp)
+                    .height(if (isCompact) 32.dp else 48.dp)
                     .testTag("pick_logo_button")
             ) {
                 if (uiState.isSavingLogo) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(if (isCompact) 14.dp else 16.dp),
                         strokeWidth = 2.dp
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Memproses...")
+                    Text("Memproses...", fontSize = if (isCompact) 11.5.sp else 13.sp)
                 } else {
-                    Icon(Icons.Filled.Image, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Filled.Image,
+                        contentDescription = null,
+                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (logoBitmap == null) "Pilih Logo" else "Ganti Logo")
+                    Text(
+                        text = if (logoBitmap == null) "Pilih Logo" else "Ganti Logo",
+                        fontSize = if (isCompact) 11.5.sp else 13.sp
+                    )
                 }
             }
 
@@ -4481,29 +5043,36 @@ private fun StrukFormContent(
                 IconButton(
                     onClick = { viewModel.removeLogo(context) },
                     enabled = !uiState.isSavingLogo,
-                    modifier = Modifier.size(48.dp)
+                    modifier = Modifier.size(if (isCompact) 34.dp else 48.dp)
                 ) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Hapus Logo", tint = TerracottaRed)
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Hapus Logo",
+                        tint = TerracottaRed,
+                        modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
+                    )
                 }
             }
         }
     }
 
-    QiloElevatedCard {
+    QiloElevatedCard(compact = isCompact) {
         QiloCardHeader(
             icon = Icons.Outlined.ReceiptLong,
             title = "Teks Header & Footer Struk",
-            subtitle = "Informasi toko yang tercetak pada setiap transaksi"
+            subtitle = "Informasi toko yang tercetak pada setiap transaksi",
+            compact = isCompact
         )
 
         if (isWide) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = p.namaToko,
                     onValueChange = viewModel::onNamaTokoChange,
+                    isCompact = true,
                     label = { Text("Nama Coffee Shop") },
                     singleLine = true,
                     modifier = Modifier
@@ -4511,9 +5080,10 @@ private fun StrukFormContent(
                         .testTag("settings_store_name_input")
                 )
 
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = p.headerTambahan,
                     onValueChange = viewModel::onHeaderTambahanChange,
+                    isCompact = true,
                     label = { Text("Header Tambahan (Opsional)") },
                     singleLine = true,
                     modifier = Modifier
@@ -4522,9 +5092,10 @@ private fun StrukFormContent(
                 )
             }
         } else {
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = p.namaToko,
                 onValueChange = viewModel::onNamaTokoChange,
+                isCompact = false,
                 label = { Text("Nama Coffee Shop") },
                 singleLine = true,
                 modifier = Modifier
@@ -4532,9 +5103,10 @@ private fun StrukFormContent(
                     .testTag("settings_store_name_input")
             )
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = p.headerTambahan,
                 onValueChange = viewModel::onHeaderTambahanChange,
+                isCompact = false,
                 label = { Text("Header Tambahan (Opsional)") },
                 singleLine = true,
                 modifier = Modifier
@@ -4543,10 +5115,12 @@ private fun StrukFormContent(
             )
         }
 
-        OutlinedTextField(
+        QiloSettingsTextField(
             value = p.alamatDanTelepon,
             onValueChange = viewModel::onAlamatChange,
+            isCompact = isCompact,
             label = { Text("Alamat / Nomor Telepon") },
+            singleLine = false,
             minLines = 2,
             maxLines = 3,
             modifier = Modifier
@@ -4554,10 +5128,12 @@ private fun StrukFormContent(
                 .testTag("settings_store_address_input")
         )
 
-        OutlinedTextField(
+        QiloSettingsTextField(
             value = p.footerStruk,
             onValueChange = viewModel::onFooterStrukChange,
+            isCompact = isCompact,
             label = { Text("Footer / Catatan Bawah Struk") },
+            singleLine = false,
             minLines = 2,
             maxLines = 4,
             modifier = Modifier
@@ -4565,20 +5141,14 @@ private fun StrukFormContent(
                 .testTag("settings_store_footer_input")
         )
 
-        Button(
+        QiloSettingsSaveButton(
+            text = "Simpan Pengaturan Struk",
             onClick = viewModel::saveStrukSettingsNow,
+            isCompact = isCompact,
             enabled = !uiState.isSavingStruk,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("save_struk_settings_button")
-        ) {
-            Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Simpan Pengaturan Struk", fontWeight = FontWeight.Bold)
-        }
+            containerColor = SageGreen,
+            modifier = Modifier.testTag("save_struk_settings_button")
+        )
     }
 }
 
@@ -4599,6 +5169,7 @@ private fun PembayaranPajakPanel(
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
+    val isCompact = !isPortrait
     val launchQrisPicker = rememberSafeImagePickerLauncher(
         onImageSelected = { uri -> viewModel.saveQrisFromUri(context, uri) },
         onLaunchError = viewModel::showFeedback
@@ -4653,18 +5224,19 @@ private fun PembayaranPajakPanel(
 
     @Composable
     fun TaxServiceCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.ReceiptLong,
                 title = "Persentase Biaya Tambahan",
-                subtitle = "Diterapkan otomatis pada perhitungan checkout kasir"
+                subtitle = "Diterapkan otomatis pada perhitungan checkout kasir",
+                compact = isCompact
             )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 12.dp)
             ) {
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = serviceText,
                     onValueChange = { raw ->
                         val clean = sanitizePercentInput(raw)
@@ -4672,6 +5244,7 @@ private fun PembayaranPajakPanel(
                         val parsed = clean.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
                         viewModel.onServiceChargePersenChange(parsed)
                     },
+                    isCompact = isCompact,
                     label = { Text("Service Charge (%)") },
                     placeholder = { Text("0") },
                     suffix = { Text("%", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
@@ -4682,7 +5255,7 @@ private fun PembayaranPajakPanel(
                         .testTag("service_charge_persen_input")
                 )
 
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = pajakText,
                     onValueChange = { raw ->
                         val clean = sanitizePercentInput(raw)
@@ -4690,6 +5263,7 @@ private fun PembayaranPajakPanel(
                         val parsed = clean.toDoubleOrNull()?.coerceIn(0.0, 100.0) ?: 0.0
                         viewModel.onPajakPersenChange(parsed)
                     },
+                    isCompact = isCompact,
                     label = { Text("Pajak / PB1 (%)") },
                     placeholder = { Text("0") },
                     suffix = { Text("%", fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Bold) },
@@ -4703,17 +5277,17 @@ private fun PembayaranPajakPanel(
 
             Surface(
                 color = SubtleGrayBg,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.padding(if (isCompact) 10.dp else 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Text(
                         text = "Simulasi Tagihan Rp 100.000",
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = EmeraldDeep
                     )
@@ -4721,33 +5295,33 @@ private fun PembayaranPajakPanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Subtotal", fontSize = 12.sp, color = InkMuted)
-                        Text(CurrencyFormatter.formatRupiah(sampleBase), fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = InkDark)
+                        Text("Subtotal", fontSize = if (isCompact) 11.sp else 12.sp, color = InkMuted)
+                        Text(CurrencyFormatter.formatRupiah(sampleBase), fontFamily = JetBrainsMonoFamily, fontSize = if (isCompact) 11.sp else 12.sp, color = InkDark)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Service (${formatPercentDisplay(servicePct)}%)", fontSize = 12.sp, color = InkMuted)
-                        Text(CurrencyFormatter.formatRupiah(sampleService), fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = InkDark)
+                        Text("Service (${formatPercentDisplay(servicePct)}%)", fontSize = if (isCompact) 11.sp else 12.sp, color = InkMuted)
+                        Text(CurrencyFormatter.formatRupiah(sampleService), fontFamily = JetBrainsMonoFamily, fontSize = if (isCompact) 11.sp else 12.sp, color = InkDark)
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Pajak (${formatPercentDisplay(pajakPct)}%)", fontSize = 12.sp, color = InkMuted)
-                        Text(CurrencyFormatter.formatRupiah(samplePajak), fontFamily = JetBrainsMonoFamily, fontSize = 12.sp, color = InkDark)
+                        Text("Pajak (${formatPercentDisplay(pajakPct)}%)", fontSize = if (isCompact) 11.sp else 12.sp, color = InkMuted)
+                        Text(CurrencyFormatter.formatRupiah(samplePajak), fontFamily = JetBrainsMonoFamily, fontSize = if (isCompact) 11.sp else 12.sp, color = InkDark)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 2.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Total Tagihan", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = InkDark)
+                        Text("Total Tagihan", fontSize = if (isCompact) 12.sp else 13.sp, fontWeight = FontWeight.Bold, color = InkDark)
                         Text(
                             CurrencyFormatter.formatRupiah(sampleTotal),
                             fontFamily = JetBrainsMonoFamily,
-                            fontSize = 13.sp,
+                            fontSize = if (isCompact) 12.sp else 13.sp,
                             fontWeight = FontWeight.Bold,
                             color = EmeraldPrimary
                         )
@@ -4755,20 +5329,13 @@ private fun PembayaranPajakPanel(
                 }
             }
 
-            Button(
+            QiloSettingsSaveButton(
+                text = "Simpan Pajak & Service",
                 onClick = viewModel::saveStrukSettingsNow,
+                isCompact = isCompact,
                 enabled = !uiState.isSavingStruk,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("save_tax_service_button")
-            ) {
-                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Simpan Pajak & Service", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.testTag("save_tax_service_button")
+            )
         }
     }
 
@@ -4801,20 +5368,24 @@ private fun PembayaranPajakPanel(
             else -> InkMuted
         }
 
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.QrCode2,
                 title = "QRIS Statis & Konversi Dinamis",
-                subtitle = "Unggah gambar QRIS agar nominal terisi otomatis saat checkout"
+                subtitle = "Unggah gambar QRIS agar nominal terisi otomatis saat checkout",
+                compact = isCompact
             )
 
             Surface(
                 color = statusContainerColor,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(
+                        horizontal = if (isCompact) 10.dp else 12.dp,
+                        vertical = if (isCompact) 6.dp else 8.dp
+                    ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -4822,12 +5393,12 @@ private fun PembayaranPajakPanel(
                         imageVector = if (isDynamicActive) Icons.Filled.CheckCircle else Icons.Outlined.QrCode2,
                         contentDescription = null,
                         tint = statusContentColor,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = statusText,
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.5.sp else 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = statusContentColor
                         )
@@ -4838,7 +5409,7 @@ private fun PembayaranPajakPanel(
                         if (merchantDesc.isNotBlank()) {
                             Text(
                                 text = merchantDesc,
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = InkDark,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -4850,17 +5421,20 @@ private fun PembayaranPajakPanel(
 
             Surface(
                 color = if (previewBitmap != null) CanvasWhite else SubtleGrayBg,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 250.dp)
+                    .heightIn(
+                        min = if (isCompact) 130.dp else 180.dp,
+                        max = if (isCompact) 165.dp else 250.dp
+                    )
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp)
+                        .padding(if (isCompact) 8.dp else 12.dp)
                 ) {
                     if (previewBitmap != null) {
                         Image(
@@ -4869,22 +5443,25 @@ private fun PembayaranPajakPanel(
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 150.dp, max = 220.dp)
+                                .heightIn(
+                                    min = if (isCompact) 110.dp else 150.dp,
+                                    max = if (isCompact) 145.dp else 220.dp
+                                )
                         )
                     } else {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.QrCode2,
                                 contentDescription = null,
                                 tint = InkMuted,
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(if (isCompact) 34.dp else 44.dp)
                             )
                             Text(
                                 text = "Belum ada gambar QRIS",
-                                fontSize = 13.sp,
+                                fontSize = if (isCompact) 11.5.sp else 13.sp,
                                 color = InkMuted,
                                 fontWeight = FontWeight.Medium
                             )
@@ -4901,23 +5478,32 @@ private fun PembayaranPajakPanel(
                 OutlinedButton(
                     onClick = launchQrisPicker,
                     enabled = !uiState.isSavingQris,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
+                    contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 16.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 48.dp)
+                        .height(if (isCompact) 34.dp else 48.dp)
                         .testTag("pick_qris_button")
                 ) {
                     if (uiState.isSavingQris) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(if (isCompact) 14.dp else 16.dp),
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Membaca QR...")
+                        Text("Membaca QR...", fontSize = if (isCompact) 11.5.sp else 13.sp)
                     } else {
-                        Icon(Icons.Outlined.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Outlined.QrCode2,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (previewBitmap == null) "Upload & Baca QRIS" else "Ganti Gambar QRIS")
+                        Text(
+                            text = if (previewBitmap == null) "Upload & Baca QRIS" else "Ganti Gambar QRIS",
+                            fontSize = if (isCompact) 11.5.sp else 13.sp,
+                            maxLines = 1
+                        )
                     }
                 }
 
@@ -4925,11 +5511,17 @@ private fun PembayaranPajakPanel(
                     TextButton(
                         onClick = { viewModel.removeQris(context) },
                         enabled = !uiState.isSavingQris,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
+                            .height(if (isCompact) 34.dp else 48.dp)
                             .testTag("remove_qris_button")
                     ) {
-                        Text("Hapus", color = TerracottaRed, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = "Hapus",
+                            color = TerracottaRed,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = if (isCompact) 11.5.sp else 13.sp
+                        )
                     }
                 }
             }
@@ -4940,8 +5532,8 @@ private fun PembayaranPajakPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             QrisCard()
@@ -4949,11 +5541,11 @@ private fun PembayaranPajakPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
-                QrisCard(modifier = Modifier.weight(0.48f))
-                TaxServiceCard(modifier = Modifier.weight(0.52f))
+                QrisCard(modifier = Modifier.weight(0.46f))
+                TaxServiceCard(modifier = Modifier.weight(0.54f))
             }
         }
     }
@@ -4967,6 +5559,7 @@ private fun DevicePrinterPanel(
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
+    val isCompact = !isPortrait
 
     var hasBtPermission by remember { mutableStateOf(BluetoothPrinterHelper.hasBluetoothPermission(context)) }
     var pairedPrinters by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
@@ -5002,41 +5595,45 @@ private fun DevicePrinterPanel(
 
     @Composable
     fun ActivePrinterCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.Print,
                 title = "Printer Thermal Bluetooth Default (58mm)",
-                subtitle = "PERANGKAT AKTIF"
+                subtitle = "PERANGKAT AKTIF",
+                compact = isCompact
             )
 
             Surface(
                 color = SubtleGrayBg,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier.padding(if (isCompact) 10.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (p.defaultPrinterName.isNotBlank()) p.defaultPrinterName else "Belum ada data perangkat aktif",
-                            style = MaterialTheme.typography.bodyMedium,
+                            fontSize = if (isCompact) 12.5.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = EspressoDark
                         )
                         Text(
                             text = if (p.defaultPrinterAddress.isNotBlank()) p.defaultPrinterAddress else "Ketuk Pilih Printer untuk menyambungkan perangkat ter-pairing",
                             fontFamily = if (p.defaultPrinterAddress.isNotBlank()) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             color = TextSecondaryMocha
                         )
                     }
                     if (p.defaultPrinterAddress.isNotBlank()) {
-                        TextButton(onClick = viewModel::clearDefaultPrinter) {
-                            Text("Hapus", color = TerracottaRed)
+                        TextButton(
+                            onClick = viewModel::clearDefaultPrinter,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Hapus", color = TerracottaRed, fontSize = if (isCompact) 11.5.sp else 13.sp)
                         }
                     }
                 }
@@ -5044,7 +5641,7 @@ private fun DevicePrinterPanel(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = {
@@ -5054,15 +5651,20 @@ private fun DevicePrinterPanel(
                             loadPairedPrinters()
                         }
                     },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 9.dp else 14.dp),
+                    contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 16.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(if (isCompact) 36.dp else 48.dp)
                         .testTag("select_default_printer_button")
                 ) {
-                    Icon(Icons.Filled.Bluetooth, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(
+                        Icons.Filled.Bluetooth,
+                        contentDescription = null,
+                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
+                    )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Pilih Printer", maxLines = 1)
+                    Text("Pilih Printer", maxLines = 1, fontSize = if (isCompact) 12.sp else 14.sp)
                 }
 
                 Button(
@@ -5074,24 +5676,29 @@ private fun DevicePrinterPanel(
                         }
                     },
                     enabled = p.defaultPrinterAddress.isNotBlank() && !uiState.isTestingPrint,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 9.dp else 14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                    contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 16.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(if (isCompact) 36.dp else 48.dp)
                         .testTag("test_print_button")
                 ) {
                     if (uiState.isTestingPrint) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp),
                             color = Color.White,
                             strokeWidth = 2.dp
                         )
                     } else {
-                        Icon(Icons.Filled.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.Print,
+                            contentDescription = null,
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
+                        )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Test Print", maxLines = 1)
+                    Text("Test Print", maxLines = 1, fontSize = if (isCompact) 12.sp else 14.sp)
                 }
             }
         }
@@ -5099,33 +5706,34 @@ private fun DevicePrinterPanel(
 
     @Composable
     fun PairedPrintersListCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Filled.Bluetooth,
                 title = "Perangkat Bluetooth Ter-Pairing",
-                subtitle = "Ketuk salah satu printer untuk menjadikannya default"
+                subtitle = "Ketuk salah satu printer untuk menjadikannya default",
+                compact = isCompact
             )
 
             if (!showPrinterList) {
                 Text(
                     text = "Tekan tombol \"Pilih Printer\" untuk memindai daftar perangkat Bluetooth yang sudah di-pairing pada tablet/HP ini.",
                     color = InkMuted,
-                    fontSize = 13.sp
+                    fontSize = if (isCompact) 11.5.sp else 13.sp
                 )
             } else {
                 if (btStatusMessage != null) {
                     Text(
                         text = btStatusMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = if (isCompact) 11.5.sp else 12.sp,
                         color = TerracottaRed
                     )
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     pairedPrinters.forEach { device ->
                         val isSelected = device.address == p.defaultPrinterAddress
                         Surface(
                             color = if (isSelected) SageGreenContainer else SubtleGrayBg,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                             border = BorderStroke(
                                 1.dp,
                                 if (isSelected) SageGreen else MaterialTheme.colorScheme.outlineVariant
@@ -5135,21 +5743,23 @@ private fun DevicePrinterPanel(
                                 .clickable { viewModel.setDefaultPrinter(device) }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = if (isCompact) 42.dp else 52.dp)
+                                    .padding(horizontal = 10.dp, vertical = if (isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = device.name,
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontSize = if (isCompact) 12.5.sp else 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = EspressoDark
                                     )
                                     Text(
                                         text = device.address,
                                         fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 11.sp,
+                                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                                         color = TextSecondaryMocha
                                     )
                                 }
@@ -5157,7 +5767,8 @@ private fun DevicePrinterPanel(
                                     Icon(
                                         imageVector = Icons.Filled.CheckCircle,
                                         contentDescription = "Terpilih",
-                                        tint = SageGreen
+                                        tint = SageGreen,
+                                        modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                                     )
                                 }
                             }
@@ -5172,8 +5783,8 @@ private fun DevicePrinterPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (isPortrait) {
             ActivePrinterCard()
@@ -5183,7 +5794,7 @@ private fun DevicePrinterPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 ActivePrinterCard(modifier = Modifier.weight(0.52f))
@@ -5200,6 +5811,7 @@ private fun ResetDataPanel(
     isPortrait: Boolean
 ) {
     val context = LocalContext.current
+    val isCompact = !isPortrait
     var showResetTransaksiConfirm by remember { mutableStateOf(false) }
     var showResetAllConfirm by remember { mutableStateOf(false) }
 
@@ -5207,19 +5819,21 @@ private fun ResetDataPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         QiloElevatedCard(
             containerColor = TerracottaContainer.copy(alpha = 0.28f),
-            borderColor = TerracottaRed.copy(alpha = 0.35f)
+            borderColor = TerracottaRed.copy(alpha = 0.35f),
+            compact = isCompact
         ) {
             QiloCardHeader(
                 icon = Icons.Filled.WarningAmber,
                 title = "Pemeliharaan & Reset Data",
                 subtitle = "Tindakan di bawah ini bersifat permanen. Pastikan Anda sudah membuat Backup Database atau mengekspor laporan CSV sebelum menghapus data.",
                 iconBgColor = TerracottaContainer,
-                iconTintColor = TerracottaRed
+                iconTintColor = TerracottaRed,
+                compact = isCompact
             )
 
             if (isPortrait) {
@@ -5259,40 +5873,42 @@ private fun ResetDataPanel(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedButton(
                         onClick = { showResetTransaksiConfirm = true },
                         enabled = !uiState.isResetting,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         border = BorderStroke(1.dp, AmberWarning),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = AmberWarningContainer.copy(alpha = 0.45f),
                             contentColor = EspressoDark
                         ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(36.dp)
                             .testTag("reset_transaksi_button")
                     ) {
-                        Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset Data Transaksi", fontWeight = FontWeight.SemiBold)
+                        Text("Reset Data Transaksi", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
 
                     Button(
                         onClick = { showResetAllConfirm = true },
                         enabled = !uiState.isResetting,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(36.dp)
                             .testTag("reset_database_button")
                     ) {
-                        Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Reset Semua Database", fontWeight = FontWeight.Bold)
+                        Text("Reset Semua Database", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
                 }
             }
@@ -5385,6 +6001,7 @@ private fun KaryawanPinSubMenu(
     isPortrait: Boolean,
     onSelectSubPage: (KaryawanPinSubPage) -> Unit
 ) {
+    val isCompact = !isPortrait
     val hasOwnerPin = uiState.pengaturan.hasOwnerPin()
     val activeKaryawanCount = uiState.karyawanList.count { it.isActive }
 
@@ -5392,10 +6009,10 @@ private fun KaryawanPinSubMenu(
     fun OwnerPinEntryCard(modifier: Modifier = Modifier) {
         Card(
             onClick = { onSelectSubPage(KaryawanPinSubPage.OWNER_PIN) },
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(if (isCompact) 12.dp else 16.dp),
             colors = CardDefaults.cardColors(containerColor = CanvasWhite),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (isCompact) 0.5.dp else 1.dp),
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("submenu_ubah_pin_owner")
@@ -5403,8 +6020,8 @@ private fun KaryawanPinSubMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(if (isCompact) 12.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
             ) {
                 QiloCardHeader(
                     icon = Icons.Outlined.AdminPanelSettings,
@@ -5414,11 +6031,13 @@ private fun KaryawanPinSubMenu(
                     } else {
                         "Nama: ${uiState.pengaturan.resolvedNamaPemilik()} • Buat PIN Pemilik 6 digit"
                     },
+                    compact = isCompact,
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = InkMuted
+                            tint = InkMuted,
+                            modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                         )
                     }
                 )
@@ -5429,9 +6048,9 @@ private fun KaryawanPinSubMenu(
                     Text(
                         text = if (hasOwnerPin) "PIN Pemilik Aktif • Ubah Nama, PIN & Lupa PIN" else "Belum Diatur • Ketuk untuk buat PIN",
                         color = if (hasOwnerPin) EmeraldDeep else InkDark,
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -5442,10 +6061,10 @@ private fun KaryawanPinSubMenu(
     fun KaryawanPinEntryCard(modifier: Modifier = Modifier) {
         Card(
             onClick = { onSelectSubPage(KaryawanPinSubPage.KARYAWAN_PIN) },
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(if (isCompact) 12.dp else 16.dp),
             colors = CardDefaults.cardColors(containerColor = CanvasWhite),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (isCompact) 0.5.dp else 1.dp),
             modifier = modifier
                 .fillMaxWidth()
                 .testTag("submenu_ubah_pin_karyawan")
@@ -5453,18 +6072,20 @@ private fun KaryawanPinSubMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(if (isCompact) 12.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
             ) {
                 QiloCardHeader(
                     icon = Icons.Outlined.Badge,
                     title = "Ubah PIN Karyawan",
                     subtitle = "$activeKaryawanCount kasir aktif • Tambah, ubah PIN & kelola kasir",
+                    compact = isCompact,
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = null,
-                            tint = InkMuted
+                            tint = InkMuted,
+                            modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                         )
                     }
                 )
@@ -5476,9 +6097,9 @@ private fun KaryawanPinSubMenu(
                     Text(
                         text = "${uiState.karyawanList.size} Kasir Terdaftar",
                         color = InkDark,
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
             }
@@ -5489,21 +6110,21 @@ private fun KaryawanPinSubMenu(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 12.dp else 16.dp)
     ) {
         if (!hasOwnerPin) {
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 color = AmberWarningContainer.copy(alpha = 0.75f),
                 border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "PIN Pemilik belum dibuat. Ketuk \"Nama & PIN Pemilik\" di bawah untuk membuat PIN 6 digit sebelum menggunakan Mode Karyawan atau kunci akun.",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     color = InkDark,
-                    modifier = Modifier.padding(14.dp)
+                    modifier = Modifier.padding(if (isCompact) 10.dp else 14.dp)
                 )
             }
         }
@@ -5514,7 +6135,7 @@ private fun KaryawanPinSubMenu(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 OwnerPinEntryCard(modifier = Modifier.weight(1f))
@@ -5533,6 +6154,7 @@ private fun OwnerPinSubPanel(
     showInlineBack: Boolean,
     onBackToSubMenu: () -> Unit
 ) {
+    val isCompact = !isPortrait
     var oldPinInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
@@ -5551,16 +6173,18 @@ private fun OwnerPinSubPanel(
 
     @Composable
     fun OwnerNameCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Filled.Person,
                 title = "Ubah Nama Pemilik",
-                subtitle = "Ditampilkan pada status mode aktif, pilihan akun, kasir, dan laporan shift."
+                subtitle = "Ditampilkan pada status mode aktif, pilihan akun, kasir, dan laporan shift.",
+                compact = isCompact
             )
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = namaPemilikInput,
                 onValueChange = { namaPemilikInput = it },
+                isCompact = isCompact,
                 label = { Text("Nama Pemilik") },
                 placeholder = { Text("Misal: Pemilik / Budi") },
                 singleLine = true,
@@ -5569,42 +6193,37 @@ private fun OwnerPinSubPanel(
                     .testTag("owner_name_input")
             )
 
-            Button(
+            QiloSettingsSaveButton(
+                text = "Simpan Nama Pemilik",
                 onClick = { viewModel.updateNamaPemilik(namaPemilikInput) },
+                isCompact = isCompact,
                 enabled = namaPemilikInput.trim().isNotBlank() &&
                     namaPemilikInput.trim() != uiState.pengaturan.resolvedNamaPemilik(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("save_owner_name_button")
-            ) {
-                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Simpan Nama Pemilik", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.testTag("save_owner_name_button")
+            )
         }
     }
 
     @Composable
     fun OwnerPinCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Filled.Lock,
                 title = if (hasOwnerPin) "Ubah PIN Pemilik (6 Digit)" else "Buat PIN Pemilik (6 Digit)",
                 subtitle = "Digunakan untuk keluar dari Mode Karyawan dan membuka Menu serta Pengaturan.",
                 iconBgColor = AmberWarningContainer,
                 iconTintColor = AmberWarning,
+                compact = isCompact,
                 trailing = {
                     IconButton(
                         onClick = { showOwnerPinText = !showOwnerPinText },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(if (isCompact) 34.dp else 44.dp)
                     ) {
                         Icon(
                             imageVector = if (showOwnerPinText) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                             contentDescription = if (showOwnerPinText) "Sembunyikan PIN" else "Tampilkan PIN",
-                            tint = InkMuted
+                            tint = InkMuted,
+                            modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                         )
                     }
                 }
@@ -5613,28 +6232,28 @@ private fun OwnerPinSubPanel(
             if (!hasOwnerPin) {
                 Surface(
                     color = AmberWarningContainer,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "PIN Pemilik belum dibuat. Masukkan 6 digit PIN Pemilik untuk mengaktifkan penguncian akun dan Mode Karyawan.",
-                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = InkDark,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompact) 6.dp else 8.dp)
                     )
                 }
             } else {
                 Surface(
                     color = MintContainer,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "PIN Pemilik aktif ($currentOwnerPinLength digit). Masukkan PIN Pemilik saat ini jika ingin menggantinya.",
-                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = EmeraldDeep,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = if (isCompact) 6.dp else 8.dp)
                     )
                 }
             }
@@ -5646,9 +6265,10 @@ private fun OwnerPinSubPanel(
             }
 
             if (hasOwnerPin) {
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = oldPinInput,
                     onValueChange = { oldPinInput = it.filter { ch -> ch.isDigit() }.take(currentOwnerPinLength) },
+                    isCompact = isCompact,
                     label = { Text("PIN Pemilik Lama ($currentOwnerPinLength Digit)") },
                     singleLine = true,
                     visualTransformation = pinTransformation,
@@ -5659,9 +6279,10 @@ private fun OwnerPinSubPanel(
                 )
             }
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = newPinInput,
                 onValueChange = { newPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                isCompact = isCompact,
                 label = { Text(if (hasOwnerPin) "PIN Pemilik Baru (6 Digit)" else "Buat PIN Pemilik (6 Digit)") },
                 singleLine = true,
                 visualTransformation = pinTransformation,
@@ -5671,9 +6292,10 @@ private fun OwnerPinSubPanel(
                     .testTag("owner_new_pin_input")
             )
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = confirmPinInput,
                 onValueChange = { confirmPinInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                isCompact = isCompact,
                 label = { Text(if (hasOwnerPin) "Konfirmasi PIN Baru" else "Konfirmasi PIN Pemilik") },
                 singleLine = true,
                 visualTransformation = pinTransformation,
@@ -5691,12 +6313,12 @@ private fun OwnerPinSubPanel(
                 )
                 Text(
                     text = "Pertanyaan Keamanan Lupa PIN (Opsional)",
-                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = if (isCompact) 11.5.sp else 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = EspressoDark
                 )
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     questionSuggestions.forEach { suggestion ->
@@ -5709,16 +6331,17 @@ private fun OwnerPinSubPanel(
                         ) {
                             Text(
                                 text = suggestion,
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = if (selected) EmeraldDeep else InkDark,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = securityQuestionInput,
                     onValueChange = { securityQuestionInput = it },
+                    isCompact = isCompact,
                     label = { Text("Pertanyaan Lupa PIN (Opsional)") },
                     placeholder = { Text("Misal: Nama ibu kandung? / Nama hewan peliharaan?") },
                     singleLine = true,
@@ -5726,9 +6349,10 @@ private fun OwnerPinSubPanel(
                         .fillMaxWidth()
                         .testTag("owner_register_security_question_input")
                 )
-                OutlinedTextField(
+                QiloSettingsTextField(
                     value = securityAnswerInput,
                     onValueChange = { securityAnswerInput = it },
+                    isCompact = isCompact,
                     label = { Text("Jawaban Pertanyaan Lupa PIN") },
                     placeholder = { Text("Jawaban untuk pemulihan PIN") },
                     singleLine = true,
@@ -5738,7 +6362,8 @@ private fun OwnerPinSubPanel(
                 )
             }
 
-            Button(
+            QiloSettingsSaveButton(
+                text = if (hasOwnerPin) "Simpan PIN Pemilik" else "Buat PIN Pemilik",
                 onClick = {
                     if (hasOwnerPin) {
                         viewModel.updateOwnerPin(oldPinInput, newPinInput, confirmPinInput) {
@@ -5760,6 +6385,7 @@ private fun OwnerPinSubPanel(
                         }
                     }
                 },
+                isCompact = isCompact,
                 enabled = if (hasOwnerPin) {
                     oldPinInput.length == currentOwnerPinLength && newPinInput.length == 6 && confirmPinInput.length == 6
                 } else {
@@ -5768,26 +6394,14 @@ private fun OwnerPinSubPanel(
                         ((securityQuestionInput.isBlank() && securityAnswerInput.isBlank()) ||
                             (securityQuestionInput.isNotBlank() && securityAnswerInput.isNotBlank()))
                 },
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("save_owner_pin_button")
-            ) {
-                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = if (hasOwnerPin) "Simpan PIN Pemilik" else "Buat PIN Pemilik",
-                    fontWeight = FontWeight.Bold
-                )
-            }
+                modifier = Modifier.testTag("save_owner_pin_button")
+            )
         }
     }
 
     @Composable
     fun SecurityQuestionCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.AdminPanelSettings,
                 title = "Pertanyaan Keamanan (Lupa PIN)",
@@ -5795,11 +6409,13 @@ private fun OwnerPinSubPanel(
                     "Pertanyaan aktif: \"${uiState.pengaturan.securityQuestion}\""
                 } else {
                     "Belum diatur. Buat pertanyaan keamanan sendiri untuk fitur Lupa PIN di halaman login."
-                }
+                },
+                compact = isCompact
             )
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = securityPinConfirmInput,
                 onValueChange = { securityPinConfirmInput = it.filter { ch -> ch.isDigit() }.take(currentOwnerPinLength) },
+                isCompact = isCompact,
                 label = { Text("PIN Pemilik Saat Ini ($currentOwnerPinLength Digit)") },
                 singleLine = true,
                 visualTransformation = if (showOwnerPinText) VisualTransformation.None else PasswordVisualTransformation(),
@@ -5808,9 +6424,10 @@ private fun OwnerPinSubPanel(
                     .fillMaxWidth()
                     .testTag("security_question_pin_input")
             )
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = securityQuestionInput,
                 onValueChange = { securityQuestionInput = it },
+                isCompact = isCompact,
                 label = { Text("Pertanyaan Lupa PIN") },
                 placeholder = { Text("Misal: Nama ibu kandung? / Hewan peliharaan?") },
                 singleLine = true,
@@ -5818,9 +6435,10 @@ private fun OwnerPinSubPanel(
                     .fillMaxWidth()
                     .testTag("security_question_input")
             )
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = securityAnswerInput,
                 onValueChange = { securityAnswerInput = it },
+                isCompact = isCompact,
                 label = { Text("Jawaban Baru") },
                 placeholder = { Text("Masukkan jawaban pertanyaan") },
                 singleLine = true,
@@ -5828,7 +6446,8 @@ private fun OwnerPinSubPanel(
                     .fillMaxWidth()
                     .testTag("security_answer_input")
             )
-            Button(
+            QiloSettingsSaveButton(
+                text = "Simpan Pertanyaan Lupa PIN",
                 onClick = {
                     viewModel.updateOwnerSecurityQuestion(
                         currentPin = securityPinConfirmInput,
@@ -5839,20 +6458,12 @@ private fun OwnerPinSubPanel(
                         securityAnswerInput = ""
                     }
                 },
+                isCompact = isCompact,
                 enabled = securityPinConfirmInput.length == currentOwnerPinLength &&
                     securityQuestionInput.isNotBlank() &&
                     securityAnswerInput.isNotBlank(),
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("save_security_question_button")
-            ) {
-                Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Simpan Pertanyaan Lupa PIN", fontWeight = FontWeight.Bold)
-            }
+                modifier = Modifier.testTag("save_security_question_button")
+            )
         }
     }
 
@@ -5860,27 +6471,28 @@ private fun OwnerPinSubPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 16.dp)
     ) {
         if (showInlineBack) {
             TextButton(
                 onClick = onBackToSubMenu,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .height(if (isCompact) 32.dp else 48.dp)
                     .testTag("back_to_pin_submenu_button")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = null,
                     tint = EmeraldPrimary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Kembali ke Pilihan Menu PIN",
                     color = EmeraldPrimary,
+                    fontSize = if (isCompact) 12.sp else 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -5898,13 +6510,13 @@ private fun OwnerPinSubPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 if (isOwnerRole || hasOwnerPin) {
                     Column(
                         modifier = Modifier.weight(0.46f),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (isOwnerRole) {
                             OwnerNameCard()
@@ -5930,6 +6542,7 @@ private fun KaryawanPinSubPanel(
     showInlineBack: Boolean,
     onBackToSubMenu: () -> Unit
 ) {
+    val isCompact = !isPortrait
     var newKaryawanNama by remember { mutableStateOf("") }
     var newKaryawanPin by remember { mutableStateOf("") }
     var editPinTarget by remember { mutableStateOf<Karyawan?>(null) }
@@ -5938,16 +6551,18 @@ private fun KaryawanPinSubPanel(
 
     @Composable
     fun AddKaryawanCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Filled.PersonAdd,
                 title = "Tambah Karyawan Baru",
-                subtitle = "Buat akun kasir baru beserta PIN login 4-6 digit."
+                subtitle = "Buat akun kasir baru beserta PIN login 4-6 digit.",
+                compact = isCompact
             )
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = newKaryawanNama,
                 onValueChange = { newKaryawanNama = it },
+                isCompact = isCompact,
                 label = { Text("Nama Karyawan / Kasir") },
                 placeholder = { Text("Misal: Rina, Budi") },
                 singleLine = true,
@@ -5956,9 +6571,10 @@ private fun KaryawanPinSubPanel(
                     .testTag("karyawan_name_input")
             )
 
-            OutlinedTextField(
+            QiloSettingsTextField(
                 value = newKaryawanPin,
                 onValueChange = { newKaryawanPin = it.filter { ch -> ch.isDigit() }.take(6) },
+                isCompact = isCompact,
                 label = { Text("PIN Kasir (4-6 Digit Angka)") },
                 placeholder = { Text("Misal: 1234") },
                 singleLine = true,
@@ -5968,7 +6584,8 @@ private fun KaryawanPinSubPanel(
                     .testTag("karyawan_pin_input")
             )
 
-            Button(
+            QiloSettingsSaveButton(
+                text = "Tambah Karyawan",
                 onClick = {
                     viewModel.addKaryawan(newKaryawanNama, newKaryawanPin)
                     if (newKaryawanNama.isNotBlank() && newKaryawanPin.length in 4..6) {
@@ -5976,41 +6593,36 @@ private fun KaryawanPinSubPanel(
                         newKaryawanPin = ""
                     }
                 },
+                isCompact = isCompact,
                 enabled = newKaryawanNama.isNotBlank() && newKaryawanPin.length in 4..6,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("add_karyawan_button")
-            ) {
-                Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Tambah Karyawan", fontWeight = FontWeight.Bold)
-            }
+                containerColor = SageGreen,
+                icon = Icons.Filled.Add,
+                modifier = Modifier.testTag("add_karyawan_button")
+            )
         }
     }
 
     @Composable
     fun KaryawanListCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Outlined.Badge,
                 title = "Daftar & Ubah PIN Karyawan",
-                subtitle = "Ketuk ikon edit untuk mengubah PIN atau switch untuk menonaktifkan kasir."
+                subtitle = "Ketuk ikon edit untuk mengubah PIN atau switch untuk menonaktifkan kasir.",
+                compact = isCompact
             )
 
             if (uiState.karyawanList.isEmpty()) {
                 Text(
                     text = "Belum ada karyawan terdaftar. Tambahkan nama kasir di sebelah kiri.",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = if (isCompact) 11.5.sp else 12.sp,
                     color = TextSecondaryMocha
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     uiState.karyawanList.forEach { karyawan ->
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                             color = SubtleGrayBg,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
@@ -6018,13 +6630,17 @@ private fun KaryawanPinSubPanel(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    .heightIn(min = if (isCompact) 42.dp else 54.dp)
+                                    .padding(
+                                        horizontal = if (isCompact) 10.dp else 12.dp,
+                                        vertical = if (isCompact) 6.dp else 10.dp
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(if (isCompact) 28.dp else 36.dp)
                                         .clip(CircleShape)
                                         .background(if (karyawan.isActive) MintContainer else BorderLight),
                                     contentAlignment = Alignment.Center
@@ -6033,14 +6649,14 @@ private fun KaryawanPinSubPanel(
                                         imageVector = Icons.Filled.Person,
                                         contentDescription = null,
                                         tint = if (karyawan.isActive) EmeraldDeep else InkMuted,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                                     )
                                 }
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = karyawan.nama,
-                                        style = MaterialTheme.typography.titleSmall,
+                                        fontSize = if (isCompact) 12.5.sp else 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = EspressoDark,
                                         maxLines = 1,
@@ -6049,7 +6665,7 @@ private fun KaryawanPinSubPanel(
                                     Text(
                                         text = "PIN: ${karyawan.pin} • ${if (karyawan.isActive) "Aktif" else "Nonaktif"}",
                                         fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 11.sp,
+                                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                                         color = if (karyawan.isActive) EmeraldPrimary else InkMuted
                                     )
                                 }
@@ -6060,13 +6676,14 @@ private fun KaryawanPinSubPanel(
                                         editPinInput = karyawan.pin
                                     },
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(if (isCompact) 32.dp else 44.dp)
                                         .testTag("edit_karyawan_pin_${karyawan.id}")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Edit,
                                         contentDescription = "Ubah PIN ${karyawan.nama}",
-                                        tint = EmeraldPrimary
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                                     )
                                 }
 
@@ -6082,13 +6699,14 @@ private fun KaryawanPinSubPanel(
                                 IconButton(
                                     onClick = { deleteKaryawanTarget = karyawan },
                                     modifier = Modifier
-                                        .size(44.dp)
+                                        .size(if (isCompact) 32.dp else 44.dp)
                                         .testTag("delete_karyawan_${karyawan.id}")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Delete,
                                         contentDescription = "Hapus ${karyawan.nama}",
-                                        tint = TerracottaRed
+                                        tint = TerracottaRed,
+                                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                                     )
                                 }
                             }
@@ -6103,27 +6721,28 @@ private fun KaryawanPinSubPanel(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(if (isCompact) 12.dp else 20.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 16.dp)
     ) {
         if (showInlineBack) {
             TextButton(
                 onClick = onBackToSubMenu,
-                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .height(if (isCompact) 32.dp else 48.dp)
                     .testTag("back_to_pin_submenu_button")
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = null,
                     tint = EmeraldPrimary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Kembali ke Pilihan Menu PIN",
                     color = EmeraldPrimary,
+                    fontSize = if (isCompact) 12.sp else 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -6135,7 +6754,7 @@ private fun KaryawanPinSubPanel(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 AddKaryawanCard(modifier = Modifier.weight(0.42f))

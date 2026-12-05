@@ -95,6 +95,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -935,12 +936,15 @@ fun KopiKasirPosApp(
         onBerandaStatusBarActive(isBerandaScreenActive)
     }
 
+    val configuration = LocalConfiguration.current
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(CanvasWhite)
     ) {
-        val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+        val isTabletLandscapeWidth = configuration.screenWidthDp >= 840 && maxWidth >= 600.dp
+        val isPortrait = if (isTabletLandscapeWidth) false else (maxHeight > maxWidth || maxWidth < 600.dp)
 
         if (isPortrait) {
             if (showSettingsScreen && !isKaryawanMode) {
@@ -1024,157 +1028,105 @@ fun KopiKasirPosApp(
                 }
             }
         } else {
-            // MODE LANDSCAPE: NavigationRail Ramping di Kiri + Badge Mode + Split View
+            // MODE LANDSCAPE: NavigationRail Ramping (58.dp) di Kiri + Badge Mode + Split View
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             ) {
-                NavigationRail(
-                    containerColor = CanvasWhite,
+                Surface(
+                    color = CanvasWhite,
                     contentColor = InkDark,
-                    windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top),
-                    header = {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_kopikasir_icon),
-                                contentDescription = "Logo Qilo",
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Surface(
-                                onClick = ::onOpenModeBadge,
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isKaryawanMode) AmberWarning.copy(alpha = 0.5f) else EmeraldPrimary.copy(alpha = 0.35f)
-                                ),
-                                modifier = Modifier
-                                    .widthIn(min = 58.dp, max = 66.dp)
-                                    .heightIn(min = 48.dp)
-                                    .padding(horizontal = 4.dp)
-                                    .testTag("nav_mode_switch_button")
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 5.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
-                                        contentDescription = "Ganti Mode Akses: $roleLabel",
-                                        tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = roleLabel,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
-                    },
                     modifier = Modifier
-                        .width(74.dp)
+                        .width(58.dp)
                         .fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 ) {
                     Column(
                         modifier = Modifier
-                            .fillMaxHeight()
+                            .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.Top),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.img_kopikasir_icon),
+                            contentDescription = "Logo Qilo",
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                        )
+
+                        Surface(
+                            onClick = ::onOpenModeBadge,
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isKaryawanMode) AmberWarning.copy(alpha = 0.5f) else EmeraldPrimary.copy(alpha = 0.35f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 36.dp)
+                                .testTag("nav_mode_switch_button")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isKaryawanMode) Icons.Filled.Person else Icons.Outlined.VerifiedUser,
+                                    contentDescription = "Ganti Mode Akses: $roleLabel",
+                                    tint = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = roleLabel,
+                                    fontSize = 8.5.sp,
+                                    lineHeight = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isKaryawanMode) AmberWarning else EmeraldDeep,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = BorderLight,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.dp)
+                        )
+
                         PosNavTab.entries.forEach { tab ->
                             val isPinTabLocked = isPinLocked(tab)
                             val isLocked = isTabLocked(tab)
                             val isSelected = !showSettingsScreen && selectedTab == tab && !isLocked
-                            NavigationRailItem(
+                            val iconTint = when {
+                                isLocked -> InkMuted.copy(alpha = 0.55f)
+                                isSelected -> EmeraldDeep
+                                else -> InkMuted
+                            }
+                            CompactTabletRailItem(
                                 selected = isSelected,
                                 onClick = { onTabClick(tab) },
+                                label = tab.label,
+                                isLocked = isLocked,
+                                badgeCount = if (tab == PosNavTab.KASIR) totalCartQty else 0,
                                 icon = {
-                                    val iconTint = when {
-                                        isLocked -> InkMuted.copy(alpha = 0.55f)
-                                        isSelected -> EmeraldDeep
-                                        else -> InkMuted
-                                    }
-                                    val iconContent: @Composable () -> Unit = {
-                                        Icon(
-                                            imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
-                                            contentDescription = when {
-                                                isPinTabLocked -> "${tab.label} (Terkunci PIN Pemilik)"
-                                                isLocked -> "${tab.label} (Terkunci - Buka Shift Dahulu)"
-                                                else -> tab.label
-                                            },
-                                            tint = iconTint,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    when {
-                                        isLocked -> {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
-                                                        Icon(
-                                                            imageVector = Icons.Filled.Lock,
-                                                            contentDescription = "Terkunci",
-                                                            modifier = Modifier.size(9.dp)
-                                                        )
-                                                    }
-                                                }
-                                            ) {
-                                                iconContent()
-                                            }
-                                        }
-                                        tab == PosNavTab.KASIR && totalCartQty > 0 -> {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge(containerColor = EmeraldPrimary, contentColor = Color.White) {
-                                                        Text("$totalCartQty")
-                                                    }
-                                                }
-                                            ) {
-                                                iconContent()
-                                            }
-                                        }
-                                        else -> iconContent()
-                                    }
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = when {
-                                            isLocked -> InkMuted.copy(alpha = 0.6f)
-                                            isSelected -> EmeraldPrimary
-                                            else -> InkMuted
+                                    Icon(
+                                        imageVector = if (isSelected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = when {
+                                            isPinTabLocked -> "${tab.label} (Terkunci PIN Pemilik)"
+                                            isLocked -> "${tab.label} (Terkunci - Buka Shift Dahulu)"
+                                            else -> tab.label
                                         },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        tint = iconTint,
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 },
-                                alwaysShowLabel = true,
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = EmeraldDeep,
-                                    selectedTextColor = EmeraldPrimary,
-                                    indicatorColor = MintIndicator,
-                                    unselectedIconColor = InkMuted,
-                                    unselectedTextColor = InkMuted
-                                ),
                                 modifier = Modifier.testTag("nav_${tab.name}")
                             )
                         }
@@ -1182,51 +1134,35 @@ fun KopiKasirPosApp(
                         if (selectedTab == PosNavTab.BERANDA && !isKaryawanMode) {
                             HorizontalDivider(
                                 color = BorderLight,
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
 
-                            NavigationRailItem(
+                            CompactTabletRailItem(
                                 selected = showSettingsScreen,
                                 onClick = ::onSettingsClick,
+                                label = "Setelan",
+                                isLocked = false,
+                                badgeCount = 0,
                                 icon = {
                                     Icon(
                                         imageVector = if (showSettingsScreen) Icons.Filled.Settings else Icons.Outlined.Settings,
                                         contentDescription = "Pengaturan",
                                         tint = if (showSettingsScreen) EmeraldDeep else InkMuted,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 },
-                                label = {
-                                    Text(
-                                        text = "Setelan",
-                                        fontSize = 10.sp,
-                                        fontWeight = if (showSettingsScreen) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (showSettingsScreen) EmeraldPrimary else InkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                alwaysShowLabel = true,
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = EmeraldDeep,
-                                    selectedTextColor = EmeraldPrimary,
-                                    indicatorColor = MintIndicator,
-                                    unselectedIconColor = InkMuted,
-                                    unselectedTextColor = InkMuted
-                                ),
                                 modifier = Modifier.testTag("nav_PENGATURAN")
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.weight(1f, fill = true))
                         Text(
                             text = "POS",
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
+                            fontSize = 8.5.sp,
                             color = EmeraldPrimary.copy(alpha = 0.75f),
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 8.dp)
+                            modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
                 }
@@ -1717,6 +1653,82 @@ private fun QiloSideNavItem(
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun CompactTabletRailItem(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: String,
+    isLocked: Boolean,
+    badgeCount: Int,
+    icon: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(40.dp)
+                .height(24.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(if (selected) MintIndicator else Color.Transparent),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                isLocked -> {
+                    BadgedBox(
+                        badge = {
+                            Badge(containerColor = AmberWarningContainer, contentColor = AmberWarning) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Terkunci",
+                                    modifier = Modifier.size(8.dp)
+                                )
+                            }
+                        }
+                    ) {
+                        icon()
+                    }
+                }
+                badgeCount > 0 -> {
+                    BadgedBox(
+                        badge = {
+                            Badge(containerColor = EmeraldPrimary, contentColor = Color.White) {
+                                Text("$badgeCount", fontSize = 9.sp)
+                            }
+                        }
+                    ) {
+                        icon()
+                    }
+                }
+                else -> icon()
+            }
+        }
+        Spacer(modifier = Modifier.height(1.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            lineHeight = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = when {
+                isLocked -> InkMuted.copy(alpha = 0.6f)
+                selected -> EmeraldPrimary
+                else -> InkMuted
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
         )
     }
 }

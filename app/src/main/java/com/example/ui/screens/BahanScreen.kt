@@ -91,9 +91,11 @@ import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.Menu
 import com.example.ui.components.CenteredMaxWidthContainer
 import com.example.ui.components.NegativeStockWarningCard
+import com.example.ui.components.QiloCompactTextField
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -142,7 +144,7 @@ fun BahanScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
 
         if (isPortrait) {
             BackHandler(enabled = !uiState.isKaryawanMode && portraitShowForm) {
@@ -207,7 +209,8 @@ fun BahanScreen(
                     isKaryawanMode = uiState.isKaryawanMode,
                     showPortraitToggle = false,
                     portraitShowForm = false,
-                    onTogglePortraitForm = {}
+                    onTogglePortraitForm = {},
+                    isCompact = true
                 )
 
                 CenteredMaxWidthContainer(
@@ -217,13 +220,14 @@ fun BahanScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         if (!uiState.isKaryawanMode) {
                             BahanFormPanel(
                                 uiState = uiState,
                                 viewModel = viewModel,
+                                isCompact = true,
                                 modifier = Modifier
                                     .weight(0.40f)
                                     .fillMaxHeight()
@@ -235,7 +239,7 @@ fun BahanScreen(
                                 .weight(if (uiState.isKaryawanMode) 1f else 0.60f)
                                 .fillMaxHeight(),
                             color = CanvasWhite,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, BorderLight)
                         ) {
                             BahanInventoryListPanel(
@@ -251,6 +255,7 @@ fun BahanScreen(
                                 onEditProdukJadi = { editProdukTarget = it },
                                 onWasteProdukJadi = { wasteProdukTarget = it },
                                 onOpenOpname = { showOpnameDialog = true },
+                                isCompact = true,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -402,7 +407,8 @@ private fun StokEditorialHeader(
     isKaryawanMode: Boolean,
     showPortraitToggle: Boolean,
     portraitShowForm: Boolean,
-    onTogglePortraitForm: (Boolean) -> Unit
+    onTogglePortraitForm: (Boolean) -> Unit,
+    isCompact: Boolean = false
 ) {
     Surface(
         color = CanvasWhite,
@@ -412,29 +418,57 @@ private fun StokEditorialHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(
+                        horizontal = if (isCompact) 14.dp else 16.dp,
+                        vertical = if (isCompact) 7.dp else 12.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = title,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = InkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (isCompact && !showPortraitToggle) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "• $subtitle",
+                            fontSize = 11.5.sp,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = subtitle,
+                            fontSize = 12.sp,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 if (showPortraitToggle && !isKaryawanMode) {
@@ -509,29 +543,33 @@ private fun StokEditorialHeader(
 private fun BahanFormPanel(
     uiState: BahanUiState,
     viewModel: BahanViewModel,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val fieldColors = stokDialogFieldColors()
-    val fieldShape = RoundedCornerShape(12.dp)
+    val fieldShape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp)
 
     Surface(
         modifier = modifier,
         color = CanvasWhite,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isCompact) 14.dp else 16.dp),
         border = BorderStroke(1.dp, BorderLight)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(
+                        horizontal = if (isCompact) 12.dp else 16.dp,
+                        vertical = if (isCompact) 8.dp else 14.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 12.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(if (isCompact) 30.dp else 38.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                         .background(MintContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -539,7 +577,7 @@ private fun BahanFormPanel(
                         imageVector = Icons.Outlined.AddBox,
                         contentDescription = null,
                         tint = EmeraldDeep,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -549,13 +587,15 @@ private fun BahanFormPanel(
                         } else {
                             "Input / Restock Bahan"
                         },
-                        fontSize = 15.sp,
+                        fontSize = if (isCompact) 13.5.sp else 15.sp,
                         fontWeight = FontWeight.Bold,
-                        color = InkDark
+                        color = InkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Nama sama otomatis hitung modal rata-rata",
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = InkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -569,12 +609,13 @@ private fun BahanFormPanel(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(if (isCompact) 10.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 12.dp)
             ) {
-                OutlinedTextField(
+                QiloCompactTextField(
                     value = uiState.namaInput,
                     onValueChange = viewModel::onNamaChange,
+                    isCompact = isCompact,
                     label = { Text("Nama Bahan Baku") },
                     placeholder = { Text("Misal: Biji Kopi, Susu UHT, Gula Aren") },
                     singleLine = true,
@@ -586,15 +627,15 @@ private fun BahanFormPanel(
                 )
 
                 if (uiState.suggestions.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)) {
                         Text(
                             text = "Saran bahan terdaftar:",
-                            fontSize = 11.5.sp,
+                            fontSize = if (isCompact) 10.5.sp else 11.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = InkMuted
                         )
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
@@ -608,10 +649,13 @@ private fun BahanFormPanel(
                                 ) {
                                     Text(
                                         text = suggestion.nama,
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = EmeraldDeep,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(
+                                            horizontal = if (isCompact) 10.dp else 12.dp,
+                                            vertical = if (isCompact) 4.dp else 6.dp
+                                        )
                                     )
                                 }
                             }
@@ -622,29 +666,29 @@ private fun BahanFormPanel(
                 uiState.matchedExisting?.let { existing ->
                     Surface(
                         color = AmberWarningContainer,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                         border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(if (isCompact) 9.dp else 12.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = "Mode Restock Otomatis (${existing.nama})",
-                                fontSize = 12.5.sp,
+                                fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = InkDark
                             )
                             Text(
                                 text = "Sisa: ${CurrencyFormatter.formatStok(existing.stok, existing.satuan)} • Modal lama: ${CurrencyFormatter.formatRupiah(existing.hargaModalPerSatuan)}/${existing.satuan}",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 color = InkMuted
                             )
                             if (existing.pakaiKemasan && existing.isiPerKemasan > 1.0) {
                                 Text(
                                     text = "Kemasan: 1 ${existing.namaKemasan.ifBlank { "Kemasan" }} = ${CurrencyFormatter.formatStok(existing.isiPerKemasan, existing.satuan)}",
-                                    fontSize = 11.5.sp,
+                                    fontSize = if (isCompact) 10.5.sp else 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = EmeraldDeep
                                 )
@@ -653,16 +697,16 @@ private fun BahanFormPanel(
                     }
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)) {
                     Text(
                         text = "Satuan Dasar",
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = InkMuted
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val unitOptions = listOf(
@@ -678,23 +722,26 @@ private fun BahanFormPanel(
                                 onClick = { if (!isLockedByExisting) viewModel.onSatuanChange(unitValue) },
                                 enabled = !isLockedByExisting || selected,
                                 color = if (selected) MintContainer else SubtleGrayBg,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
                                 border = BorderStroke(
                                     1.dp,
                                     if (selected) EmeraldPrimary else BorderLight
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 42.dp)
+                                    .heightIn(min = if (isCompact) 34.dp else 42.dp)
                                     .testTag("satuan_option_${unitValue}")
                             ) {
                                 Box(
                                     contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 9.dp)
+                                    modifier = Modifier.padding(
+                                        horizontal = 4.dp,
+                                        vertical = if (isCompact) 6.dp else 9.dp
+                                    )
                                 ) {
                                     Text(
                                         text = unitLabel,
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) EmeraldDeep else InkMuted,
                                         maxLines = 1,
@@ -709,7 +756,7 @@ private fun BahanFormPanel(
                 Surface(
                     onClick = { viewModel.onTogglePakaiKemasan(!uiState.pakaiKemasanInput) },
                     color = if (uiState.pakaiKemasanInput) MintContainer.copy(alpha = 0.65f) else SubtleGrayBg,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                     border = BorderStroke(
                         1.dp,
                         if (uiState.pakaiKemasanInput) EmeraldPrimary.copy(alpha = 0.55f) else BorderLight
@@ -719,9 +766,12 @@ private fun BahanFormPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(
+                                horizontal = if (isCompact) 10.dp else 12.dp,
+                                vertical = if (isCompact) 6.dp else 8.dp
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
@@ -729,7 +779,7 @@ private fun BahanFormPanel(
                         ) {
                             Text(
                                 text = "Beli per Kemasan (Botol / Pack / Dus)",
-                                fontSize = 12.5.sp,
+                                fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkDark
                             )
@@ -739,7 +789,7 @@ private fun BahanFormPanel(
                                 } else {
                                     "Nonaktif: input langsung dalam ${uiState.satuanInput} (bahan curah/timbangan)"
                                 },
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = InkMuted
                             )
                         }
@@ -762,9 +812,10 @@ private fun BahanFormPanel(
                     val isIsiLockedByExisting = uiState.matchedExisting?.let {
                         it.pakaiKemasan && it.isiPerKemasan > 0.0
                     } == true
-                    OutlinedTextField(
+                    QiloCompactTextField(
                         value = uiState.namaKemasanInput,
                         onValueChange = viewModel::onNamaKemasanChange,
+                        isCompact = isCompact,
                         label = { Text("Nama Kemasan") },
                         placeholder = { Text("Botol / Pack") },
                         singleLine = true,
@@ -774,9 +825,10 @@ private fun BahanFormPanel(
                             .fillMaxWidth()
                             .testTag("bahan_nama_kemasan_input")
                     )
-                    OutlinedTextField(
+                    QiloCompactTextField(
                         value = uiState.isiPerKemasanInput,
                         onValueChange = { if (!isIsiLockedByExisting) viewModel.onIsiPerKemasanChange(it) },
+                        isCompact = isCompact,
                         enabled = !isIsiLockedByExisting,
                         readOnly = isIsiLockedByExisting,
                         label = { Text("Isi / $namaKemasanDisplay (${uiState.satuanInput})") },
@@ -800,9 +852,10 @@ private fun BahanFormPanel(
                             .fillMaxWidth()
                             .testTag("bahan_isi_kemasan_input")
                     )
-                    OutlinedTextField(
+                    QiloCompactTextField(
                         value = uiState.qtyKemasanInput,
                         onValueChange = viewModel::onQtyKemasanChange,
+                        isCompact = isCompact,
                         label = {
                             Text(
                                 if (uiState.matchedExisting != null) {
@@ -822,9 +875,10 @@ private fun BahanFormPanel(
                             .testTag("bahan_qty_kemasan_input")
                     )
                 } else {
-                    OutlinedTextField(
+                    QiloCompactTextField(
                         value = uiState.jumlahStokInput,
                         onValueChange = viewModel::onJumlahStokChange,
+                        isCompact = isCompact,
                         label = {
                             Text(
                                 if (uiState.matchedExisting != null) {
@@ -853,9 +907,10 @@ private fun BahanFormPanel(
                     )
                 }
 
-                OutlinedTextField(
+                QiloCompactTextField(
                     value = uiState.totalHargaBeliInput,
                     onValueChange = viewModel::onTotalHargaBeliChange,
+                    isCompact = isCompact,
                     label = { Text("Total Harga Beli (Rp)") },
                     placeholder = { Text("30000") },
                     singleLine = true,
@@ -867,9 +922,10 @@ private fun BahanFormPanel(
                         .testTag("bahan_price_input")
                 )
 
-                OutlinedTextField(
+                QiloCompactTextField(
                     value = uiState.batasMinimumInput,
                     onValueChange = viewModel::onBatasMinimumChange,
+                    isCompact = isCompact,
                     label = { Text("Batas Stok Menipis (${uiState.satuanInput})") },
                     placeholder = {
                         Text(
@@ -895,25 +951,25 @@ private fun BahanFormPanel(
                 if (uiState.totalStokMasukParsed > 0.0 && uiState.totalHargaBeliInput.isNotBlank()) {
                     Surface(
                         color = MintContainer,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                         border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("bahan_preview_card")
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                            modifier = Modifier.padding(if (isCompact) 9.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompact) 3.dp else 5.dp)
                         ) {
                             Text(
                                 text = "Simulasi Setelah Disimpan",
-                                fontSize = 12.5.sp,
+                                fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDeep
                             )
                             Text(
                                 text = "Total Stok Masuk: ${CurrencyFormatter.formatStok(uiState.totalStokMasukParsed, uiState.satuanInput)} • Modal: ${CurrencyFormatter.formatRupiah(uiState.previewModalMasukPerSatuan)}/${uiState.satuanInput}",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkDark
                             )
@@ -921,11 +977,11 @@ private fun BahanFormPanel(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Total Stok Akhir", fontSize = 12.5.sp, color = InkDark)
+                                Text("Total Stok Akhir", fontSize = if (isCompact) 11.5.sp else 12.5.sp, color = InkDark)
                                 Text(
                                     text = CurrencyFormatter.formatStok(uiState.previewStokBaru, uiState.satuanInput),
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 12.5.sp,
+                                    fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = InkDark
                                 )
@@ -940,13 +996,13 @@ private fun BahanFormPanel(
                                     } else {
                                         "Modal / ${uiState.satuanInput}"
                                     },
-                                    fontSize = 12.5.sp,
+                                    fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                     color = InkDark
                                 )
                                 Text(
                                     text = CurrencyFormatter.formatRupiah(uiState.previewModalBaru),
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 12.5.sp,
+                                    fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = EmeraldDeep
                                 )
@@ -955,11 +1011,11 @@ private fun BahanFormPanel(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Batas Stok Menipis", fontSize = 12.5.sp, color = InkDark)
+                                Text("Batas Stok Menipis", fontSize = if (isCompact) 11.5.sp else 12.5.sp, color = InkDark)
                                 Text(
                                     text = CurrencyFormatter.formatStok(uiState.previewBatasMinimumBaru, uiState.satuanInput),
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 12.5.sp,
+                                    fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = AmberWarning
                                 )
@@ -971,21 +1027,21 @@ private fun BahanFormPanel(
 
             HorizontalDivider(color = BorderLight)
 
-            Box(modifier = Modifier.padding(14.dp)) {
+            Box(modifier = Modifier.padding(if (isCompact) 10.dp else 14.dp)) {
                 Button(
                     onClick = viewModel::simpanAtauRestock,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(if (isCompact) 40.dp else 50.dp)
                         .testTag("save_bahan_button")
                 ) {
-                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(if (isCompact) 16.dp else 18.dp))
+                    Spacer(modifier = Modifier.width(if (isCompact) 6.dp else 8.dp))
                     Text(
                         text = if (uiState.matchedExisting != null) "Restock Bahan Baku" else "Simpan Bahan Baru",
-                        fontSize = 14.5.sp,
+                        fontSize = if (isCompact) 13.sp else 14.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1008,12 +1064,19 @@ private fun BahanInventoryListPanel(
     onEditProdukJadi: (Menu) -> Unit,
     onWasteProdukJadi: (Menu) -> Unit,
     onOpenOpname: () -> Unit,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isProdukJadiTab = uiState.activeSubTab == StokSubTab.PRODUK_JADI
     val lowStockCount = uiState.totalLowStockCount
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
     val searchExpanded = showSearchBar || uiState.searchQuery.isNotEmpty()
+    val twoColThreshold = if (isCompact) 430.dp else 540.dp
+    val listContentPadding = PaddingValues(
+        horizontal = if (isCompact) 9.dp else 12.dp,
+        vertical = if (isCompact) 7.dp else 8.dp
+    )
+    val listItemSpacing = if (isCompact) 6.dp else 8.dp
 
     Column(modifier = modifier.fillMaxSize()) {
         // Qilo Underline Navigation Tabs (Bahan Baku vs Produk Jadi)
@@ -1022,7 +1085,7 @@ private fun BahanInventoryListPanel(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
+                        .padding(horizontal = if (isCompact) 6.dp else 8.dp)
                 ) {
                     StokSubTab.entries.forEach { tab ->
                         val isSelected = !uiState.onlyLowStock && uiState.activeSubTab == tab
@@ -1036,26 +1099,29 @@ private fun BahanInventoryListPanel(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = if (isCompact) 36.dp else 48.dp)
                                 .clickable { onSubTabChange(tab) }
                                 .testTag("stok_tab_${tab.name}"),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 11.dp, horizontal = 6.dp),
+                                modifier = Modifier.padding(
+                                    vertical = if (isCompact) 6.dp else 11.dp,
+                                    horizontal = 6.dp
+                                ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp)
                             ) {
                                 Icon(
                                     imageVector = tabIcon,
                                     contentDescription = null,
                                     tint = if (isSelected) EmeraldPrimary else InkMuted,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                                 )
                                 Text(
                                     text = "${tab.label} ($count)",
-                                    fontSize = 13.sp,
+                                    fontSize = if (isCompact) 12.sp else 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) EmeraldDeep else InkMuted,
                                     maxLines = 1,
@@ -1065,7 +1131,7 @@ private fun BahanInventoryListPanel(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(0.72f)
-                                    .height(3.dp)
+                                    .height(if (isCompact) 2.5.dp else 3.dp)
                                     .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
                                     .background(if (isSelected) EmeraldPrimary else Color.Transparent)
                             )
@@ -1081,20 +1147,23 @@ private fun BahanInventoryListPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(
+                        horizontal = if (isCompact) 10.dp else 12.dp,
+                        vertical = if (isCompact) 6.dp else 8.dp
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                 ) {
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                     ) {
                         Surface(
                             onClick = { onToggleLowStock(!uiState.onlyLowStock) },
@@ -1116,20 +1185,23 @@ private fun BahanInventoryListPanel(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompact) 10.dp else 12.dp,
+                                    vertical = if (isCompact) 5.dp else 7.dp
+                                )
                             ) {
                                 if (lowStockCount > 0) {
                                     Icon(
                                         imageVector = Icons.Filled.Warning,
                                         contentDescription = null,
                                         tint = if (uiState.onlyLowStock) Color.White else TerracottaRed,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
                                     )
                                 }
                                 Text(
                                     text = "Menipis ($lowStockCount)",
-                                    fontSize = 12.sp,
+                                    fontSize = if (isCompact) 11.sp else 12.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (uiState.onlyLowStock) Color.White else if (lowStockCount > 0) TerracottaRed else InkDark,
                                     maxLines = 1,
@@ -1148,18 +1220,21 @@ private fun BahanInventoryListPanel(
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isCompact) 10.dp else 12.dp,
+                                        vertical = if (isCompact) 5.dp else 7.dp
+                                    )
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.FactCheck,
                                         contentDescription = null,
                                         tint = EmeraldDeep,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
                                     )
                                     Text(
                                         text = "Opname",
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = EmeraldDeep,
                                         maxLines = 1,
@@ -1186,7 +1261,7 @@ private fun BahanInventoryListPanel(
                             if (searchExpanded) EmeraldPrimary else BorderLight
                         ),
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(if (isCompact) 32.dp else 38.dp)
                             .testTag("stok_search_toggle_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1194,7 +1269,7 @@ private fun BahanInventoryListPanel(
                                 imageVector = Icons.Filled.Search,
                                 contentDescription = "Cari Stok",
                                 tint = if (searchExpanded) EmeraldDeep else InkDark,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                             )
                         }
                     }
@@ -1206,11 +1281,19 @@ private fun BahanInventoryListPanel(
                         isProdukJadiTab -> "Cari nama produk jadi..."
                         else -> "Cari nama bahan baku..."
                     }
-                    OutlinedTextField(
+                    QiloCompactTextField(
                         value = uiState.searchQuery,
                         onValueChange = onSearchChange,
+                        isCompact = isCompact,
                         placeholder = { Text(searchPlaceholder) },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Cari Stok", tint = EmeraldPrimary) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = "Cari Stok",
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
+                            )
+                        },
                         trailingIcon = {
                             IconButton(
                                 onClick = {
@@ -1218,11 +1301,16 @@ private fun BahanInventoryListPanel(
                                     showSearchBar = false
                                 }
                             ) {
-                                Icon(Icons.Filled.Clear, contentDescription = "Tutup Pencarian", tint = InkMuted)
+                                Icon(
+                                    Icons.Filled.Clear,
+                                    contentDescription = "Tutup Pencarian",
+                                    tint = InkMuted,
+                                    modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
+                                )
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                         colors = stokDialogFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1240,10 +1328,13 @@ private fun BahanInventoryListPanel(
             ) {
                 Text(
                     text = "Mode Karyawan • Pantau sisa stok & catat stok rusak/terbuang (Waste).",
-                    fontSize = 12.sp,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = InkDark,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    modifier = Modifier.padding(
+                        horizontal = if (isCompact) 10.dp else 14.dp,
+                        vertical = if (isCompact) 6.dp else 8.dp
+                    )
                 )
             }
             HorizontalDivider(color = BorderLight)
@@ -1254,8 +1345,11 @@ private fun BahanInventoryListPanel(
                 items = uiState.negativeStockWarnings,
                 actionLabel = if (!uiState.isKaryawanMode) "Opname" else null,
                 onActionClick = if (!uiState.isKaryawanMode) onOpenOpname else null,
-                maxListHeightDp = 160,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                maxListHeightDp = if (isCompact) 120 else 160,
+                modifier = Modifier.padding(
+                    horizontal = if (isCompact) 10.dp else 14.dp,
+                    vertical = if (isCompact) 6.dp else 10.dp
+                )
             )
             HorizontalDivider(color = BorderLight)
         }
@@ -1271,13 +1365,13 @@ private fun BahanInventoryListPanel(
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useTwoColumns = maxWidth >= 540.dp
+                    val useTwoColumns = maxWidth >= twoColThreshold
                     if (useTwoColumns) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = listContentPadding,
+                            verticalArrangement = Arrangement.spacedBy(listItemSpacing),
+                            horizontalArrangement = Arrangement.spacedBy(listItemSpacing),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             if (uiState.filteredBahan.isNotEmpty()) {
@@ -1287,7 +1381,7 @@ private fun BahanInventoryListPanel(
                                 ) {
                                     Text(
                                         text = "Bahan Baku Menipis (${uiState.filteredBahan.size})",
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TerracottaRed,
                                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
@@ -1297,6 +1391,7 @@ private fun BahanInventoryListPanel(
                                     QiloBahanStockCard(
                                         bahan = bahan,
                                         isKaryawanMode = uiState.isKaryawanMode,
+                                        isCompact = isCompact,
                                         onRestock = { onQuickRestock(bahan) },
                                         onEdit = { onEditBahan(bahan) },
                                         onWaste = { onQuickWaste(bahan) },
@@ -1311,7 +1406,7 @@ private fun BahanInventoryListPanel(
                                 ) {
                                     Text(
                                         text = "Produk Jadi Menipis (${uiState.filteredProdukJadi.size})",
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TerracottaRed,
                                         modifier = Modifier.padding(
@@ -1326,6 +1421,7 @@ private fun BahanInventoryListPanel(
                                     QiloProdukJadiStockCard(
                                         menu = menu,
                                         isKaryawanMode = uiState.isKaryawanMode,
+                                        isCompact = isCompact,
                                         onRestock = { onRestockProdukJadi(menu) },
                                         onEdit = { onEditProdukJadi(menu) },
                                         onWaste = { onWasteProdukJadi(menu) }
@@ -1335,15 +1431,15 @@ private fun BahanInventoryListPanel(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            contentPadding = listContentPadding,
+                            verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 7.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             if (uiState.filteredBahan.isNotEmpty()) {
                                 item(key = "header_low_bahan") {
                                     Text(
                                         text = "Bahan Baku Menipis (${uiState.filteredBahan.size})",
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TerracottaRed,
                                         modifier = Modifier.padding(horizontal = 2.dp, vertical = 2.dp)
@@ -1353,6 +1449,7 @@ private fun BahanInventoryListPanel(
                                     QiloBahanStockCard(
                                         bahan = bahan,
                                         isKaryawanMode = uiState.isKaryawanMode,
+                                        isCompact = isCompact,
                                         onRestock = { onQuickRestock(bahan) },
                                         onEdit = { onEditBahan(bahan) },
                                         onWaste = { onQuickWaste(bahan) },
@@ -1364,7 +1461,7 @@ private fun BahanInventoryListPanel(
                                 item(key = "header_low_produk_jadi") {
                                     Text(
                                         text = "Produk Jadi Menipis (${uiState.filteredProdukJadi.size})",
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = TerracottaRed,
                                         modifier = Modifier.padding(
@@ -1379,6 +1476,7 @@ private fun BahanInventoryListPanel(
                                     QiloProdukJadiStockCard(
                                         menu = menu,
                                         isKaryawanMode = uiState.isKaryawanMode,
+                                        isCompact = isCompact,
                                         onRestock = { onRestockProdukJadi(menu) },
                                         onEdit = { onEditProdukJadi(menu) },
                                         onWaste = { onWasteProdukJadi(menu) }
@@ -1400,18 +1498,19 @@ private fun BahanInventoryListPanel(
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    if (maxWidth >= 540.dp) {
+                    if (maxWidth >= twoColThreshold) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = listContentPadding,
+                            verticalArrangement = Arrangement.spacedBy(listItemSpacing),
+                            horizontalArrangement = Arrangement.spacedBy(listItemSpacing),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             gridItems(uiState.filteredProdukJadi, key = { it.id }) { menu ->
                                 QiloProdukJadiStockCard(
                                     menu = menu,
                                     isKaryawanMode = uiState.isKaryawanMode,
+                                    isCompact = isCompact,
                                     onRestock = { onRestockProdukJadi(menu) },
                                     onEdit = { onEditProdukJadi(menu) },
                                     onWaste = { onWasteProdukJadi(menu) }
@@ -1420,14 +1519,15 @@ private fun BahanInventoryListPanel(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            contentPadding = listContentPadding,
+                            verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 7.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.filteredProdukJadi, key = { it.id }) { menu ->
                                 QiloProdukJadiStockCard(
                                     menu = menu,
                                     isKaryawanMode = uiState.isKaryawanMode,
+                                    isCompact = isCompact,
                                     onRestock = { onRestockProdukJadi(menu) },
                                     onEdit = { onEditProdukJadi(menu) },
                                     onWaste = { onWasteProdukJadi(menu) }
@@ -1448,18 +1548,19 @@ private fun BahanInventoryListPanel(
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    if (maxWidth >= 540.dp) {
+                    if (maxWidth >= twoColThreshold) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = listContentPadding,
+                            verticalArrangement = Arrangement.spacedBy(listItemSpacing),
+                            horizontalArrangement = Arrangement.spacedBy(listItemSpacing),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             gridItems(uiState.filteredBahan, key = { it.id }) { bahan ->
                                 QiloBahanStockCard(
                                     bahan = bahan,
                                     isKaryawanMode = uiState.isKaryawanMode,
+                                    isCompact = isCompact,
                                     onRestock = { onQuickRestock(bahan) },
                                     onEdit = { onEditBahan(bahan) },
                                     onWaste = { onQuickWaste(bahan) },
@@ -1469,14 +1570,15 @@ private fun BahanInventoryListPanel(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                            contentPadding = listContentPadding,
+                            verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 7.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.filteredBahan, key = { it.id }) { bahan ->
                                 QiloBahanStockCard(
                                     bahan = bahan,
                                     isKaryawanMode = uiState.isKaryawanMode,
+                                    isCompact = isCompact,
                                     onRestock = { onQuickRestock(bahan) },
                                     onEdit = { onEditBahan(bahan) },
                                     onWaste = { onQuickWaste(bahan) },
@@ -1498,7 +1600,8 @@ private fun QiloBahanStockCard(
     onRestock: () -> Unit,
     onEdit: () -> Unit,
     onWaste: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    isCompact: Boolean = false
 ) {
     val isLow = bahan.stok <= bahan.batasMinimum + 1e-6
     val isOut = bahan.stok <= 0.0
@@ -1507,7 +1610,7 @@ private fun QiloBahanStockCard(
 
     Surface(
         color = CanvasWhite,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
         border = BorderStroke(
             width = 1.dp,
             color = if (isLow) TerracottaRed.copy(alpha = 0.45f) else BorderLight
@@ -1515,18 +1618,21 @@ private fun QiloBahanStockCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            modifier = Modifier.padding(
+                horizontal = if (isCompact) 9.dp else 11.dp,
+                vertical = if (isCompact) 7.dp else 8.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 7.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(if (isCompact) 28.dp else 32.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 7.dp else 9.dp))
                         .background(if (isLow) TerracottaContainer else MintContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1534,21 +1640,21 @@ private fun QiloBahanStockCard(
                         imageVector = if (isLow) Icons.Filled.Warning else Icons.Outlined.Inventory2,
                         contentDescription = null,
                         tint = if (isLow) TerracottaRed else EmeraldDeep,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(if (isCompact) 14.dp else 17.dp)
                     )
                 }
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = bahan.nama,
-                            fontSize = 14.sp,
+                            fontSize = if (isCompact) 12.5.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark,
                             maxLines = 1,
@@ -1566,11 +1672,11 @@ private fun QiloBahanStockCard(
                                     isLow -> "MENIPIS"
                                     else -> "AMAN"
                                 },
-                                fontSize = 9.5.sp,
+                                fontSize = if (isCompact) 8.5.sp else 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isLow) Color.White else EmeraldDeep,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -1581,7 +1687,7 @@ private fun QiloBahanStockCard(
                         } else {
                             "Min ${CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan)} • Modal ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/${bahan.satuan}"
                         },
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.sp else 11.sp,
                         color = InkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1591,7 +1697,7 @@ private fun QiloBahanStockCard(
                         val stokDalamKemasan = bahan.stok / bahan.isiPerKemasan
                         Text(
                             text = "1 $namaKemasanLabel = ${CurrencyFormatter.formatStok(bahan.isiPerKemasan, bahan.satuan)} (≈ ${CurrencyFormatter.formatNumber(stokDalamKemasan)} $namaKemasanLabel)",
-                            fontSize = 10.5.sp,
+                            fontSize = if (isCompact) 9.5.sp else 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = EmeraldDeep,
                             maxLines = 1,
@@ -1608,7 +1714,7 @@ private fun QiloBahanStockCard(
                         text = CurrencyFormatter.formatStok(bahan.stok, bahan.satuan),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
+                        fontSize = if (isCompact) 12.sp else 13.5.sp,
                         color = if (isLow) TerracottaRed else EmeraldDeep,
                         maxLines = 1
                     )
@@ -1616,7 +1722,7 @@ private fun QiloBahanStockCard(
                         Text(
                             text = "Aset ${CurrencyFormatter.formatRupiah(assetValue)}",
                             fontFamily = JetBrainsMonoFamily,
-                            fontSize = 10.5.sp,
+                            fontSize = if (isCompact) 9.5.sp else 10.5.sp,
                             color = InkMuted,
                             maxLines = 1
                         )
@@ -1625,19 +1731,21 @@ private fun QiloBahanStockCard(
             }
 
             // Compact Single-Row Action Bar
+            val actionHeight = if (isCompact) 30.dp else 36.dp
+            val actionRadius = RoundedCornerShape(if (isCompact) 7.dp else 9.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!isKaryawanMode) {
                     Surface(
                         onClick = onRestock,
                         color = EmeraldPrimary,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = actionRadius,
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(actionHeight)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxSize(),
@@ -1648,12 +1756,12 @@ private fun QiloBahanStockCard(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = "Restock",
                                 tint = Color.White,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(if (isCompact) 13.dp else 15.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "Restock",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1
@@ -1665,11 +1773,11 @@ private fun QiloBahanStockCard(
                 Surface(
                     onClick = onWaste,
                     color = AmberWarningContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = actionRadius,
                     border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.65f)),
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(actionHeight)
                         .testTag("waste_button_${bahan.id}")
                 ) {
                     Row(
@@ -1681,12 +1789,12 @@ private fun QiloBahanStockCard(
                             imageVector = Icons.Filled.RemoveCircleOutline,
                             contentDescription = "Rusak / Waste",
                             tint = AmberWarning,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(if (isCompact) 13.dp else 15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = if (isKaryawanMode) "Catat Waste" else "Waste",
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = AmberWarning,
                             maxLines = 1
@@ -1698,9 +1806,9 @@ private fun QiloBahanStockCard(
                     Surface(
                         onClick = onEdit,
                         color = MintContainer,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = actionRadius,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(actionHeight)
                             .testTag("edit_bahan_${bahan.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1708,16 +1816,16 @@ private fun QiloBahanStockCard(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Edit bahan",
                                 tint = EmeraldDeep,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(if (isCompact) 15.dp else 17.dp)
                             )
                         }
                     }
                     Surface(
                         onClick = onDelete,
                         color = TerracottaContainer,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = actionRadius,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(actionHeight)
                             .testTag("delete_bahan_${bahan.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1725,7 +1833,7 @@ private fun QiloBahanStockCard(
                                 imageVector = Icons.Outlined.Delete,
                                 contentDescription = "Hapus bahan",
                                 tint = TerracottaRed,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(if (isCompact) 15.dp else 17.dp)
                             )
                         }
                     }
@@ -1741,7 +1849,8 @@ private fun QiloProdukJadiStockCard(
     isKaryawanMode: Boolean,
     onRestock: () -> Unit,
     onEdit: () -> Unit,
-    onWaste: () -> Unit
+    onWaste: () -> Unit,
+    isCompact: Boolean = false
 ) {
     val isLow = menu.stokLangsung <= menu.stokMinimumLangsung + 1e-6
     val isOut = menu.stokLangsung <= 0.0
@@ -1750,7 +1859,7 @@ private fun QiloProdukJadiStockCard(
 
     Surface(
         color = CanvasWhite,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
         border = BorderStroke(
             width = 1.dp,
             color = if (isLow) TerracottaRed.copy(alpha = 0.45f) else BorderLight
@@ -1758,18 +1867,21 @@ private fun QiloProdukJadiStockCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+            modifier = Modifier.padding(
+                horizontal = if (isCompact) 9.dp else 11.dp,
+                vertical = if (isCompact) 7.dp else 8.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 7.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(if (isCompact) 28.dp else 32.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 7.dp else 9.dp))
                         .background(if (isLow) TerracottaContainer else MintContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1777,21 +1889,21 @@ private fun QiloProdukJadiStockCard(
                         imageVector = if (isLow) Icons.Filled.Warning else Icons.Outlined.ShoppingBag,
                         contentDescription = null,
                         tint = if (isLow) TerracottaRed else EmeraldDeep,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(if (isCompact) 14.dp else 17.dp)
                     )
                 }
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = menu.nama,
-                            fontSize = 14.sp,
+                            fontSize = if (isCompact) 12.5.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark,
                             maxLines = 1,
@@ -1804,11 +1916,11 @@ private fun QiloProdukJadiStockCard(
                         ) {
                             Text(
                                 text = menu.kategori,
-                                fontSize = 9.5.sp,
+                                fontSize = if (isCompact) 8.5.sp else 9.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkDark,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
                             )
                         }
                         Surface(
@@ -1822,11 +1934,11 @@ private fun QiloProdukJadiStockCard(
                                     isLow -> "MENIPIS"
                                     else -> "AMAN"
                                 },
-                                fontSize = 9.5.sp,
+                                fontSize = if (isCompact) 8.5.sp else 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isLow) Color.White else EmeraldDeep,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                     }
@@ -1837,7 +1949,7 @@ private fun QiloProdukJadiStockCard(
                         } else {
                             "Min ${CurrencyFormatter.formatStok(menu.stokMinimumLangsung, "pcs")} • Modal ${CurrencyFormatter.formatRupiah(menu.hppLangsung)}/pcs"
                         },
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.sp else 11.sp,
                         color = InkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1852,7 +1964,7 @@ private fun QiloProdukJadiStockCard(
                         text = CurrencyFormatter.formatStok(menu.stokLangsung, "pcs"),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp,
+                        fontSize = if (isCompact) 12.sp else 13.5.sp,
                         color = if (isLow) TerracottaRed else EmeraldDeep,
                         maxLines = 1
                     )
@@ -1860,7 +1972,7 @@ private fun QiloProdukJadiStockCard(
                         Text(
                             text = "Aset ${CurrencyFormatter.formatRupiah(assetValue)}",
                             fontFamily = JetBrainsMonoFamily,
-                            fontSize = 10.5.sp,
+                            fontSize = if (isCompact) 9.5.sp else 10.5.sp,
                             color = InkMuted,
                             maxLines = 1
                         )
@@ -1868,19 +1980,21 @@ private fun QiloProdukJadiStockCard(
                 }
             }
 
+            val actionHeight = if (isCompact) 30.dp else 36.dp
+            val actionRadius = RoundedCornerShape(if (isCompact) 7.dp else 9.dp)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!isKaryawanMode) {
                     Surface(
                         onClick = onRestock,
                         color = EmeraldPrimary,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = actionRadius,
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(actionHeight)
                             .testTag("stok_restock_produk_${menu.id}")
                     ) {
                         Row(
@@ -1892,12 +2006,12 @@ private fun QiloProdukJadiStockCard(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = "Restock",
                                 tint = Color.White,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(if (isCompact) 13.dp else 15.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
                                 text = "Restock",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 maxLines = 1
@@ -1909,11 +2023,11 @@ private fun QiloProdukJadiStockCard(
                 Surface(
                     onClick = onWaste,
                     color = AmberWarningContainer.copy(alpha = 0.45f),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = actionRadius,
                     border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.65f)),
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp)
+                        .height(actionHeight)
                         .testTag("stok_waste_produk_${menu.id}")
                 ) {
                     Row(
@@ -1925,12 +2039,12 @@ private fun QiloProdukJadiStockCard(
                             imageVector = Icons.Filled.RemoveCircleOutline,
                             contentDescription = "Rusak / Waste",
                             tint = AmberWarning,
-                            modifier = Modifier.size(15.dp)
+                            modifier = Modifier.size(if (isCompact) 13.dp else 15.dp)
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = if (isKaryawanMode) "Catat Waste" else "Waste",
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = AmberWarning,
                             maxLines = 1
@@ -1942,9 +2056,9 @@ private fun QiloProdukJadiStockCard(
                     Surface(
                         onClick = onEdit,
                         color = MintContainer,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = actionRadius,
                         modifier = Modifier
-                            .size(36.dp)
+                            .size(actionHeight)
                             .testTag("stok_edit_produk_${menu.id}")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1952,7 +2066,7 @@ private fun QiloProdukJadiStockCard(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Edit stok produk jadi",
                                 tint = EmeraldDeep,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(if (isCompact) 15.dp else 17.dp)
                             )
                         }
                     }

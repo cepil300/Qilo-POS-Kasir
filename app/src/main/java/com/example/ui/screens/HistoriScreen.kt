@@ -95,6 +95,7 @@ import com.example.ui.components.CenteredMaxWidthContainer
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -168,12 +169,14 @@ fun HistoriScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+        val isCompact = !isPortrait
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Top Editorial Header: Buku Laporan + Export PDF (Owner only) + Refresh
             LaporanEditorialHeader(
                 showExportPdf = !uiState.isKaryawanMode,
+                isCompact = isCompact,
                 onExportPdf = { viewModel.exportPdf(context) },
                 onRefresh = viewModel::refreshLaporan
             )
@@ -182,12 +185,14 @@ fun HistoriScreen(
             LaporanUnderlineTabs(
                 selectedTab = uiState.activeMainTab,
                 isKaryawanMode = uiState.isKaryawanMode,
+                isCompact = isCompact,
                 onSelectTab = viewModel::onSelectMainTab
             )
 
             // Period Dropdown Pill (terkunci pada Mode Karyawan) + Tombol Kas Kecil di kanan
             LaporanPeriodControlRow(
                 uiState = uiState,
+                isCompact = isCompact,
                 onSelectPeriod = { period ->
                     if (!uiState.isKaryawanMode) {
                         if (period == PeriodeFilter.RENTANG_TANGGAL) {
@@ -461,6 +466,7 @@ fun HistoriScreen(
 @Composable
 private fun LaporanEditorialHeader(
     showExportPdf: Boolean,
+    isCompact: Boolean = false,
     onExportPdf: () -> Unit,
     onRefresh: () -> Unit
 ) {
@@ -472,13 +478,18 @@ private fun LaporanEditorialHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+                    .padding(
+                        start = if (isCompact) 14.dp else 16.dp,
+                        end = if (isCompact) 8.dp else 10.dp,
+                        top = if (isCompact) 6.dp else 10.dp,
+                        bottom = if (isCompact) 4.dp else 6.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
             Text(
                 text = "Buku Laporan",
-                fontSize = 21.sp,
+                fontSize = if (isCompact) 16.sp else 21.sp,
                 fontWeight = FontWeight.Bold,
                 color = InkDark,
                 maxLines = 1,
@@ -493,15 +504,18 @@ private fun LaporanEditorialHeader(
                 if (showExportPdf) {
                     Surface(
                         onClick = onExportPdf,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                         color = NeutralChipSurface,
                         border = BorderStroke(1.dp, BorderLight),
                         modifier = Modifier
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = if (isCompact) 32.dp else 40.dp)
                             .testTag("export_pdf_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 9.dp else 10.dp,
+                                vertical = if (isCompact) 5.dp else 8.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -509,11 +523,11 @@ private fun LaporanEditorialHeader(
                                 imageVector = Icons.Outlined.PictureAsPdf,
                                 contentDescription = "Ekspor PDF",
                                 tint = InkDark,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                             )
                             Text(
                                 text = "PDF",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.5.sp else 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkDark
                             )
@@ -524,13 +538,14 @@ private fun LaporanEditorialHeader(
                 IconButton(
                     onClick = onRefresh,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .then(if (isCompact) Modifier.size(36.dp) else Modifier.minimumInteractiveComponentSize())
                         .testTag("refresh_laporan_button")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = "Perbarui Laporan",
-                        tint = InkDark
+                        tint = InkDark,
+                        modifier = Modifier.size(if (isCompact) 19.dp else 22.dp)
                     )
                 }
             }
@@ -543,6 +558,7 @@ private fun LaporanEditorialHeader(
 private fun LaporanUnderlineTabs(
     selectedTab: LaporanMainTab,
     isKaryawanMode: Boolean,
+    isCompact: Boolean = false,
     onSelectTab: (LaporanMainTab) -> Unit
 ) {
     val visibleTabs = if (isKaryawanMode) {
@@ -572,26 +588,29 @@ private fun LaporanUnderlineTabs(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp)
+                            .heightIn(min = if (isCompact) 36.dp else 48.dp)
                             .clickable { onSelectTab(tab) }
                             .testTag("laporan_tab_${tab.name}"),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(
-                            modifier = Modifier.padding(vertical = 11.dp, horizontal = 6.dp),
+                            modifier = Modifier.padding(
+                                vertical = if (isCompact) 6.dp else 11.dp,
+                                horizontal = 6.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp)
                         ) {
                             Icon(
                                 imageVector = tabIcon,
                                 contentDescription = null,
                                 tint = if (isSelected) EmeraldPrimary else InkMuted,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                             )
                             Text(
                                 text = tab.label,
-                                fontSize = 13.sp,
+                                fontSize = if (isCompact) 12.sp else 13.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSelected) EmeraldDeep else InkMuted,
                                 maxLines = 1,
@@ -601,7 +620,7 @@ private fun LaporanUnderlineTabs(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(0.72f)
-                                .height(3.dp)
+                                .height(if (isCompact) 2.5.dp else 3.dp)
                                 .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
                                 .background(if (isSelected) EmeraldPrimary else Color.Transparent)
                         )
@@ -617,6 +636,7 @@ private fun LaporanUnderlineTabs(
 @Composable
 private fun LaporanPeriodControlRow(
     uiState: HistoriUiState,
+    isCompact: Boolean = false,
     onSelectPeriod: (PeriodeFilter) -> Unit,
     onOpenKasKecil: () -> Unit
 ) {
@@ -631,7 +651,10 @@ private fun LaporanPeriodControlRow(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(
+                            horizontal = if (isCompact) 12.dp else 14.dp,
+                            vertical = if (isCompact) 6.dp else 8.dp
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -639,27 +662,27 @@ private fun LaporanPeriodControlRow(
                     Surface(
                         onClick = { if (!uiState.isKaryawanMode) periodMenuExpanded = true },
                         enabled = !uiState.isKaryawanMode,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                         color = NeutralChipSurface,
                         border = BorderStroke(1.dp, BorderLight),
                         modifier = Modifier
-                            .height(42.dp)
+                            .height(if (isCompact) 34.dp else 42.dp)
                             .testTag("period_dropdown_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = if (isCompact) 10.dp else 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DateRange,
                                 contentDescription = null,
                                 tint = EmeraldPrimary,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                             )
                             Text(
                                 text = uiState.periodDisplayLabel,
-                                fontSize = 13.sp,
+                                fontSize = if (isCompact) 12.sp else 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkDark,
                                 maxLines = 1,
@@ -669,7 +692,7 @@ private fun LaporanPeriodControlRow(
                                 imageVector = if (uiState.isKaryawanMode) Icons.Filled.Lock else Icons.Filled.KeyboardArrowDown,
                                 contentDescription = if (uiState.isKaryawanMode) "Periode terkunci ke Hari Ini" else "Pilih Periode",
                                 tint = InkMuted,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                             )
                         }
                     }
@@ -712,27 +735,27 @@ private fun LaporanPeriodControlRow(
 
                 Surface(
                     onClick = onOpenKasKecil,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                     color = MintContainer.copy(alpha = 0.65f),
                     border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
                     modifier = Modifier
-                        .height(42.dp)
+                        .height(if (isCompact) 34.dp else 42.dp)
                         .testTag("catat_kas_kecil_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = if (isCompact) 10.dp else 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.AddCircle,
                             contentDescription = null,
                             tint = EmeraldPrimary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                         )
                         Text(
                             text = "Kas Kecil",
-                            fontSize = 13.sp,
+                            fontSize = if (isCompact) 12.sp else 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = EmeraldDeep,
                             maxLines = 1
@@ -776,29 +799,30 @@ private fun RiwayatDetailContent(
         CenteredMaxWidthContainer(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(12.dp),
+                .padding(10.dp),
             maxWidth = QiloResponsiveTokens.MainContentMaxWidth
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
             HistoriListCard(
                 uiState = uiState,
+                isCompact = true,
                 onSelectTab = onSelectTab,
                 onSelectTransaksi = onSelectTransaksi,
                 onDeleteKasKecil = onDeleteKasKecil,
                 modifier = Modifier
-                    .weight(0.46f)
+                    .weight(0.45f)
                     .fillMaxHeight()
             )
 
             Surface(
                 modifier = Modifier
-                    .weight(0.54f)
+                    .weight(0.55f)
                     .fillMaxHeight(),
                 color = CardSurfaceLight,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(14.dp),
                 border = BorderStroke(1.dp, OutlineWarm)
             ) {
                 val selected = uiState.selectedTransaksi
@@ -810,7 +834,7 @@ private fun RiwayatDetailContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(NeutralChipSurface.copy(alpha = 0.65f))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -818,50 +842,53 @@ private fun RiwayatDetailContent(
                                 Text(
                                     text = selected.transaksi.nomorStruk,
                                     fontFamily = JetBrainsMonoFamily,
-                                    style = MaterialTheme.typography.titleSmall,
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = EspressoDark
+                                    color = EspressoDark,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = if (uiState.isKaryawanMode) "Pratinjau Struk" else "Struk & Pemotongan Bahan",
-                                    fontSize = 11.sp,
-                                    color = InkMuted
+                                    fontSize = 10.5.sp,
+                                    color = InkMuted,
+                                    maxLines = 1
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 if (!selected.transaksi.isVoid) {
                                     OutlinedButton(
                                         onClick = { onVoidTransaksi(selected) },
                                         border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.55f)),
                                         colors = ButtonDefaults.outlinedButtonColors(contentColor = TerracottaRed),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                         modifier = Modifier
-                                            .height(36.dp)
+                                            .height(30.dp)
                                             .testTag("void_transaksi_button")
                                     ) {
-                                        Icon(Icons.Filled.Block, contentDescription = "Void Transaksi", modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Void", style = MaterialTheme.typography.labelMedium)
+                                        Icon(Icons.Filled.Block, contentDescription = "Void Transaksi", modifier = Modifier.size(14.dp))
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text("Void", fontSize = 11.5.sp)
                                     }
                                 }
                                 OutlinedButton(
                                     onClick = { onShareReceiptPdf(selected) },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(36.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
                                 ) {
-                                    Icon(Icons.Filled.Share, contentDescription = "Bagikan PDF", modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Bagikan", style = MaterialTheme.typography.labelMedium)
+                                    Icon(Icons.Filled.Share, contentDescription = "Bagikan PDF", modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Bagikan", fontSize = 11.5.sp)
                                 }
                                 Button(
                                     onClick = { onPrintThermal(selected) },
                                     colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                    modifier = Modifier.height(36.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
                                 ) {
-                                    Icon(Icons.Filled.Print, contentDescription = "Cetak 58mm", modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Cetak 58mm", style = MaterialTheme.typography.labelMedium)
+                                    Icon(Icons.Filled.Print, contentDescription = "Cetak 58mm", modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text("Cetak 58mm", fontSize = 11.5.sp)
                                 }
                             }
                         }
@@ -873,7 +900,7 @@ private fun RiwayatDetailContent(
                                 .weight(1f)
                                 .background(SubtleGrayBg.copy(alpha = 0.5f))
                                 .verticalScroll(rememberScrollState())
-                                .padding(14.dp)
+                                .padding(10.dp)
                         ) {
                             ReceiptPreviewCard(
                                 transaksiWithDetails = selected,
@@ -895,12 +922,13 @@ private fun HistoriListCard(
     onSelectTab: (HistoriListTab) -> Unit,
     onSelectTransaksi: (Long) -> Unit,
     onDeleteKasKecil: (PengeluaranKas) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     Surface(
         modifier = modifier,
         color = CardSurfaceLight,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (isCompact) 14.dp else 20.dp),
         border = BorderStroke(1.dp, OutlineWarm)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -913,27 +941,33 @@ private fun HistoriListCard(
             )
 
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                contentPadding = PaddingValues(
+                    horizontal = if (isCompact) 9.dp else 12.dp,
+                    vertical = if (isCompact) 7.dp else 10.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
             ) {
                 items(subTabs) { (tab, label, count) ->
                     val isSelected = uiState.activeListTab == tab
                     Surface(
                         onClick = { onSelectTab(tab) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
                         color = if (isSelected) EmeraldPrimary else NeutralChipSurface,
                         modifier = Modifier
-                            .heightIn(min = 42.dp)
+                            .heightIn(min = if (isCompact) 32.dp else 42.dp)
                             .testTag("histori_tab_${tab.name}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 9.dp else 12.dp,
+                                vertical = if (isCompact) 5.dp else 8.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
                                 text = label,
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isSelected) Color.White else InkDark
                             )
@@ -944,10 +978,10 @@ private fun HistoriListCard(
                                 Text(
                                     text = "$count",
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 11.sp,
+                                    fontSize = if (isCompact) 10.sp else 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSelected) Color.White else InkMuted,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }
                         }
@@ -957,14 +991,17 @@ private fun HistoriListCard(
 
             HorizontalDivider(color = BorderLight)
 
+            val listPadding = if (isCompact) 9.dp else 12.dp
+            val listSpacing = if (isCompact) 7.dp else 10.dp
+
             when (uiState.activeListTab) {
                 HistoriListTab.TRANSAKSI -> {
                     if (uiState.transaksiList.isEmpty()) {
                         EmptyHistoryBox("Belum ada transaksi pada periode ini.")
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(listPadding),
+                            verticalArrangement = Arrangement.spacedBy(listSpacing),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.transaksiList, key = { it.transaksi.id }) { twd ->
@@ -973,6 +1010,7 @@ private fun HistoriListCard(
                                     twd = twd,
                                     isSelected = isSelected,
                                     isKaryawanMode = uiState.isKaryawanMode,
+                                    isCompact = isCompact,
                                     onClick = { onSelectTransaksi(twd.transaksi.id) }
                                 )
                             }
@@ -984,14 +1022,15 @@ private fun HistoriListCard(
                         EmptyHistoryBox("Belum ada pengeluaran kas kecil pada periode ini.")
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(listPadding),
+                            verticalArrangement = Arrangement.spacedBy(listSpacing),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.pengeluaranList, key = { it.id }) { kas ->
                                 KasKecilRowCard(
                                     pengeluaran = kas,
                                     canDelete = !uiState.isKaryawanMode,
+                                    isCompact = isCompact,
                                     onDelete = { onDeleteKasKecil(kas) }
                                 )
                             }
@@ -1003,14 +1042,15 @@ private fun HistoriListCard(
                         EmptyHistoryBox("Belum ada riwayat input stock atau restock pada periode ini.")
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(listPadding),
+                            verticalArrangement = Arrangement.spacedBy(listSpacing),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.stokLogList, key = { it.id }) { log ->
                                 StockLogRowCard(
                                     log = log,
-                                    isKaryawanMode = uiState.isKaryawanMode
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    isCompact = isCompact
                                 )
                             }
                         }
@@ -1021,14 +1061,15 @@ private fun HistoriListCard(
                         EmptyHistoryBox("Belum ada log bahan rusak / waste pada periode ini.")
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(listPadding),
+                            verticalArrangement = Arrangement.spacedBy(listSpacing),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(uiState.wasteList, key = { it.id }) { waste ->
                                 WasteLogRowCard(
                                     waste = waste,
-                                    isKaryawanMode = uiState.isKaryawanMode
+                                    isKaryawanMode = uiState.isKaryawanMode,
+                                    isCompact = isCompact
                                 )
                             }
                         }
@@ -1044,6 +1085,7 @@ private fun TransaksiHistoryRowCard(
     twd: TransaksiWithDetails,
     isSelected: Boolean,
     isKaryawanMode: Boolean,
+    isCompact: Boolean = false,
     onClick: () -> Unit
 ) {
     val t = twd.transaksi
@@ -1058,9 +1100,9 @@ private fun TransaksiHistoryRowCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(if (isCompact) 11.dp else 14.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
         color = when {
             isSelected -> MintContainer.copy(alpha = 0.55f)
             isVoid -> TerracottaContainer.copy(alpha = 0.25f)
@@ -1089,8 +1131,8 @@ private fun TransaksiHistoryRowCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(if (isCompact) 9.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1106,7 +1148,7 @@ private fun TransaksiHistoryRowCard(
                             text = t.nomorStruk,
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            fontSize = if (isCompact) 12.sp else 13.sp,
                             color = if (isVoid) InkMuted else EspressoDark,
                             textDecoration = if (isVoid) TextDecoration.LineThrough else TextDecoration.None
                         )
@@ -1134,7 +1176,10 @@ private fun TransaksiHistoryRowCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = if (t.metodePembayaran == "Tunai") EmeraldDeep else EspressoDark,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 6.dp else 8.dp,
+                                vertical = if (isCompact) 2.dp else 3.dp
+                            )
                         )
                     }
                 }
@@ -1148,7 +1193,7 @@ private fun TransaksiHistoryRowCard(
                         " • Kasir: ${t.namaKasir.ifBlank { "Pemilik" }}" +
                         tipeLabel +
                         if (t.namaPelanggan.isNotBlank()) " • ${t.namaPelanggan}" else "",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     color = TextSecondaryMocha,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -1168,7 +1213,7 @@ private fun TransaksiHistoryRowCard(
                             "Jual ${CurrencyFormatter.formatRupiah(t.totalBayar)}"
                         },
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (isVoid) InkMuted else EspressoDark,
                         textDecoration = if (isVoid) TextDecoration.LineThrough else TextDecoration.None
@@ -1177,22 +1222,22 @@ private fun TransaksiHistoryRowCard(
                         if (isVoid) {
                             Text(
                                 text = "Dibatalkan",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TerracottaRed
                             )
                         } else {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = "HPP ${CurrencyFormatter.formatRupiah(t.totalHpp)}",
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 11.sp,
+                                    fontSize = if (isCompact) 10.sp else 11.sp,
                                     color = TextSecondaryMocha
                                 )
                                 Text(
                                     text = "+${CurrencyFormatter.formatRupiah(laba)}",
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isCompact) 11.sp else 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = EmeraldDeep
                                 )
@@ -1209,11 +1254,12 @@ private fun TransaksiHistoryRowCard(
 private fun KasKecilRowCard(
     pengeluaran: PengeluaranKas,
     canDelete: Boolean,
+    isCompact: Boolean = false,
     onDelete: () -> Unit
 ) {
     val isQris = pengeluaran.metodePembayaran.equals("QRIS", ignoreCase = true)
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
         color = SubtleGrayBg,
         border = BorderStroke(1.dp, BorderLight)
     ) {
@@ -1232,19 +1278,22 @@ private fun KasKecilRowCard(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(
+                        horizontal = if (isCompact) 9.dp else 12.dp,
+                        vertical = if (isCompact) 7.dp else 10.dp
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(if (isCompact) 28.dp else 34.dp)
+                            .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                             .background(AmberWarningContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1252,17 +1301,17 @@ private fun KasKecilRowCard(
                             imageVector = if (isQris) Icons.Outlined.QrCode2 else Icons.Outlined.Payments,
                             contentDescription = null,
                             tint = AmberWarning,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = pengeluaran.keterangan,
-                                style = MaterialTheme.typography.titleSmall,
+                                fontSize = if (isCompact) 12.5.sp else 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EspressoDark,
                                 maxLines = 1,
@@ -1284,7 +1333,7 @@ private fun KasKecilRowCard(
                         }
                         Text(
                             text = CurrencyFormatter.formatDateTime(pengeluaran.waktu),
-                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             color = TextSecondaryMocha
                         )
                     }
@@ -1297,19 +1346,21 @@ private fun KasKecilRowCard(
                         text = "-${CurrencyFormatter.formatRupiah(pengeluaran.nominal)}",
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = if (isCompact) 12.sp else 13.sp,
                         color = TerracottaRed
                     )
                     if (canDelete) {
                         IconButton(
                             onClick = onDelete,
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                            modifier = Modifier.then(
+                                if (isCompact) Modifier.size(30.dp) else Modifier.minimumInteractiveComponentSize()
+                            )
                         ) {
                             Icon(
                                 Icons.Filled.Delete,
                                 contentDescription = "Hapus kas kecil",
                                 tint = TerracottaRed,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                             )
                         }
                     }
@@ -1322,7 +1373,8 @@ private fun KasKecilRowCard(
 @Composable
 private fun StockLogRowCard(
     log: LogStok,
-    isKaryawanMode: Boolean
+    isKaryawanMode: Boolean,
+    isCompact: Boolean = false
 ) {
     val isInputBaru = log.tipeAksi == "INPUT_STOK"
     val isOpname = log.tipeAksi == "OPNAME"
@@ -1349,7 +1401,7 @@ private fun StockLogRowCard(
     val deltaAbs = kotlin.math.abs(log.jumlahTambah)
 
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
         color = SubtleGrayBg,
         border = BorderStroke(1.dp, BorderLight),
         modifier = Modifier.testTag("stok_log_card_${log.id}")
@@ -1369,19 +1421,19 @@ private fun StockLogRowCard(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(12.dp),
+                    .padding(if (isCompact) 9.dp else 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(if (isCompact) 28.dp else 34.dp)
+                            .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                             .background(badgeBg),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1389,17 +1441,17 @@ private fun StockLogRowCard(
                             imageVector = Icons.Outlined.Inventory2,
                             contentDescription = null,
                             tint = badgeTextColor,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                         )
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 2.dp else 4.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 text = "${log.namaItem} ($deltaPrefix${CurrencyFormatter.formatStok(deltaAbs, log.satuan)})",
-                                style = MaterialTheme.typography.titleSmall,
+                                fontSize = if (isCompact) 12.5.sp else 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EspressoDark,
                                 maxLines = 1,
@@ -1424,13 +1476,13 @@ private fun StockLogRowCard(
                         val kategoriPrefix = if (log.kategoriItem == "Produk Jadi") "Produk Jadi • " else ""
                         Text(
                             text = "${kategoriPrefix}Stok: $stokSebelumStr → $stokSesudahStr • ${CurrencyFormatter.formatDateTime(log.waktu)}",
-                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             color = TextSecondaryMocha
                         )
                         if (log.catatan.isNotBlank()) {
                             Text(
                                 text = log.catatan,
-                                style = MaterialTheme.typography.bodySmall,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = EmeraldDeep,
                                 maxLines = 2,
@@ -1445,7 +1497,7 @@ private fun StockLogRowCard(
                         text = CurrencyFormatter.formatRupiah(log.totalHargaBeli),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.5.sp else 12.sp,
                         color = EmeraldDeep
                     )
                 }
@@ -1457,10 +1509,11 @@ private fun StockLogRowCard(
 @Composable
 private fun WasteLogRowCard(
     waste: LogWaste,
-    isKaryawanMode: Boolean
+    isKaryawanMode: Boolean,
+    isCompact: Boolean = false
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
         color = AmberWarningContainer.copy(alpha = 0.35f),
         border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.4f))
     ) {
@@ -1479,19 +1532,19 @@ private fun WasteLogRowCard(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(12.dp),
+                    .padding(if (isCompact) 9.dp else 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(if (isCompact) 28.dp else 34.dp)
+                            .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                             .background(TerracottaContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1499,19 +1552,19 @@ private fun WasteLogRowCard(
                             imageVector = Icons.Outlined.WarningAmber,
                             contentDescription = null,
                             tint = TerracottaRed,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "${waste.namaBahan} (-${CurrencyFormatter.formatStok(waste.jumlahRusak, waste.satuan)})",
-                            style = MaterialTheme.typography.titleSmall,
+                            fontSize = if (isCompact) 12.5.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = EspressoDark
                         )
                         Text(
                             text = "Alasan: ${waste.alasan} • ${CurrencyFormatter.formatDateTime(waste.waktu)}",
-                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             color = TextSecondaryMocha
                         )
                     }
@@ -1521,7 +1574,7 @@ private fun WasteLogRowCard(
                         text = "Rugi ${CurrencyFormatter.formatRupiah(waste.nilaiKerugianHpp)}",
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.5.sp else 12.sp,
                         color = TerracottaRed
                     )
                 }

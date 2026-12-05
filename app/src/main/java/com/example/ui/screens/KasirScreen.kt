@@ -146,9 +146,11 @@ import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.components.NetworkStatusBadge
+import com.example.ui.components.QiloCompactTextField
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import com.example.ui.viewmodel.CartItem
 import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
@@ -215,7 +217,7 @@ fun KasirScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
 
         if (isPortrait) {
             // MODE PORTRAIT: Kanvas Menu Full-Width + Floating Checkout Bar
@@ -259,23 +261,19 @@ fun KasirScreen(
                 )
             }
         } else {
-            // MODE LANDSCAPE: Split-Pane 2 Kolom (Kiri Menu 3-4 kolom, Kanan Keranjang 340-380dp)
-            val cartWidth = when {
-                this@BoxWithConstraints.maxWidth >= 960.dp -> 380.dp
-                this@BoxWithConstraints.maxWidth >= 760.dp -> 360.dp
-                else -> 340.dp
-            }
+            // MODE LANDSCAPE TABLET: Split-Pane Compact (Kiri Menu 3-4 kolom, Kanan Keranjang proporsional)
+            val cartWidth = (this@BoxWithConstraints.maxWidth * 0.36f).coerceIn(288.dp, 340.dp)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KasirCategoryAndViewStrip(
                         categories = uiState.categories,
@@ -293,7 +291,8 @@ fun KasirScreen(
                         isOnline = isOnline,
                         isCloudLinked = isCloudLinked,
                         isSyncingCloud = uiState.isSyncingCloud,
-                        onSyncClick = viewModel::syncCloudNow
+                        onSyncClick = viewModel::syncCloudNow,
+                        isCompact = true
                     )
 
                     MenuBrowserContent(
@@ -311,6 +310,7 @@ fun KasirScreen(
                     viewModel = viewModel,
                     onOpenHoldInput = { showHoldInputDialog = true },
                     onEditCartItem = { item -> editingCartItem = item },
+                    isCompact = true,
                     modifier = Modifier
                         .width(cartWidth)
                         .fillMaxHeight()
@@ -451,7 +451,8 @@ private fun KasirCategoryAndViewStrip(
     isOnline: Boolean = true,
     isCloudLinked: Boolean = true,
     isSyncingCloud: Boolean = false,
-    onSyncClick: () -> Unit = {}
+    onSyncClick: () -> Unit = {},
+    isCompact: Boolean = false
 ) {
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
@@ -477,7 +478,7 @@ private fun KasirCategoryAndViewStrip(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AnimatedContent(
@@ -492,24 +493,24 @@ private fun KasirCategoryAndViewStrip(
             if (expanded) {
                 Surface(
                     color = CanvasWhite,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                     border = BorderStroke(1.5.dp, EmeraldPrimary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(46.dp)
+                        .height(if (isCompact) 38.dp else 46.dp)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(start = 12.dp, end = 4.dp),
+                            .padding(start = if (isCompact) 10.dp else 12.dp, end = if (isCompact) 2.dp else 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Search,
                             contentDescription = "Cari Menu",
                             tint = EmeraldDeep,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                         )
                         Box(
                             modifier = Modifier.weight(1f),
@@ -518,7 +519,7 @@ private fun KasirCategoryAndViewStrip(
                             if (searchQuery.isEmpty()) {
                                 Text(
                                     text = "Cari menu...",
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    style = if (isCompact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
                                     color = InkMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -528,7 +529,7 @@ private fun KasirCategoryAndViewStrip(
                                 value = searchQuery,
                                 onValueChange = onSearchQueryChange,
                                 singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                textStyle = (if (isCompact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium).copy(
                                     color = InkDark,
                                     fontWeight = FontWeight.Medium
                                 ),
@@ -544,13 +545,13 @@ private fun KasirCategoryAndViewStrip(
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
                                 onClick = { onSearchQueryChange("") },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.size(if (isCompact) 30.dp else 36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Clear,
                                     contentDescription = "Hapus Pencarian",
                                     tint = InkMuted,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                                 )
                             }
                         }
@@ -561,21 +562,21 @@ private fun KasirCategoryAndViewStrip(
                                 isSearchExpanded = false
                             },
                             modifier = Modifier
-                                .size(36.dp)
+                                .size(if (isCompact) 30.dp else 36.dp)
                                 .testTag("close_search_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "Tutup Pencarian",
                                 tint = InkDark,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                             )
                         }
                     }
                 }
             } else {
                 LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     items(categories) { kat ->
@@ -598,15 +599,18 @@ private fun KasirCategoryAndViewStrip(
                                 width = 1.dp,
                                 color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
                             ),
-                            modifier = Modifier.heightIn(min = 40.dp)
+                            modifier = Modifier.heightIn(min = if (isCompact) 34.dp else 40.dp)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompact) 11.dp else 16.dp,
+                                    vertical = if (isCompact) 5.dp else 8.dp
+                                )
                             ) {
                                 Text(
                                     text = kat,
-                                    style = MaterialTheme.typography.labelLarge,
+                                    fontSize = if (isCompact) 11.5.sp else 14.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = textColor,
                                     maxLines = 1
@@ -627,29 +631,32 @@ private fun KasirCategoryAndViewStrip(
                 Text(
                     text = "$totalMenuCount item",
                     fontFamily = JetBrainsMonoFamily,
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = if (isCompact) 10.5.sp else 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = InkMuted,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(
+                        horizontal = if (isCompact) 8.dp else 10.dp,
+                        vertical = if (isCompact) 4.dp else 6.dp
+                    )
                 )
             }
         }
 
         Surface(
             color = CanvasWhite,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(3.dp)
+                modifier = Modifier.padding(if (isCompact) 2.dp else 3.dp)
             ) {
                 Surface(
                     color = if (isSearchExpanded) MintContainer else Color.Transparent,
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(if (isCompact) 8.dp else 9.dp),
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(if (isCompact) 32.dp else 40.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 8.dp else 9.dp))
                         .clickable {
                             if (isSearchExpanded) {
                                 onSearchQueryChange("")
@@ -666,17 +673,17 @@ private fun KasirCategoryAndViewStrip(
                             imageVector = Icons.Filled.Search,
                             contentDescription = "Cari Menu",
                             tint = if (isSearchExpanded) EmeraldDeep else InkMuted,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(if (isCompact) 16.dp else 19.dp)
                         )
                     }
                 }
 
                 Surface(
                     color = MintContainer,
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(if (isCompact) 8.dp else 9.dp),
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(if (isCompact) 32.dp else 40.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 8.dp else 9.dp))
                         .clickable { onToggleView(!isGridView) }
                         .testTag(if (isGridView) "toggle_list_view" else "toggle_grid_view")
                 ) {
@@ -685,7 +692,7 @@ private fun KasirCategoryAndViewStrip(
                             imageVector = if (isGridView) Icons.Filled.GridView else Icons.Filled.ViewList,
                             contentDescription = if (isGridView) "Ganti ke Tampilan List" else "Ganti ke Tampilan Grid",
                             tint = EmeraldDeep,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(if (isCompact) 16.dp else 19.dp)
                         )
                     }
                 }
@@ -707,20 +714,20 @@ private fun KasirCategoryAndViewStrip(
             Surface(
                 onClick = onSyncClick,
                 enabled = !isSyncingCloud,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                 color = if (isSyncingCloud) MintContainer else CanvasWhite,
                 border = BorderStroke(
                     width = 1.dp,
                     color = if (isSyncingCloud) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
                 ),
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(if (isCompact) 38.dp else 46.dp)
                     .testTag("kasir_sync_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     if (isSyncingCloud) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(if (isCompact) 16.dp else 20.dp),
                             strokeWidth = 2.dp,
                             color = EmeraldDeep
                         )
@@ -729,7 +736,7 @@ private fun KasirCategoryAndViewStrip(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Sinkronkan Data Cloud",
                             tint = InkDark,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                         )
                     }
                 }
@@ -737,14 +744,14 @@ private fun KasirCategoryAndViewStrip(
 
             Surface(
                 onClick = onOpenHoldList,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                 color = if (holdCount > 0) MintContainer else CanvasWhite,
                 border = BorderStroke(
                     width = 1.dp,
                     color = if (holdCount > 0) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
                 ),
                 modifier = Modifier
-                    .size(46.dp)
+                    .size(if (isCompact) 38.dp else 46.dp)
                     .testTag("open_hold_list_button")
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -768,7 +775,7 @@ private fun KasirCategoryAndViewStrip(
                             imageVector = Icons.Filled.Bookmarks,
                             contentDescription = "Daftar Hold",
                             tint = if (holdCount > 0) EmeraldDeep else InkDark,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                         )
                     }
                 }
@@ -790,7 +797,7 @@ private fun MenuBrowserContent(
         Surface(
             modifier = modifier.fillMaxSize(),
             color = CanvasWhite,
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(if (isLandscape) 14.dp else 18.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Column(
@@ -802,7 +809,7 @@ private fun MenuBrowserContent(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(64.dp)
+                        .size(if (isLandscape) 52.dp else 64.dp)
                         .clip(CircleShape)
                         .background(MintContainer),
                     contentAlignment = Alignment.Center
@@ -811,10 +818,10 @@ private fun MenuBrowserContent(
                         imageVector = Icons.Filled.Coffee,
                         contentDescription = null,
                         tint = EmeraldDeep,
-                        modifier = Modifier.size(32.dp)
+                        modifier = Modifier.size(if (isLandscape) 26.dp else 32.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = "Menu tidak ditemukan",
                     style = MaterialTheme.typography.titleMedium,
@@ -833,20 +840,16 @@ private fun MenuBrowserContent(
     } else if (isGridView) {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
             val columns = if (isLandscape) {
-                val colCount = when {
-                    maxWidth >= 640.dp -> 4
-                    maxWidth >= 390.dp -> 3
-                    else -> 2
-                }
+                val colCount = if (maxWidth >= 600.dp) 4 else 3
                 GridCells.Fixed(colCount)
             } else {
                 GridCells.Fixed(2)
             }
             LazyVerticalGrid(
                 columns = columns,
-                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 10.dp),
-                contentPadding = PaddingValues(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp),
+                contentPadding = PaddingValues(bottom = if (isLandscape) 10.dp else 14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(uiState.menuCards, key = { it.menuWithResep.menu.id }) { card ->
@@ -863,11 +866,11 @@ private fun MenuBrowserContent(
         Surface(
             modifier = modifier.fillMaxSize(),
             color = CanvasWhite,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(if (isLandscape) 13.dp else 16.dp),
             border = BorderStroke(1.dp, BorderLight)
         ) {
             LazyColumn(
-                contentPadding = PaddingValues(vertical = 4.dp),
+                contentPadding = PaddingValues(vertical = if (isLandscape) 2.dp else 4.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 itemsIndexed(
@@ -877,12 +880,13 @@ private fun MenuBrowserContent(
                     MenuListRow(
                         card = card,
                         qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
+                        isCompact = isLandscape,
                         onClick = { onMenuClick(card) }
                     )
                     if (index < uiState.menuCards.lastIndex) {
                         HorizontalDivider(
                             color = BorderLight.copy(alpha = 0.65f),
-                            modifier = Modifier.padding(horizontal = 14.dp)
+                            modifier = Modifier.padding(horizontal = if (isLandscape) 11.dp else 14.dp)
                         )
                     }
                 }
@@ -1109,7 +1113,7 @@ private fun MenuGridCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (isCompact) 128.dp else 156.dp)
+            .heightIn(min = if (isCompact) 104.dp else 156.dp)
             .alpha(if (isAvailable) 1f else 0.62f)
             .clickable(onClick = onClick)
             .testTag("menu_card_${menu.id}"),
@@ -1123,14 +1127,14 @@ private fun MenuGridCard(
             }
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = if (inCart) 2.dp else 0.dp),
-        shape = RoundedCornerShape(16.dp)
+        shape = RoundedCornerShape(if (isCompact) 13.dp else 16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Aksen garis atas penanda item aktif di keranjang
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(4.dp)
+                    .height(if (isCompact) 3.dp else 4.dp)
                     .background(
                         when {
                             inCart -> EmeraldPrimary
@@ -1143,8 +1147,8 @@ private fun MenuGridCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = if (isCompact) 124.dp else 152.dp)
-                    .padding(horizontal = if (isCompact) 10.dp else 12.dp, vertical = if (isCompact) 8.dp else 10.dp),
+                    .heightIn(min = if (isCompact) 100.dp else 152.dp)
+                    .padding(horizontal = if (isCompact) 9.dp else 12.dp, vertical = if (isCompact) 7.dp else 10.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -1158,11 +1162,14 @@ private fun MenuGridCard(
                     ) {
                         Text(
                             text = menu.kategori,
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = if (isCompact) 9.5.sp else 11.sp,
                             color = InkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 6.dp else 8.dp,
+                                vertical = if (isCompact) 2.dp else 3.dp
+                            )
                         )
                     }
 
@@ -1178,10 +1185,13 @@ private fun MenuGridCard(
                                 Text(
                                     text = "${qtyInCart}x",
                                     fontFamily = JetBrainsMonoFamily,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = if (isCompact) 9.5.sp else 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isCompact) 6.dp else 8.dp,
+                                        vertical = if (isCompact) 2.dp else 3.dp
+                                    )
                                 )
                             }
                         } else {
@@ -1196,22 +1206,26 @@ private fun MenuGridCard(
                                         isMinus -> "Stok Minus ${CurrencyFormatter.formatNumber(menu.stokLangsung)}"
                                         else -> "Stok Habis"
                                     },
-                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = if (isCompact) 9.5.sp else 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isAvailable) EmeraldDeep else TerracottaRed,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isCompact) 6.dp else 8.dp,
+                                        vertical = if (isCompact) 2.dp else 3.dp
+                                    )
                                 )
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 6.dp))
+                Spacer(modifier = Modifier.height(if (isCompact) 3.dp else 6.dp))
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = menu.nama,
-                        style = if (isCompact) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                        fontSize = if (isCompact) 13.sp else 16.sp,
+                        lineHeight = if (isCompact) 16.sp else 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = InkDark,
                         maxLines = 2,
@@ -1224,17 +1238,17 @@ private fun MenuGridCard(
                     if (hasVariants) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Tune,
                                 contentDescription = null,
                                 tint = CaramelAccent,
-                                modifier = Modifier.size(12.dp)
+                                modifier = Modifier.size(if (isCompact) 11.dp else 12.dp)
                             )
                             Text(
                                 text = "Pilih varian",
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = if (isCompact) 10.sp else 11.sp,
                                 color = CaramelAccent,
                                 fontWeight = FontWeight.Medium
                             )
@@ -1242,7 +1256,7 @@ private fun MenuGridCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 8.dp))
+                Spacer(modifier = Modifier.height(if (isCompact) 4.dp else 8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1253,14 +1267,14 @@ private fun MenuGridCard(
                         text = CurrencyFormatter.formatRupiah(menu.hargaJual),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = if (isCompact) 14.sp else 15.sp,
+                        fontSize = if (isCompact) 13.sp else 15.sp,
                         color = EmeraldPrimary
                     )
 
                     if (isAvailable) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(if (isCompact) 24.dp else 30.dp)
                                 .clip(CircleShape)
                                 .background(if (inCart) EmeraldPrimary else MintContainer),
                             contentAlignment = Alignment.Center
@@ -1269,7 +1283,7 @@ private fun MenuGridCard(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = "Tambah ${menu.nama}",
                                 tint = if (inCart) Color.White else EmeraldDeep,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                             )
                         }
                     }
@@ -1283,6 +1297,7 @@ private fun MenuGridCard(
 private fun MenuListRow(
     card: MenuCardUi,
     qtyInCart: Int = 0,
+    isCompact: Boolean = false,
     onClick: () -> Unit
 ) {
     val menu = card.menuWithResep.menu
@@ -1294,20 +1309,23 @@ private fun MenuListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
+            .heightIn(min = if (isCompact) 46.dp else 58.dp)
             .background(if (inCart) MintContainer.copy(alpha = 0.45f) else Color.Transparent)
             .clickable(onClick = onClick)
             .alpha(if (isAvailable) 1f else 0.56f)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(
+                horizontal = if (isCompact) 11.dp else 14.dp,
+                vertical = if (isCompact) 6.dp else 10.dp
+            )
             .testTag("menu_list_row_${menu.id}"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 12.dp)
     ) {
         if (inCart) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height(34.dp)
+                    .height(if (isCompact) 28.dp else 34.dp)
                     .clip(RoundedCornerShape(50))
                     .background(EmeraldPrimary)
             )
@@ -1315,7 +1333,7 @@ private fun MenuListRow(
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 3.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1323,7 +1341,7 @@ private fun MenuListRow(
             ) {
                 Text(
                     text = menu.nama,
-                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = if (isCompact) 12.5.sp else 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = InkDark,
                     maxLines = 1,
@@ -1333,7 +1351,7 @@ private fun MenuListRow(
                 if (hasVariants) {
                     Text(
                         text = "• Varian",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = if (isCompact) 10.sp else 11.sp,
                         color = CaramelAccent,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1
@@ -1351,7 +1369,7 @@ private fun MenuListRow(
                 )
                 Text(
                     text = "• ${menu.kategori}",
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = if (isCompact) 10.5.sp else 11.sp,
                     color = InkMuted.copy(alpha = 0.85f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1361,13 +1379,13 @@ private fun MenuListRow(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
         ) {
             Text(
                 text = CurrencyFormatter.formatRupiah(menu.hargaJual),
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.5.sp,
+                fontSize = if (isCompact) 12.5.sp else 13.5.sp,
                 color = if (isAvailable) EmeraldDeep else InkMuted,
                 maxLines = 1
             )
@@ -1376,16 +1394,16 @@ private fun MenuListRow(
                 inCart -> {
                     Box(
                         modifier = Modifier
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .height(if (isCompact) 24.dp else 28.dp)
+                            .clip(RoundedCornerShape(if (isCompact) 7.dp else 8.dp))
                             .background(EmeraldPrimary)
-                            .padding(horizontal = 8.dp),
+                            .padding(horizontal = if (isCompact) 7.dp else 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "${qtyInCart}x",
                             fontFamily = JetBrainsMonoFamily,
-                            fontSize = 11.5.sp,
+                            fontSize = if (isCompact) 10.5.sp else 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
                             maxLines = 1
@@ -1395,8 +1413,8 @@ private fun MenuListRow(
                 isAvailable -> {
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .size(if (isCompact) 24.dp else 28.dp)
+                            .clip(RoundedCornerShape(if (isCompact) 7.dp else 8.dp))
                             .background(MintContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1404,7 +1422,7 @@ private fun MenuListRow(
                             imageVector = Icons.Filled.Add,
                             contentDescription = "Tambah ${menu.nama}",
                             tint = EmeraldDeep,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                         )
                     }
                 }
@@ -1428,12 +1446,13 @@ private fun CartAndPaymentPanel(
     viewModel: KasirViewModel,
     onOpenHoldInput: () -> Unit,
     onEditCartItem: (CartItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     Surface(
         modifier = modifier,
         color = CanvasWhite,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (isCompact) 16.dp else 20.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shadowElevation = 2.dp
     ) {
@@ -1443,6 +1462,7 @@ private fun CartAndPaymentPanel(
             onOpenHoldInput = onOpenHoldInput,
             onEditCartItem = onEditCartItem,
             onOrderClick = viewModel::openPaymentScreen,
+            isCompact = isCompact,
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -1456,6 +1476,7 @@ private fun CartPanelContent(
     onEditCartItem: (CartItem) -> Unit,
     onOrderClick: () -> Unit,
     onCloseSheet: (() -> Unit)? = null,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val totalQty = uiState.cartItems.sumOf { it.qty }
@@ -1474,7 +1495,10 @@ private fun CartPanelContent(
                         )
                     )
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(
+                    horizontal = if (isCompact) 11.dp else 14.dp,
+                    vertical = if (isCompact) 8.dp else 12.dp
+                )
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1483,13 +1507,13 @@ private fun CartPanelContent(
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(if (isCompact) 32.dp else 40.dp)
+                            .clip(RoundedCornerShape(if (isCompact) 9.dp else 12.dp))
                             .background(EmeraldPrimary),
                         contentAlignment = Alignment.Center
                     ) {
@@ -1497,17 +1521,17 @@ private fun CartPanelContent(
                             imageVector = Icons.Filled.ReceiptLong,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
                             Text(
                                 text = "Pesanan Aktif",
-                                style = MaterialTheme.typography.titleMedium,
+                                fontSize = if (isCompact) 14.sp else 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = InkDark
                             )
@@ -1523,10 +1547,13 @@ private fun CartPanelContent(
                                     Text(
                                         text = "$totalQty item",
                                         fontFamily = JetBrainsMonoFamily,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = if (isCompact) 10.sp else 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(
+                                            horizontal = if (isCompact) 6.dp else 8.dp,
+                                            vertical = if (isCompact) 1.dp else 2.dp
+                                        )
                                     )
                                 }
                             }
@@ -1534,7 +1561,7 @@ private fun CartPanelContent(
                         if (uiState.namaPelangganAktif.isNotBlank()) {
                             Text(
                                 text = "Open Bill: ${uiState.namaPelangganAktif}",
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = EmeraldDeep,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -1543,7 +1570,7 @@ private fun CartPanelContent(
                         } else {
                             Text(
                                 text = if (hasItems) "Siap diproses ke pembayaran" else "Pilih menu untuk memulai",
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = InkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1558,42 +1585,42 @@ private fun CartPanelContent(
                 ) {
                     Surface(
                         color = if (hasItems) MintContainer else NeutralChipSurface,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .then(if (isCompact) Modifier else Modifier.minimumInteractiveComponentSize())
                             .testTag("hold_order_button")
                     ) {
                         IconButton(
                             onClick = onOpenHoldInput,
                             enabled = hasItems,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(if (isCompact) 34.dp else 40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.BookmarkAdd,
                                 contentDescription = "Simpan Hold Order",
                                 tint = if (hasItems) EmeraldDeep else InkMuted.copy(alpha = 0.4f),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                             )
                         }
                     }
 
                     Surface(
                         color = if (hasItems) TerracottaContainer else NeutralChipSurface,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                         modifier = Modifier
-                            .minimumInteractiveComponentSize()
+                            .then(if (isCompact) Modifier else Modifier.minimumInteractiveComponentSize())
                             .testTag("clear_cart_button")
                     ) {
                         IconButton(
                             onClick = viewModel::clearCart,
                             enabled = hasItems,
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(if (isCompact) 34.dp else 40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.DeleteSweep,
                                 contentDescription = "Kosongkan Keranjang",
                                 tint = if (hasItems) TerracottaRed else InkMuted.copy(alpha = 0.4f),
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                             )
                         }
                     }
@@ -1624,7 +1651,7 @@ private fun CartPanelContent(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(20.dp),
+                        .padding(if (isCompact) 12.dp else 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
@@ -1633,20 +1660,23 @@ private fun CartPanelContent(
                         contentDescription = "Ilustrasi kasir kosong",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(width = 160.dp, height = 108.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .size(
+                                width = if (isCompact) 112.dp else 160.dp,
+                                height = if (isCompact) 74.dp else 108.dp
+                            )
+                            .clip(RoundedCornerShape(if (isCompact) 12.dp else 16.dp))
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(if (isCompact) 8.dp else 12.dp))
                     Text(
                         text = "Keranjang masih kosong",
-                        style = MaterialTheme.typography.titleSmall,
+                        fontSize = if (isCompact) 13.sp else 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = InkDark
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(if (isCompact) 2.dp else 4.dp))
                     Text(
                         text = "Ketuk menu di panel kiri untuk menambahkan pesanan.",
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = InkMuted,
                         textAlign = TextAlign.Center
                     )
@@ -1656,12 +1686,16 @@ private fun CartPanelContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .then(if (onCloseSheet == null) Modifier.fillMaxHeight() else Modifier.heightIn(max = 320.dp)),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(
+                        horizontal = if (isCompact) 9.dp else 12.dp,
+                        vertical = if (isCompact) 7.dp else 10.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                 ) {
                     items(uiState.cartItems, key = { it.lineId }) { item ->
                         CartItemRow(
                             item = item,
+                            isCompact = isCompact,
                             onEdit = { onEditCartItem(item) },
                             onIncrement = { viewModel.incrementCartItem(item.lineId) },
                             onDecrement = { viewModel.decrementCartItem(item.lineId) },
@@ -1679,19 +1713,22 @@ private fun CartPanelContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(CanvasWhite)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(
+                    horizontal = if (isCompact) 11.dp else 14.dp,
+                    vertical = if (isCompact) 7.dp else 10.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
         ) {
             Surface(
                 color = SubtleGrayBg,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        .padding(if (isCompact) 2.dp else 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 3.dp else 4.dp)
                 ) {
                     OrderType.entries.forEach { orderType ->
                         val selected = uiState.tipePesanan == orderType
@@ -1702,11 +1739,11 @@ private fun CartPanelContent(
                         }
                         Surface(
                             onClick = { viewModel.onTipePesananChange(orderType) },
-                            shape = RoundedCornerShape(9.dp),
+                            shape = RoundedCornerShape(if (isCompact) 8.dp else 9.dp),
                             color = if (selected) EmeraldPrimary else Color.Transparent,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
+                                .height(if (isCompact) 32.dp else 38.dp)
                                 .testTag("cart_order_type_${orderType.name}")
                         ) {
                             Row(
@@ -1718,12 +1755,12 @@ private fun CartPanelContent(
                                     imageVector = icon,
                                     contentDescription = null,
                                     tint = if (selected) Color.White else InkMuted,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(if (isCompact) 13.dp else 14.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(if (isCompact) 3.dp else 4.dp))
                                 Text(
                                     text = orderType.label,
-                                    fontSize = 11.sp,
+                                    fontSize = if (isCompact) 10.5.sp else 11.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (selected) Color.White else InkDark,
                                     maxLines = 1,
@@ -1737,22 +1774,29 @@ private fun CartPanelContent(
 
             if (uiState.tipePesanan == OrderType.DINE_IN) {
                 val focusManager = LocalFocusManager.current
-                OutlinedTextField(
+                QiloCompactTextField(
                     value = uiState.nomorMejaInput,
                     onValueChange = viewModel::onNomorMejaChange,
-                    placeholder = { Text("No. Meja (opsional, misal: 04)", fontSize = 12.sp, color = InkMuted) },
+                    isCompact = isCompact,
+                    placeholder = {
+                        Text(
+                            "No. Meja (opsional, misal: 04)",
+                            fontSize = if (isCompact) 11.sp else 12.sp,
+                            color = InkMuted
+                        )
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Filled.TableRestaurant,
                             contentDescription = null,
                             tint = EmeraldDeep,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                         )
                     },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = SubtleGrayBg,
                         unfocusedContainerColor = SubtleGrayBg,
@@ -1773,8 +1817,11 @@ private fun CartPanelContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SubtleGrayBg)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(
+                    horizontal = if (isCompact) 11.dp else 14.dp,
+                    vertical = if (isCompact) 8.dp else 12.dp
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
         ) {
             if (uiState.serviceChargeRupiah > 0L || uiState.pajakRupiah > 0L) {
                 Row(
@@ -1785,13 +1832,13 @@ private fun CartPanelContent(
                 ) {
                     Text(
                         text = "Subtotal",
-                        style = MaterialTheme.typography.labelMedium,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = InkMuted
                     )
                     Text(
                         text = CurrencyFormatter.formatRupiah(uiState.subtotal),
                         fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = InkDark
                     )
@@ -1805,13 +1852,13 @@ private fun CartPanelContent(
                     ) {
                         Text(
                             text = "Service Charge",
-                            style = MaterialTheme.typography.labelMedium,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             color = InkMuted
                         )
                         Text(
                             text = CurrencyFormatter.formatRupiah(uiState.serviceChargeRupiah),
                             fontFamily = JetBrainsMonoFamily,
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = InkDark
                         )
@@ -1826,13 +1873,13 @@ private fun CartPanelContent(
                     ) {
                         Text(
                             text = "Pajak",
-                            style = MaterialTheme.typography.labelMedium,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             color = InkMuted
                         )
                         Text(
                             text = CurrencyFormatter.formatRupiah(uiState.pajakRupiah),
                             fontFamily = JetBrainsMonoFamily,
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = InkDark
                         )
@@ -1840,7 +1887,7 @@ private fun CartPanelContent(
                 }
                 HorizontalDivider(
                     color = BorderLight.copy(alpha = 0.8f),
-                    modifier = Modifier.padding(vertical = 2.dp)
+                    modifier = Modifier.padding(vertical = 1.dp)
                 )
             }
 
@@ -1853,7 +1900,7 @@ private fun CartPanelContent(
             ) {
                 Text(
                     text = "Total Akhir",
-                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = if (isCompact) 13.5.sp else 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = InkDark
                 )
@@ -1861,12 +1908,14 @@ private fun CartPanelContent(
                     text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
+                    fontSize = if (isCompact) 17.sp else 22.sp,
                     color = EmeraldPrimary
                 )
             }
 
-            Spacer(modifier = Modifier.height(2.dp))
+            if (!isCompact) {
+                Spacer(modifier = Modifier.height(2.dp))
+            }
 
             Button(
                 onClick = onOrderClick,
@@ -1877,17 +1926,22 @@ private fun CartPanelContent(
                     disabledContainerColor = EmeraldPrimary.copy(alpha = 0.45f),
                     disabledContentColor = Color.White.copy(alpha = 0.85f)
                 ),
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(if (isCompact) 40.dp else 52.dp)
                     .testTag("bayar_button")
             ) {
-                Icon(Icons.Filled.ShoppingCartCheckout, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    Icons.Filled.ShoppingCartCheckout,
+                    contentDescription = null,
+                    modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = "Konfirmasi Pesanan",
-                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = if (isCompact) 13.sp else 15.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.3.sp,
                     maxLines = 1,
@@ -1901,6 +1955,7 @@ private fun CartPanelContent(
 @Composable
 private fun CartItemRow(
     item: CartItem,
+    isCompact: Boolean = false,
     onEdit: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
@@ -1908,23 +1963,26 @@ private fun CartItemRow(
 ) {
     Surface(
         color = CanvasWhite,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(
+                    horizontal = if (isCompact) 9.dp else 12.dp,
+                    vertical = if (isCompact) 7.dp else 10.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 8.dp)
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 2.dp else 3.dp)
             ) {
                 Text(
                     text = item.menuWithResep.menu.nama,
-                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = if (isCompact) 12.5.sp else 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = InkDark,
                     maxLines = 1,
@@ -1933,7 +1991,7 @@ private fun CartItemRow(
                 if (item.addOnsSummary.isNotBlank()) {
                     Text(
                         text = "+ ${item.addOnsSummary}",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                         color = CaramelAccent,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
@@ -1943,7 +2001,7 @@ private fun CartItemRow(
                 if (item.catatan.isNotBlank()) {
                     Text(
                         text = "Catatan: ${item.catatan}",
-                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                         color = InkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1953,22 +2011,22 @@ private fun CartItemRow(
                     text = CurrencyFormatter.formatRupiah(item.subtotal),
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp,
+                    fontSize = if (isCompact) 12.sp else 13.sp,
                     color = EmeraldPrimary
                 )
             }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 2.dp else 4.dp)
             ) {
                 Surface(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(if (isCompact) 24.dp else 32.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 6.dp else 8.dp))
                         .clickable(onClick = onEdit)
                         .testTag("edit_cart_item_${item.lineId}"),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp),
                     color = CaramelContainer,
                     border = BorderStroke(1.dp, CaramelAccent.copy(alpha = 0.45f))
                 ) {
@@ -1977,17 +2035,17 @@ private fun CartItemRow(
                             imageVector = Icons.Filled.Edit,
                             contentDescription = "Edit varian atau add-on",
                             tint = CaramelAccent,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (isCompact) 13.dp else 16.dp)
                         )
                     }
                 }
 
                 Surface(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(if (isCompact) 24.dp else 32.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 6.dp else 8.dp))
                         .clickable(onClick = onDecrement),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp),
                     color = NeutralChipSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
@@ -1996,7 +2054,7 @@ private fun CartItemRow(
                             imageVector = Icons.Filled.Remove,
                             contentDescription = "Kurangi",
                             tint = InkDark,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (isCompact) 13.dp else 16.dp)
                         )
                     }
                 }
@@ -2005,18 +2063,18 @@ private fun CartItemRow(
                     text = "${item.qty}",
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
+                    fontSize = if (isCompact) 12.sp else 14.sp,
                     color = InkDark,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.width(24.dp)
+                    modifier = Modifier.width(if (isCompact) 18.dp else 24.dp)
                 )
 
                 Surface(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .size(if (isCompact) 24.dp else 32.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 6.dp else 8.dp))
                         .clickable(onClick = onIncrement),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp),
                     color = EmeraldPrimary
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -2024,7 +2082,7 @@ private fun CartItemRow(
                             imageVector = Icons.Filled.Add,
                             contentDescription = "Tambah",
                             tint = Color.White,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (isCompact) 13.dp else 16.dp)
                         )
                     }
                 }
@@ -2032,13 +2090,13 @@ private fun CartItemRow(
 
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(34.dp)
+                modifier = Modifier.size(if (isCompact) 24.dp else 34.dp)
             ) {
                 Icon(
                     imageVector = Icons.Filled.Delete,
                     contentDescription = "Hapus item",
                     tint = TerracottaRed,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                 )
             }
         }
@@ -2476,7 +2534,7 @@ private fun HoldOrderListDialog(
                             ) {
                                 if (searchQuery.isEmpty()) {
                                     Text(
-                                        text = "Cari nama / No. Order (mis. WEB-56800)",
+                                        text = "Cari nama / No. Antrean (mis. QL-7A4K)",
                                         fontSize = 11.sp,
                                         color = InkMuted,
                                         maxLines = 1,
@@ -2528,18 +2586,20 @@ private fun HoldOrderListDialog(
                         ) {
                             items(filteredHoldOrders, key = { (_, hold) -> hold.id }) { (queueNumber, hold) ->
                                 val orderNumber = formatHoldOrderNumber(hold)
-                                val isWebOrder = orderNumber.startsWith("WEB-", ignoreCase = true)
+                                val isWebOrder = HoldOrderItemDraft.isOnlineQueueOrderCode(orderNumber)
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
                                     color = SubtleGrayBg,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                    modifier = Modifier.testTag("hold_order_card_${hold.id}")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("hold_order_card_${hold.id}")
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 2.dp, top = 2.dp, bottom = 2.dp, end = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            .padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column(
@@ -2547,17 +2607,18 @@ private fun HoldOrderListDialog(
                                                 .weight(1f)
                                                 .clip(RoundedCornerShape(10.dp))
                                                 .clickable { selectedHoldDetail = queueNumber to hold }
-                                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
                                                 .testTag("hold_order_detail_trigger_${hold.id}"),
-                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                            verticalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
                                             Row(
+                                                modifier = Modifier.fillMaxWidth(),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Surface(
                                                     color = MintContainer,
-                                                    shape = RoundedCornerShape(6.dp),
+                                                    shape = RoundedCornerShape(5.dp),
                                                     border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f))
                                                 ) {
                                                     Text(
@@ -2579,28 +2640,27 @@ private fun HoldOrderListDialog(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f, fill = false)
                                                 )
+                                                Text(
+                                                    text = CurrencyFormatter.formatHourMinute(hold.waktuHold),
+                                                    fontSize = 10.sp,
+                                                    lineHeight = 14.sp,
+                                                    color = InkMuted,
+                                                    maxLines = 1
+                                                )
                                             }
                                             Text(
-                                                text = "No. Order: $orderNumber",
+                                                text = if (isWebOrder) "No. Antrean: $orderNumber" else "No. Order: $orderNumber",
                                                 fontFamily = JetBrainsMonoFamily,
-                                                fontSize = 10.sp,
-                                                lineHeight = 13.sp,
+                                                fontSize = 10.5.sp,
+                                                lineHeight = 14.sp,
                                                 fontWeight = if (isWebOrder) FontWeight.SemiBold else FontWeight.Medium,
                                                 color = if (isWebOrder) EmeraldDeep else InkMuted,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            Text(
-                                                text = CurrencyFormatter.formatDateTime(hold.waktuHold),
-                                                fontSize = 10.sp,
-                                                lineHeight = 13.sp,
-                                                color = InkMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
                                                 Text(
                                                     text = CurrencyFormatter.formatRupiah(hold.totalEstimasi),
@@ -2639,13 +2699,15 @@ private fun HoldOrderListDialog(
                                             if (canDeleteHold) {
                                                 IconButton(
                                                     onClick = { onDelete(hold) },
-                                                    modifier = Modifier.testTag("delete_hold_button_${hold.id}")
+                                                    modifier = Modifier
+                                                        .size(36.dp)
+                                                        .testTag("delete_hold_button_${hold.id}")
                                                 ) {
                                                     Icon(
                                                         imageVector = Icons.Filled.Delete,
                                                         contentDescription = "Hapus Hold",
                                                         tint = TerracottaRed,
-                                                        modifier = Modifier.size(19.dp)
+                                                        modifier = Modifier.size(18.dp)
                                                     )
                                                 }
                                             }
@@ -2653,9 +2715,9 @@ private fun HoldOrderListDialog(
                                                 onClick = { onResume(hold) },
                                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                                                 shape = RoundedCornerShape(9.dp),
-                                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                                                 modifier = Modifier
-                                                    .height(34.dp)
+                                                    .height(32.dp)
                                                     .testTag("resume_hold_button_${hold.id}")
                                             ) {
                                                 Text("Lanjut", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -2711,6 +2773,9 @@ private fun HoldOrderDetailDialog(
     }
     val orderNumber = remember(hold.id, hold.cloudId, hold.itemsJson, hold.namaPelangganAtauMeja) {
         formatHoldOrderNumber(hold)
+    }
+    val isWebOrder = remember(orderNumber) {
+        HoldOrderItemDraft.isOnlineQueueOrderCode(orderNumber)
     }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -2800,11 +2865,11 @@ private fun HoldOrderDetailDialog(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "No. Order: $orderNumber",
+                                        text = if (isWebOrder) "No. Antrean: $orderNumber" else "No. Order: $orderNumber",
                                         fontFamily = JetBrainsMonoFamily,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = InkMuted
+                                        color = if (isWebOrder) EmeraldDeep else InkMuted
                                     )
                                 }
                             }

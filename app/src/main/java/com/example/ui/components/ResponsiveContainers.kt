@@ -1,16 +1,40 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.InkDark
+import com.example.ui.theme.InkMuted
 
 object QiloResponsiveTokens {
     val AuthFormMaxWidth: Dp = 420.dp
@@ -25,6 +49,21 @@ object QiloResponsiveTokens {
 }
 
 val QiloDialogProperties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false)
+
+/**
+ * Locks tablet landscape layout whenever the device window width is >= 840dp
+ * (covering 1920x1080@280, 1600x900@240, 1280x720@240, and 960x540@160)
+ * regardless of short screen heights (480dp-540dp).
+ */
+@Composable
+fun qiloIsPortraitLayout(
+    availableWidth: Dp,
+    availableHeight: Dp
+): Boolean {
+    val configuration = LocalConfiguration.current
+    val isTabletLandscapeWidth = configuration.screenWidthDp >= 840 && availableWidth >= 600.dp
+    return if (isTabletLandscapeWidth) false else (availableHeight > availableWidth || availableWidth < 600.dp)
+}
 
 /**
  * Applies bounded dialog width AFTER outer margin padding and BEFORE fillMaxWidth()
@@ -66,4 +105,133 @@ fun CenteredMaxWidthContainer(
             content = content
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QiloCompactTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    isCompact: Boolean,
+    modifier: Modifier = Modifier,
+    label: (@Composable () -> Unit)? = null,
+    placeholder: (@Composable () -> Unit)? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    prefix: (@Composable () -> Unit)? = null,
+    suffix: (@Composable () -> Unit)? = null,
+    supportingText: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    isError: Boolean = false,
+    shape: Shape = RoundedCornerShape(10.dp),
+    colors: TextFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = EmeraldPrimary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        focusedLabelColor = EmeraldPrimary,
+        unfocusedLabelColor = InkMuted,
+        focusedTextColor = InkDark,
+        unfocusedTextColor = InkDark,
+        cursorColor = EmeraldPrimary
+    ),
+    textStyle: TextStyle? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    if (!isCompact) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = label,
+            placeholder = placeholder,
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            prefix = prefix,
+            suffix = suffix,
+            supportingText = supportingText,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            enabled = enabled,
+            readOnly = readOnly,
+            isError = isError,
+            shape = shape,
+            colors = colors,
+            textStyle = textStyle ?: LocalTextStyle.current,
+            visualTransformation = visualTransformation,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            modifier = modifier
+        )
+        return
+    }
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val resolvedTextStyle = (textStyle ?: LocalTextStyle.current.copy(fontSize = 12.5.sp)).copy(
+        color = if (enabled) (textStyle?.color ?: InkDark) else InkMuted
+    )
+
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        enabled = enabled,
+        readOnly = readOnly,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        textStyle = resolvedTextStyle,
+        cursorBrush = SolidColor(EmeraldPrimary),
+        visualTransformation = visualTransformation,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        interactionSource = interactionSource,
+        modifier = modifier.then(
+            if (singleLine) {
+                Modifier.defaultMinSize(minHeight = 38.dp)
+            } else {
+                Modifier.defaultMinSize(minHeight = 52.dp)
+            }
+        ),
+        decorationBox = { innerTextField ->
+            OutlinedTextFieldDefaults.DecorationBox(
+                value = value,
+                innerTextField = innerTextField,
+                enabled = enabled,
+                singleLine = singleLine,
+                visualTransformation = visualTransformation,
+                interactionSource = interactionSource,
+                isError = isError,
+                label = label?.let { labelComposable ->
+                    { ProvideTextStyle(TextStyle(fontSize = 11.sp), content = labelComposable) }
+                },
+                placeholder = placeholder?.let { placeholderComposable ->
+                    { ProvideTextStyle(TextStyle(fontSize = 11.5.sp, color = InkMuted), content = placeholderComposable) }
+                },
+                leadingIcon = leadingIcon,
+                trailingIcon = trailingIcon,
+                prefix = prefix,
+                suffix = suffix,
+                supportingText = supportingText?.let { supportComposable ->
+                    { ProvideTextStyle(TextStyle(fontSize = 10.sp), content = supportComposable) }
+                },
+                colors = colors,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+                container = {
+                    OutlinedTextFieldDefaults.Container(
+                        enabled = enabled,
+                        isError = isError,
+                        interactionSource = interactionSource,
+                        colors = colors,
+                        shape = shape,
+                        focusedBorderThickness = 1.5.dp,
+                        unfocusedBorderThickness = 1.dp
+                    )
+                }
+            )
+        }
+    )
 }

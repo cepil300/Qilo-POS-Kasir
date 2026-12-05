@@ -108,13 +108,17 @@ fun LaporanRingkasanContent(
     modifier: Modifier = Modifier
 ) {
     val s = uiState.summary
+    val isCompact = !isPortrait
     var expandArusKas by remember { mutableStateOf(true) }
     var showArusKasInfo by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(
+            horizontal = if (isCompact) 12.dp else 14.dp,
+            vertical = if (isCompact) 10.dp else 12.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp)
     ) {
         if (isPortrait) {
             item {
@@ -147,29 +151,34 @@ fun LaporanRingkasanContent(
                 CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(
                             modifier = Modifier.weight(1.05f),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             ExecutiveFinancialDigestCard(
                                 uiState = uiState,
-                                onOpenRiwayat = onOpenRiwayat
+                                onOpenRiwayat = onOpenRiwayat,
+                                isCompact = true
                             )
                             CashflowProportionCard(
                                 summary = s,
                                 isExpanded = expandArusKas,
                                 onToggleExpand = { expandArusKas = !expandArusKas },
-                                onInfoClick = { showArusKasInfo = true }
+                                onInfoClick = { showArusKasInfo = true },
+                                isCompact = true
                             )
                         }
                         Column(
                             modifier = Modifier.weight(0.95f),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            LedgerStatementCard(uiState = uiState)
+                            LedgerStatementCard(
+                                uiState = uiState,
+                                isCompact = true
+                            )
                         }
                     }
                 }
@@ -223,7 +232,8 @@ fun LaporanRingkasanContent(
 @Composable
 private fun ExecutiveFinancialDigestCard(
     uiState: HistoriUiState,
-    onOpenRiwayat: () -> Unit
+    onOpenRiwayat: () -> Unit,
+    isCompact: Boolean = false
 ) {
     val s = uiState.summary
     val isProfitPositive = s.keuntunganBersih >= 0L
@@ -241,7 +251,7 @@ private fun ExecutiveFinancialDigestCard(
     }
 
     Surface(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(if (isCompact) 16.dp else 22.dp),
         color = Color.Transparent,
         shadowElevation = 3.dp,
         modifier = Modifier.fillMaxWidth()
@@ -250,8 +260,8 @@ private fun ExecutiveFinancialDigestCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(themeGradient)
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(if (isCompact) 13.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -309,17 +319,17 @@ private fun ExecutiveFinancialDigestCard(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Periode ${uiState.periodDisplayLabel}",
-                    fontSize = 12.sp,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     color = Color.White.copy(alpha = 0.85f)
                 )
                 Text(
                     text = CurrencyFormatter.formatRupiah(
                         if (uiState.isKaryawanMode) s.omzetKotor else s.keuntunganBersih
                     ),
-                    fontSize = 28.sp,
+                    fontSize = if (isCompact) 22.sp else 28.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (uiState.isKaryawanMode || isProfitPositive) Color.White else Color(0xFFFFE4E6)
                 )
@@ -472,22 +482,23 @@ internal fun CashflowProportionCard(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onInfoClick: () -> Unit,
-    title: String = "Siklus Kas"
+    title: String = "Siklus Kas",
+    isCompact: Boolean = false
 ) {
     val maxVolume = maxOf(summary.omzetKotor, summary.totalKasKecil, 1L)
     val masukRatio = (summary.omzetKotor.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
     val keluarRatio = (summary.totalKasKecil.toFloat() / maxVolume.toFloat()).coerceIn(0f, 1f)
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (isCompact) 15.dp else 20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(if (isCompact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -496,26 +507,26 @@ internal fun CashflowProportionCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .width(4.dp)
-                            .height(26.dp)
+                            .height(if (isCompact) 20.dp else 26.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(EmeraldPrimary)
                     )
                     Column {
                         Text(
                             text = title,
-                            fontSize = 15.sp,
+                            fontSize = if (isCompact) 13.5.sp else 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark
                         )
                         Text(
                             text = "Selisih bersih: ${CurrencyFormatter.formatRupiah(summary.arusKasBersih)}",
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (summary.arusKasBersih >= 0L) EmeraldDeep else TerracottaRed
                         )
@@ -524,29 +535,34 @@ internal fun CashflowProportionCard(
                 IconButton(
                     onClick = onInfoClick,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
+                        .then(if (isCompact) Modifier.size(32.dp) else Modifier.minimumInteractiveComponentSize())
                         .testTag("cashflow_info_button")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Info,
                         contentDescription = "Info Siklus Kas",
                         tint = InkMuted,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                     )
                 }
             }
 
             // Bar Kas Masuk
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Kas Masuk", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMuted)
+                    Text(
+                        "Kas Masuk",
+                        fontSize = if (isCompact) 11.sp else 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = InkMuted
+                    )
                     Text(
                         text = CurrencyFormatter.formatRupiah(summary.omzetKotor),
-                        fontSize = 13.sp,
+                        fontSize = if (isCompact) 12.sp else 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = EmeraldDeep
                     )
@@ -557,22 +573,27 @@ internal fun CashflowProportionCard(
                     trackColor = NeutralChipSurface,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(9.dp)
+                        .height(if (isCompact) 6.dp else 9.dp)
                         .clip(RoundedCornerShape(50))
                 )
             }
 
             // Bar Kas Keluar
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Kas Keluar", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = InkMuted)
+                    Text(
+                        "Kas Keluar",
+                        fontSize = if (isCompact) 11.sp else 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = InkMuted
+                    )
                     Text(
                         text = CurrencyFormatter.formatRupiah(summary.totalKasKecil),
-                        fontSize = 13.sp,
+                        fontSize = if (isCompact) 12.sp else 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = AmberWarning
                     )
@@ -583,14 +604,14 @@ internal fun CashflowProportionCard(
                     trackColor = NeutralChipSurface,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(9.dp)
+                        .height(if (isCompact) 6.dp else 9.dp)
                         .clip(RoundedCornerShape(50))
                 )
             }
 
             // Estimasi Laci Kasir Callout
             Surface(
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
                 color = MintContainer.copy(alpha = 0.5f),
                 border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.22f)),
                 modifier = Modifier.fillMaxWidth()
@@ -598,30 +619,33 @@ internal fun CashflowProportionCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(
+                            horizontal = if (isCompact) 10.dp else 12.dp,
+                            vertical = if (isCompact) 7.dp else 10.dp
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Payments,
                             contentDescription = null,
                             tint = EmeraldDeep,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                         )
                         Text(
                             text = "Estimasi Tunai di Laci",
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.5.sp else 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = InkDark
                         )
                     }
                     Text(
                         text = CurrencyFormatter.formatRupiah(summary.estimasiTunaiDiLaci),
-                        fontSize = 14.sp,
+                        fontSize = if (isCompact) 12.5.sp else 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = EmeraldDeep
                     )
@@ -633,14 +657,14 @@ internal fun CashflowProportionCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable(onClick = onToggleExpand)
-                    .padding(vertical = 6.dp, horizontal = 2.dp)
+                    .padding(vertical = if (isCompact) 3.dp else 6.dp, horizontal = 2.dp)
                     .testTag("cashflow_details_toggle"),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = if (isExpanded) "Sembunyikan pos rekening" else "Lihat rincian pos rekening",
-                    fontSize = 12.sp,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = EmeraldPrimary
                 )
@@ -648,25 +672,25 @@ internal fun CashflowProportionCard(
                     imageVector = if (isExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                     contentDescription = "Tampilkan rincian pos kas",
                     tint = EmeraldPrimary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                 )
             }
 
             AnimatedVisibility(visible = isExpanded) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                     color = NeutralChipSurface.copy(alpha = 0.55f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(if (isCompact) 9.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 8.dp)
                     ) {
-                        LaporanKeyValueRow("Penjualan Tunai", CurrencyFormatter.formatRupiah(summary.omzetTunai))
-                        LaporanKeyValueRow("Penjualan QRIS", CurrencyFormatter.formatRupiah(summary.omzetQris))
+                        LaporanKeyValueRow("Penjualan Tunai", CurrencyFormatter.formatRupiah(summary.omzetTunai), isCompact = isCompact)
+                        LaporanKeyValueRow("Penjualan QRIS", CurrencyFormatter.formatRupiah(summary.omzetQris), isCompact = isCompact)
                         HorizontalDivider(color = BorderLight.copy(alpha = 0.7f))
-                        LaporanKeyValueRow("Kas Kecil (Cash Out)", CurrencyFormatter.formatRupiah(summary.totalKasKecilCash))
-                        LaporanKeyValueRow("Kas Kecil QRIS (QRIS Out)", CurrencyFormatter.formatRupiah(summary.totalKasKecilQris))
+                        LaporanKeyValueRow("Kas Kecil (Cash Out)", CurrencyFormatter.formatRupiah(summary.totalKasKecilCash), isCompact = isCompact)
+                        LaporanKeyValueRow("Kas Kecil QRIS (QRIS Out)", CurrencyFormatter.formatRupiah(summary.totalKasKecilQris), isCompact = isCompact)
                     }
                 }
             }
@@ -676,61 +700,64 @@ internal fun CashflowProportionCard(
 
 @Composable
 private fun LedgerStatementCard(
-    uiState: HistoriUiState
+    uiState: HistoriUiState,
+    isCompact: Boolean = false
 ) {
     val s = uiState.summary
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (isCompact) 15.dp else 20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(if (isCompact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .width(4.dp)
-                        .height(24.dp)
+                        .height(if (isCompact) 20.dp else 24.dp)
                         .clip(RoundedCornerShape(4.dp))
                         .background(EmeraldPrimary)
                 )
                 Column {
                     Text(
                         text = if (uiState.isKaryawanMode) "Rekap Operasional Shift" else "Laba Rugi & Stock",
-                        fontSize = 15.sp,
+                        fontSize = if (isCompact) 13.5.sp else 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = InkDark
                     )
                     Text(
                         text = "Catatan pembukuan periode ${uiState.periodDisplayLabel}",
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                         color = InkMuted
                     )
                 }
             }
 
             if (uiState.isKaryawanMode) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)) {
                     LedgerLineItem(
                         accentColor = EmeraldPrimary,
                         label = "Total Penjualan Kotor",
                         subLabel = "${s.jumlahTransaksi} transaksi aktif",
-                        value = CurrencyFormatter.formatRupiah(s.omzetKotor)
+                        value = CurrencyFormatter.formatRupiah(s.omzetKotor),
+                        isCompact = isCompact
                     )
                     HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
                     LedgerLineItem(
                         accentColor = AmberWarning,
                         label = "Total Kas Kecil",
                         subLabel = "Cash Out + QRIS Out",
-                        value = CurrencyFormatter.formatRupiah(s.totalKasKecil)
+                        value = CurrencyFormatter.formatRupiah(s.totalKasKecil),
+                        isCompact = isCompact
                     )
                     HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
                     LedgerLineItem(
@@ -738,16 +765,18 @@ private fun LedgerStatementCard(
                         label = "Estimasi Tunai Laci",
                         subLabel = "Penjualan tunai - kas keluar tunai",
                         value = CurrencyFormatter.formatRupiah(s.estimasiTunaiDiLaci),
-                        highlight = true
+                        highlight = true,
+                        isCompact = isCompact
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)) {
                     LedgerLineItem(
                         accentColor = EmeraldPrimary,
                         label = "Omzet Penjualan",
                         subLabel = "Pendapatan kotor non-void",
-                        value = CurrencyFormatter.formatRupiah(s.omzetKotor)
+                        value = CurrencyFormatter.formatRupiah(s.omzetKotor),
+                        isCompact = isCompact
                     )
                     HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
                     LedgerLineItem(
@@ -755,7 +784,8 @@ private fun LedgerStatementCard(
                         label = "Modal Bahan Terjual (HPP)",
                         subLabel = "Pemakaian resep & produk jadi",
                         value = "-${CurrencyFormatter.formatRupiah(s.hppTerpakai)}",
-                        valueColor = Color(0xFF4F46E5)
+                        valueColor = Color(0xFF4F46E5),
+                        isCompact = isCompact
                     )
                     HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
                     LedgerLineItem(
@@ -764,7 +794,8 @@ private fun LedgerStatementCard(
                         subLabel = "Omzet dikurangi HPP terjual",
                         value = CurrencyFormatter.formatRupiah(s.labaKotor),
                         valueColor = if (s.labaKotor >= 0L) EmeraldDeep else TerracottaRed,
-                        highlight = true
+                        highlight = true,
+                        isCompact = isCompact
                     )
                     HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
                     LedgerLineItem(
@@ -772,7 +803,8 @@ private fun LedgerStatementCard(
                         label = "Pengeluaran Kas Kecil",
                         subLabel = "Biaya operasional harian",
                         value = "-${CurrencyFormatter.formatRupiah(s.totalKasKecil)}",
-                        valueColor = AmberWarning
+                        valueColor = AmberWarning,
+                        isCompact = isCompact
                     )
                     HorizontalDivider(color = BorderLight.copy(alpha = 0.65f))
                     LedgerLineItem(
@@ -780,13 +812,14 @@ private fun LedgerStatementCard(
                         label = "Kerugian Waste Bahan",
                         subLabel = "Bahan rusak / kedaluwarsa",
                         value = "-${CurrencyFormatter.formatRupiah(s.nilaiWaste)}",
-                        valueColor = TerracottaRed
+                        valueColor = TerracottaRed,
+                        isCompact = isCompact
                     )
                 }
 
                 // Aset Stok Terkini Banner
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                     color = NeutralChipSurface,
                     border = BorderStroke(1.dp, BorderLight),
                     modifier = Modifier.fillMaxWidth()
@@ -794,19 +827,22 @@ private fun LedgerStatementCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                            .padding(
+                                horizontal = if (isCompact) 10.dp else 12.dp,
+                                vertical = if (isCompact) 8.dp else 12.dp
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(if (isCompact) 28.dp else 34.dp)
+                                    .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                                     .background(AmberWarningContainer),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -814,19 +850,19 @@ private fun LedgerStatementCard(
                                     imageVector = Icons.Outlined.Storefront,
                                     contentDescription = null,
                                     tint = AmberWarning,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                                 )
                             }
                             Column {
                                 Text(
                                     text = "Nilai Aset Stok Saat Ini",
-                                    fontSize = 13.sp,
+                                    fontSize = if (isCompact) 12.sp else 13.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = InkDark
                                 )
                                 Text(
                                     text = "Total modal bahan baku & produk jadi",
-                                    fontSize = 11.sp,
+                                    fontSize = if (isCompact) 10.5.sp else 11.sp,
                                     color = InkMuted
                                 )
                             }
@@ -834,7 +870,7 @@ private fun LedgerStatementCard(
                         Text(
                             text = CurrencyFormatter.formatRupiah(s.totalNilaiStok),
                             fontFamily = JetBrainsMonoFamily,
-                            fontSize = 14.sp,
+                            fontSize = if (isCompact) 12.5.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark
                         )
@@ -852,36 +888,37 @@ private fun LedgerLineItem(
     subLabel: String,
     value: String,
     valueColor: Color = InkDark,
-    highlight: Boolean = false
+    highlight: Boolean = false,
+    isCompact: Boolean = false
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(vertical = if (isCompact) 1.dp else 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(if (isCompact) 7.dp else 8.dp)
                     .clip(CircleShape)
                     .background(accentColor)
             )
             Column {
                 Text(
                     text = label,
-                    fontSize = 13.sp,
+                    fontSize = if (isCompact) 12.sp else 13.sp,
                     fontWeight = if (highlight) FontWeight.Bold else FontWeight.SemiBold,
                     color = InkDark
                 )
                 Text(
                     text = subLabel,
-                    fontSize = 11.sp,
+                    fontSize = if (isCompact) 10.5.sp else 11.sp,
                     color = InkMuted
                 )
             }
@@ -890,7 +927,7 @@ private fun LedgerLineItem(
         Text(
             text = value,
             fontFamily = JetBrainsMonoFamily,
-            fontSize = 13.sp,
+            fontSize = if (isCompact) 12.sp else 13.sp,
             fontWeight = FontWeight.Bold,
             color = valueColor
         )
@@ -905,12 +942,16 @@ fun LaporanPenjualanContent(
     modifier: Modifier = Modifier
 ) {
     val s = uiState.summary
+    val isCompact = !isPortrait
     var showPenjualanMenuSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(
+            horizontal = if (isCompact) 12.dp else 14.dp,
+            vertical = if (isCompact) 10.dp else 12.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 14.dp)
     ) {
         // Unified Sales Highlight Ribbon
         item {
@@ -931,7 +972,7 @@ fun LaporanPenjualanContent(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(if (isCompact) 15.dp else 20.dp),
                     color = CanvasWhite,
                     border = BorderStroke(1.dp, BorderLight),
                     modifier = Modifier.fillMaxWidth()
@@ -940,7 +981,7 @@ fun LaporanPenjualanContent(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
+                            .height(if (isCompact) 3.dp else 4.dp)
                             .background(
                                 Brush.horizontalGradient(listOf(EmeraldPrimary, EmeraldDeep))
                             )
@@ -996,25 +1037,25 @@ fun LaporanPenjualanContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(14.dp),
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             stats.forEachIndexed { idx, (title, value, color) ->
                                 if (idx > 0) {
                                     VerticalDivider(
                                         color = BorderLight.copy(alpha = 0.7f),
-                                        modifier = Modifier.height(36.dp)
+                                        modifier = Modifier.height(28.dp)
                                     )
                                 }
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(horizontal = if (idx > 0) 12.dp else 0.dp),
+                                        .padding(horizontal = if (idx > 0) 10.dp else 0.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
                                         text = title,
-                                        fontSize = 11.sp,
+                                        fontSize = 10.5.sp,
                                         color = InkMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1022,7 +1063,7 @@ fun LaporanPenjualanContent(
                                     Text(
                                         text = value,
                                         fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 16.sp,
+                                        fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = color,
                                         maxLines = 1,
@@ -1046,7 +1087,8 @@ fun LaporanPenjualanContent(
                 SalesTrendCard(
                     points = uiState.salesTrend,
                     periodLabel = uiState.periodDisplayLabel,
-                    isSingleDay = isSingleDay
+                    isSingleDay = isSingleDay,
+                    isCompact = isCompact
                 )
             }
         }
@@ -1056,21 +1098,27 @@ fun LaporanPenjualanContent(
                 CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (!uiState.isKaryawanMode) {
-                                PerformaKasirCard(stats = uiState.cashierPerformance)
+                                PerformaKasirCard(
+                                    stats = uiState.cashierPerformance,
+                                    isCompact = true
+                                )
                             }
-                            ProductProfitBreakdownCard(uiState = uiState)
+                            ProductProfitBreakdownCard(
+                                uiState = uiState,
+                                isCompact = true
+                            )
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             PenjualanMenuCard(
                                 penjualanMenuUrut = uiState.penjualanMenuUrut,
@@ -1081,10 +1129,11 @@ fun LaporanPenjualanContent(
                                 } else {
                                     null
                                 },
-                                headerTestTag = "penjualan_menu_header"
+                                headerTestTag = "penjualan_menu_header",
+                                isCompact = true
                             )
-                            PeakHoursCard(uiState = uiState)
-                            PaymentCompositionCard(summary = s)
+                            PeakHoursCard(uiState = uiState, isCompact = true)
+                            PaymentCompositionCard(summary = s, isCompact = true)
                         }
                     }
                 }
@@ -1154,7 +1203,10 @@ fun LaporanPenjualanContent(
 }
 
 @Composable
-private fun ProductProfitBreakdownCard(uiState: HistoriUiState) {
+private fun ProductProfitBreakdownCard(
+    uiState: HistoriUiState,
+    isCompact: Boolean = false
+) {
     val maxMeasure = uiState.labaPerProduk.maxOfOrNull {
         if (uiState.isKaryawanMode) it.totalPenjualan else it.laba.coerceAtLeast(0L)
     }?.coerceAtLeast(1L) ?: 1L
@@ -1162,12 +1214,17 @@ private fun ProductProfitBreakdownCard(uiState: HistoriUiState) {
     LaporanSectionCard(
         icon = Icons.AutoMirrored.Filled.TrendingUp,
         title = if (uiState.isKaryawanMode) "Penjualan per Produk" else "Kontribusi Laba Produk",
-        countBadge = "${uiState.labaPerProduk.size} menu"
+        countBadge = "${uiState.labaPerProduk.size} menu",
+        isCompact = isCompact
     ) {
         if (uiState.labaPerProduk.isEmpty()) {
-            Text("Belum ada data penjualan produk.", fontSize = 13.sp, color = InkMuted)
+            Text(
+                "Belum ada data penjualan produk.",
+                fontSize = if (isCompact) 12.sp else 13.sp,
+                color = InkMuted
+            )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)) {
                 uiState.labaPerProduk.forEachIndexed { idx, prod ->
                     val metricVal = if (uiState.isKaryawanMode) prod.totalPenjualan else prod.laba
                     val ratio = (metricVal.coerceAtLeast(0L).toFloat() / maxMeasure.toFloat()).coerceIn(0f, 1f)
@@ -1227,7 +1284,7 @@ private fun ProductProfitBreakdownCard(uiState: HistoriUiState) {
                         if (!uiState.isKaryawanMode) {
                             Text(
                                 text = "Omzet ${CurrencyFormatter.formatRupiah(prod.totalPenjualan)} • Modal ${CurrencyFormatter.formatRupiah(prod.totalHpp)}",
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = InkMuted
                             )
                         }
@@ -1242,25 +1299,29 @@ private fun ProductProfitBreakdownCard(uiState: HistoriUiState) {
 }
 
 @Composable
-private fun PeakHoursCard(uiState: HistoriUiState) {
+private fun PeakHoursCard(
+    uiState: HistoriUiState,
+    isCompact: Boolean = false
+) {
     val maxTrx = uiState.waktuPalingRamai.maxOfOrNull { it.transaksiCount }?.coerceAtLeast(1) ?: 1
 
     LaporanSectionCard(
         icon = Icons.Outlined.Schedule,
         title = "Jam Sibuk Toko",
-        countBadge = if (uiState.waktuPalingRamai.isNotEmpty()) "${uiState.waktuPalingRamai.size} slot" else null
+        countBadge = if (uiState.waktuPalingRamai.isNotEmpty()) "${uiState.waktuPalingRamai.size} slot" else null,
+        isCompact = isCompact
     ) {
         if (uiState.waktuPalingRamai.isEmpty()) {
             Text(
                 text = "Belum ada transaksi dengan waktu yang diketahui.",
-                fontSize = 13.sp,
+                fontSize = if (isCompact) 12.sp else 13.sp,
                 color = InkMuted
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)) {
                 uiState.waktuPalingRamai.forEachIndexed { idx, slot ->
                     val ratio = (slot.transaksiCount.toFloat() / maxTrx.toFloat()).coerceIn(0.08f, 1f)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 3.dp else 4.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1273,7 +1334,7 @@ private fun PeakHoursCard(uiState: HistoriUiState) {
                                 Text(
                                     text = "Pukul ${slot.timeWindow}",
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp,
+                                    fontSize = if (isCompact) 12.sp else 13.sp,
                                     color = InkDark
                                 )
                                 Surface(
@@ -1293,7 +1354,7 @@ private fun PeakHoursCard(uiState: HistoriUiState) {
                                 text = CurrencyFormatter.formatRupiah(slot.totalOmzet),
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.5.sp else 12.sp,
                                 color = EmeraldDeep
                             )
                         }
@@ -1303,7 +1364,7 @@ private fun PeakHoursCard(uiState: HistoriUiState) {
                             trackColor = NeutralChipSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
+                                .height(if (isCompact) 5.dp else 6.dp)
                                 .clip(RoundedCornerShape(50))
                         )
                     }
@@ -1314,7 +1375,10 @@ private fun PeakHoursCard(uiState: HistoriUiState) {
 }
 
 @Composable
-private fun PaymentCompositionCard(summary: FinancialSummary) {
+private fun PaymentCompositionCard(
+    summary: FinancialSummary,
+    isCompact: Boolean = false
+) {
     val total = summary.omzetKotor.coerceAtLeast(1L)
     val tunaiPct = if (summary.omzetKotor > 0L) ((summary.omzetTunai.toDouble() / total) * 100.0).roundToInt() else 0
     val qrisPct = if (summary.omzetKotor > 0L) (100 - tunaiPct).coerceAtLeast(0) else 0
@@ -1324,14 +1388,15 @@ private fun PaymentCompositionCard(summary: FinancialSummary) {
     LaporanSectionCard(
         icon = Icons.Outlined.Payments,
         title = "Komposisi Pembayaran",
-        countBadge = null
+        countBadge = null,
+        isCompact = isCompact
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)) {
             if (summary.omzetKotor > 0L) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(10.dp)
+                        .height(if (isCompact) 7.dp else 10.dp)
                         .clip(RoundedCornerShape(50))
                         .background(NeutralChipSurface)
                 ) {
@@ -1354,8 +1419,8 @@ private fun PaymentCompositionCard(summary: FinancialSummary) {
                 }
             }
 
-            LaporanKeyValueRow("Tunai ($tunaiPct%)", CurrencyFormatter.formatRupiah(summary.omzetTunai))
-            LaporanKeyValueRow("QRIS ($qrisPct%)", CurrencyFormatter.formatRupiah(summary.omzetQris))
+            LaporanKeyValueRow("Tunai ($tunaiPct%)", CurrencyFormatter.formatRupiah(summary.omzetTunai), isCompact = isCompact)
+            LaporanKeyValueRow("QRIS ($qrisPct%)", CurrencyFormatter.formatRupiah(summary.omzetQris), isCompact = isCompact)
             HorizontalDivider(color = BorderLight)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1364,14 +1429,14 @@ private fun PaymentCompositionCard(summary: FinancialSummary) {
             ) {
                 Text(
                     text = "Total Uang Masuk",
-                    fontSize = 14.sp,
+                    fontSize = if (isCompact) 12.5.sp else 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = InkDark
                 )
                 Text(
                     text = CurrencyFormatter.formatRupiah(summary.omzetKotor),
                     fontFamily = JetBrainsMonoFamily,
-                    fontSize = 15.sp,
+                    fontSize = if (isCompact) 13.5.sp else 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = EmeraldDeep
                 )
@@ -1387,7 +1452,8 @@ internal fun PenjualanMenuCard(
     menuPalingJarangDipesan: List<MenuSalesRankStat>,
     onHeaderClick: (() -> Unit)?,
     headerTestTag: String = "penjualan_menu_header",
-    subtitle: String? = null
+    subtitle: String? = null,
+    isCompact: Boolean = false
 ) {
     LaporanSectionCard(
         icon = Icons.Outlined.Inventory2,
@@ -1395,23 +1461,27 @@ internal fun PenjualanMenuCard(
         subtitle = subtitle,
         countBadge = "${penjualanMenuUrut.size} menu",
         onHeaderClick = onHeaderClick,
-        headerTestTag = headerTestTag
+        headerTestTag = headerTestTag,
+        isCompact = isCompact
     ) {
         if (penjualanMenuUrut.isEmpty()) {
             Text(
                 text = "Belum ada daftar menu yang terdaftar.",
-                fontSize = 13.sp,
+                fontSize = if (isCompact) 12.sp else 13.sp,
                 color = InkMuted
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = MintContainer
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 8.dp else 10.dp,
+                                vertical = if (isCompact) 3.dp else 5.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -1419,11 +1489,11 @@ internal fun PenjualanMenuCard(
                                 imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                                 contentDescription = null,
                                 tint = EmeraldDeep,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
                             )
                             Text(
                                 text = "3 Paling Sering Dipesan",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDeep
                             )
@@ -1436,7 +1506,8 @@ internal fun PenjualanMenuCard(
                             menu = menu,
                             badgeBg = MintContainer,
                             badgeTextColor = EmeraldDeep,
-                            qtyColor = if (menu.qtyTerjual > 0) EmeraldPrimary else InkMuted
+                            qtyColor = if (menu.qtyTerjual > 0) EmeraldPrimary else InkMuted,
+                            isCompact = isCompact
                         )
                         if (idx < menuPalingSeringDipesan.lastIndex) {
                             HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
@@ -1446,13 +1517,16 @@ internal fun PenjualanMenuCard(
 
                 HorizontalDivider(color = BorderLight)
 
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     Surface(
                         shape = RoundedCornerShape(8.dp),
                         color = AmberWarningContainer
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 8.dp else 10.dp,
+                                vertical = if (isCompact) 3.dp else 5.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -1460,11 +1534,11 @@ internal fun PenjualanMenuCard(
                                 imageVector = Icons.Filled.SouthWest,
                                 contentDescription = null,
                                 tint = AmberWarning,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(if (isCompact) 12.dp else 14.dp)
                             )
                             Text(
                                 text = "3 Paling Jarang Dipesan",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = AmberWarning
                             )
@@ -1478,7 +1552,8 @@ internal fun PenjualanMenuCard(
                             menu = menu,
                             badgeBg = if (isZero) TerracottaContainer else AmberWarningContainer,
                             badgeTextColor = if (isZero) TerracottaRed else AmberWarning,
-                            qtyColor = if (isZero) TerracottaRed else AmberWarning
+                            qtyColor = if (isZero) TerracottaRed else AmberWarning,
+                            isCompact = isCompact
                         )
                         if (idx < menuPalingJarangDipesan.lastIndex) {
                             HorizontalDivider(color = BorderLight.copy(alpha = 0.6f))
@@ -1602,23 +1677,24 @@ private fun MenuRankSummaryRow(
     badgeBg: Color,
     badgeTextColor: Color,
     qtyColor: Color,
-    showOmzetIfSold: Boolean = false
+    showOmzetIfSold: Boolean = false,
+    isCompact: Boolean = false
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(if (isCompact) 24.dp else 28.dp)
+                .clip(RoundedCornerShape(if (isCompact) 7.dp else 8.dp))
                 .background(badgeBg),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "#$rank",
-                fontSize = 11.sp,
+                fontSize = if (isCompact) 10.sp else 11.sp,
                 fontWeight = FontWeight.Bold,
                 color = badgeTextColor
             )
@@ -1627,7 +1703,7 @@ private fun MenuRankSummaryRow(
             Text(
                 text = menu.namaMenu,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
+                fontSize = if (isCompact) 12.5.sp else 14.sp,
                 color = InkDark,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1643,7 +1719,7 @@ private fun MenuRankSummaryRow(
             }
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
+                fontSize = if (isCompact) 11.sp else 12.sp,
                 color = InkMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1653,7 +1729,7 @@ private fun MenuRankSummaryRow(
             text = "${menu.qtyTerjual}x dipesan",
             fontFamily = JetBrainsMonoFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = if (isCompact) 11.sp else 12.sp,
             color = qtyColor
         )
     }
@@ -1717,28 +1793,29 @@ private fun LaporanSectionCard(
     subtitle: String? = null,
     onHeaderClick: (() -> Unit)? = null,
     headerTestTag: String? = null,
+    isCompact: Boolean = false,
     content: @Composable () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (isCompact) 15.dp else 20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(if (isCompact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
         ) {
             val headerModifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .let { base ->
                     if (onHeaderClick != null) {
                         base
-                            .minimumInteractiveComponentSize()
+                            .let { m -> if (isCompact) m else m.minimumInteractiveComponentSize() }
                             .clickable(onClick = onHeaderClick)
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = if (isCompact) 2.dp else 4.dp)
                     } else {
                         base
                     }
@@ -1755,12 +1832,12 @@ private fun LaporanSectionCard(
                 Row(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .width(4.dp)
-                            .height(24.dp)
+                            .height(if (isCompact) 20.dp else 24.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(EmeraldPrimary)
                     )
@@ -1768,19 +1845,19 @@ private fun LaporanSectionCard(
                         imageVector = icon,
                         contentDescription = null,
                         tint = EmeraldPrimary,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(if (isCompact) 16.dp else 19.dp)
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = title,
-                            fontSize = 15.sp,
+                            fontSize = if (isCompact) 13.5.sp else 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark
                         )
                         if (!subtitle.isNullOrBlank()) {
                             Text(
                                 text = subtitle,
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = EmeraldPrimary,
                                 fontWeight = FontWeight.Medium
                             )
@@ -1798,10 +1875,13 @@ private fun LaporanSectionCard(
                         ) {
                             Text(
                                 text = countBadge,
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.sp else 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkMuted,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompact) 7.dp else 8.dp,
+                                    vertical = if (isCompact) 2.dp else 3.dp
+                                )
                             )
                         }
                     }
@@ -1810,7 +1890,7 @@ private fun LaporanSectionCard(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = "Lihat urutan lengkap $title",
                             tint = EmeraldPrimary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(if (isCompact) 18.dp else 20.dp)
                         )
                     }
                 }
@@ -1823,17 +1903,18 @@ private fun LaporanSectionCard(
 @Composable
 private fun LaporanKeyValueRow(
     label: String,
-    value: String
+    value: String,
+    isCompact: Boolean = false
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, fontSize = 13.sp, color = InkMuted)
+        Text(text = label, fontSize = if (isCompact) 11.5.sp else 13.sp, color = InkMuted)
         Text(
             text = value,
-            fontSize = 13.sp,
+            fontSize = if (isCompact) 11.5.sp else 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = InkDark
         )

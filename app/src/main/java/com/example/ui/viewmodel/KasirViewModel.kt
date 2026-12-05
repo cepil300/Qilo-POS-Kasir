@@ -368,11 +368,10 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun refreshHoldOrdersOnly() {
-        if (_isRefreshingHoldOrders.value) return
-        _isRefreshingHoldOrders.value = true
+        if (!_isRefreshingHoldOrders.compareAndSet(expect = false, update = true)) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                repository.refreshHoldOrdersOnly()
+                repository.syncHoldOrdersOnly()
                     .onFailure { err ->
                         com.example.util.StartupCrashLogger.logException(
                             null,

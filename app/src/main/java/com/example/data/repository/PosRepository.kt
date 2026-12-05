@@ -857,7 +857,7 @@ class PosRepository(
         }
     }
 
-    suspend fun refreshHoldOrdersOnly(): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun syncHoldOrdersOnly(): Result<Unit> = withContext(Dispatchers.IO) {
         val current = getPengaturanOnce()
         if (current.userId.isBlank() ||
             current.userId.startsWith("local-skip") ||
@@ -868,6 +868,8 @@ class PosRepository(
         }
         SupabaseManager.syncHoldOrdersOnly(this@PosRepository, userIdOverride = current.userId)
     }
+
+    suspend fun refreshHoldOrdersOnly(): Result<Unit> = syncHoldOrdersOnly()
 
     suspend fun syncOnAppOpenIfAuthenticated(): Result<Long>? {
         if (System.currentTimeMillis() < suppressStartupSyncUntilMs) {
@@ -3955,7 +3957,11 @@ class PosRepository(
 
             if (matchedHold != null) {
                 val existingCode = HoldOrderItemDraft.extractOrderCodeFromItemsJson(matchedHold.itemsJson)
-                val needsCodeBackfill = existingCode.isBlank() && resolvedOrderCode.isNotBlank()
+                val needsCodeBackfill = resolvedOrderCode.isNotBlank() && (
+                    existingCode.isBlank() ||
+                        (resolvedOrderCode.startsWith("QL-", ignoreCase = true) &&
+                            !existingCode.equals(resolvedOrderCode, ignoreCase = true))
+                    )
                 if (remote.updatedAt > matchedHold.updatedAt) {
                     val updatedHold = matchedHold.copy(
                         namaPelangganAtauMeja = cleanLabel,

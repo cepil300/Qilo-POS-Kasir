@@ -1051,6 +1051,8 @@ object SupabaseManager {
     val emailChangeFeedback: StateFlow<String?> = _emailChangeFeedback.asStateFlow()
 
     private val syncMutex = Mutex()
+    @Volatile
+    private var cachedWebOrdersUserColumn: String? = null
     private val jsonFormat = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -4776,11 +4778,12 @@ object SupabaseManager {
         }.filter { it.isNotBlank() }
         if (candidateIds.isEmpty()) return
 
+        val userFilterCol = cachedWebOrdersUserColumn ?: "user_id"
         for (candidateId in candidateIds) {
             runCatchingCancellable {
                 supabase.postgrest.from("web_orders").delete {
                     filter {
-                        eq("user_id", userId)
+                        eq(userFilterCol, userId)
                         eq("id", candidateId)
                     }
                 }
@@ -7252,7 +7255,13 @@ object SupabaseManager {
         supabase: SupabaseClient,
         userId: String
     ): List<HoldOrderSyncDto> {
-        val candidateUserColumns = listOf("user_id", "toko_id", "merchant_id", "owner_id")
+        val candidateUserColumns = listOfNotNull(
+            cachedWebOrdersUserColumn,
+            "user_id",
+            "toko_id",
+            "merchant_id",
+            "owner_id"
+        ).distinct()
         var rawRows: List<JsonObject>? = null
         for (col in candidateUserColumns) {
             val attempt = runCatchingCancellable {
@@ -7263,6 +7272,7 @@ object SupabaseManager {
                 }
             }
             if (attempt.isSuccess) {
+                cachedWebOrdersUserColumn = col
                 rawRows = attempt.getOrDefault(emptyList())
                 break
             }
@@ -7349,13 +7359,12 @@ object SupabaseManager {
         }
     }
 
-    private fun enrichHoldOrderDtoFromRaw(
+    internal fun enrichHoldOrderDtoFromRaw(
         base: HoldOrderSyncDto,
         raw: JsonObject,
         fromWebOrdersTable: Boolean
     ): HoldOrderSyncDto {
-        val explicitCodeRaw = rawOptString(
-            raw,
+        val codeKeys = arrayOf(
             "kode_antrean",
             "kodeAntrean",
             "no_order",
@@ -7370,8 +7379,13 @@ object SupabaseManager {
             "queueCode",
             "queue_number",
             "queueNumber",
-            "nomor_antrean"
+            "nomor_antrean",
+            "nomorAntrean",
+            "order_code",
+            "orderCode"
         )
+        val explicitCodeRaw = rawOptString(raw, *codeKeys)
+        val metadataCodeRaw = extractMetadataOrderCode(raw, codeKeys)
         val sourceRaw = rawOptString(
             raw,
             "sumber",
@@ -7388,6 +7402,7 @@ object SupabaseManager {
 
         val regexFound = listOf(
             explicitCodeRaw,
+            metadataCodeRaw,
             extraCatatan,
             base.catatan,
             base.cloudId,
@@ -7411,15 +7426,18 @@ object SupabaseManager {
                     extraCatatan.contains("web", ignoreCase = true)
                 ))
 
+        val effectiveExplicitCode = explicitCodeRaw.ifBlank { metadataCodeRaw }
         val resolvedCode = when {
             regexFound.isNotBlank() -> regexFound
-            explicitCodeRaw.isNotBlank() &&
-                !explicitCodeRaw.startsWith("#ORD-", ignoreCase = true) &&
-                !explicitCodeRaw.startsWith("ORD-", ignoreCase = true) -> {
-                if (isWebOrigin && !explicitCodeRaw.startsWith("WEB-", ignoreCase = true)) {
-                    "WEB-${explicitCodeRaw.trim().uppercase()}"
-                } else {
-                    explicitCodeRaw.trim()
+            effectiveExplicitCode.isNotBlank() &&
+                !effectiveExplicitCode.startsWith("#ORD-", ignoreCase = true) &&
+                !effectiveExplicitCode.startsWith("ORD-", ignoreCase = true) -> {
+                val cleanExplicit = effectiveExplicitCode.trim()
+                val upperExplicit = cleanExplicit.uppercase()
+                when {
+                    HoldOrderItemDraft.isOnlineQueueOrderCode(upperExplicit) -> upperExplicit
+                    isWebOrigin -> "WEB-$upperExplicit"
+                    else -> cleanExplicit
                 }
             }
             isWebOrigin -> {
@@ -7441,6 +7459,41 @@ object SupabaseManager {
         } else {
             base
         }
+    }
+
+    private fun extractMetadataOrderCode(raw: JsonObject, codeKeys: Array<String>): String {
+        val metadataKeys = listOf("metadata", "meta", "order_metadata", "extra", "info")
+        for (metaKey in metadataKeys) {
+            val el = raw[metaKey] ?: continue
+            if (el is JsonNull) continue
+            when (el) {
+                is JsonObject -> {
+                    val direct = rawOptString(el, *codeKeys, "catatan", "notes", "note", "keterangan")
+                    val extractedDirect = HoldOrderItemDraft.extractWebOrderCode(direct)
+                    if (extractedDirect.isNotBlank()) return extractedDirect
+                    if (direct.isNotBlank()) return direct
+                    val fromWholeObj = HoldOrderItemDraft.extractWebOrderCode(el.toString())
+                    if (fromWholeObj.isNotBlank()) return fromWholeObj
+                }
+                is JsonPrimitive -> {
+                    val text = el.contentOrNull?.trim().orEmpty()
+                    if (text.isBlank()) continue
+                    val fromText = HoldOrderItemDraft.extractWebOrderCode(text)
+                    if (fromText.isNotBlank()) return fromText
+                    if (text.startsWith("{")) {
+                        val parsedObj = runCatching {
+                            jsonFormat.parseToJsonElement(text) as? JsonObject
+                        }.getOrNull()
+                        if (parsedObj != null) {
+                            val nested = rawOptString(parsedObj, *codeKeys, "catatan", "notes", "note")
+                            if (nested.isNotBlank()) return nested
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        return ""
     }
 
     private fun extractNormalizedWebOrderItemsJson(raw: JsonObject): String {

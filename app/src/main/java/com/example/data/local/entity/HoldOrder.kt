@@ -33,10 +33,18 @@ data class HoldOrderItemDraft(
     val noOrder: String = ""
 ) {
     companion object {
-        private val webOrderCodeRegex = Regex("""\b(WEB-[A-Z0-9]{2,16})\b""", RegexOption.IGNORE_CASE)
+        private val qlOrderCodeRegex = Regex("""(?<![A-Z0-9])(QL-[A-Z0-9]{4})(?![A-Z0-9])""", RegexOption.IGNORE_CASE)
+        private val webOrderCodeRegex = Regex("""(?<![A-Z0-9])(WEB-[A-Z0-9]{2,16})(?![A-Z0-9])""", RegexOption.IGNORE_CASE)
+
+        fun isOnlineQueueOrderCode(code: String?): Boolean {
+            val clean = code?.trim().orEmpty()
+            return clean.startsWith("QL-", ignoreCase = true) ||
+                clean.startsWith("WEB-", ignoreCase = true)
+        }
 
         fun extractWebOrderCode(raw: String?): String {
             if (raw.isNullOrBlank()) return ""
+            qlOrderCodeRegex.find(raw)?.groupValues?.getOrNull(1)?.uppercase()?.let { return it }
             return webOrderCodeRegex.find(raw)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
         }
 
@@ -189,6 +197,12 @@ data class HoldOrderItemDraft(
                             .ifBlank { obj.optString("order_number", "") }
                             .ifBlank { obj.optString("kodeOrder", "") }
                             .ifBlank { obj.optString("kode_order", "") }
+                            .ifBlank { obj.optString("queueCode", "") }
+                            .ifBlank { obj.optString("queue_code", "") }
+                            .ifBlank { obj.optString("nomorAntrean", "") }
+                            .ifBlank { obj.optString("nomor_antrean", "") }
+                            .ifBlank { obj.optString("orderCode", "") }
+                            .ifBlank { obj.optString("order_code", "") }
                             .trim()
                         add(
                             HoldOrderItemDraft(

@@ -65,7 +65,8 @@ fun SalesTrendCard(
     points: List<SalesTrendPoint>,
     periodLabel: String,
     isSingleDay: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     val peakPoint = points.maxByOrNull { it.omzet }
     val maxOmzet = (peakPoint?.omzet ?: 0L).coerceAtLeast(1L)
@@ -73,7 +74,7 @@ fun SalesTrendCard(
     val hasSales = points.any { it.omzet > 0L }
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (isCompact) 15.dp else 20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -82,8 +83,8 @@ fun SalesTrendCard(
             .testTag("sales_trend_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(if (isCompact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -92,26 +93,26 @@ fun SalesTrendCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
                             .width(4.dp)
-                            .height(28.dp)
+                            .height(if (isCompact) 22.dp else 28.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(EmeraldPrimary)
                     )
                     Column {
                         Text(
                             text = "Pergerakan Omzet",
-                            fontSize = 15.sp,
+                            fontSize = if (isCompact) 13.5.sp else 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark
                         )
                         Text(
                             text = if (isSingleDay) "Distribusi per jam • $periodLabel" else "Distribusi harian • $periodLabel",
-                            fontSize = 11.sp,
+                            fontSize = if (isCompact) 10.5.sp else 11.sp,
                             color = InkMuted
                         )
                     }
@@ -124,7 +125,10 @@ fun SalesTrendCard(
                         border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f))
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 8.dp else 9.dp,
+                                vertical = if (isCompact) 4.dp else 5.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -132,11 +136,11 @@ fun SalesTrendCard(
                                 imageVector = Icons.AutoMirrored.Filled.ShowChart,
                                 contentDescription = null,
                                 tint = EmeraldDeep,
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(if (isCompact) 12.dp else 13.dp)
                             )
                             Text(
                                 text = "Puncak ${if (isSingleDay) "${peakPoint.label}:00" else peakPoint.label}",
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDeep
                             )
@@ -147,20 +151,20 @@ fun SalesTrendCard(
 
             if (points.isEmpty() || !hasSales) {
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                     color = NeutralChipSurface.copy(alpha = 0.65f),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(104.dp)
-                            .padding(16.dp),
+                            .height(if (isCompact) 80.dp else 104.dp)
+                            .padding(if (isCompact) 12.dp else 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = "Belum ada transaksi penjualan untuk ditampilkan pada grafik.",
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.5.sp else 12.sp,
                             color = InkMuted,
                             textAlign = TextAlign.Center
                         )
@@ -176,19 +180,22 @@ fun SalesTrendCard(
                 val gridColor = BorderLight
 
                 Surface(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                     color = NeutralChipSurface.copy(alpha = 0.45f),
                     border = BorderStroke(1.dp, BorderLight.copy(alpha = 0.7f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.padding(
+                            horizontal = if (isCompact) 8.dp else 10.dp,
+                            vertical = if (isCompact) 7.dp else 10.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
                     ) {
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(154.dp)
+                                .height(if (isCompact) 116.dp else 154.dp)
                         ) {
                             val w = size.width
                             val h = size.height
@@ -317,12 +324,17 @@ fun SalesTrendCard(
                             color = MintContainer.copy(alpha = 0.55f),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Column(
+                                modifier = Modifier.padding(
+                                    horizontal = 10.dp,
+                                    vertical = if (isCompact) 6.dp else 8.dp
+                                )
+                            ) {
                                 Text("Omzet Puncak", fontSize = 10.sp, color = InkMuted)
                                 Text(
                                     text = CurrencyFormatter.formatRupiah(peakPoint.omzet),
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isCompact) 11.5.sp else 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = EmeraldDeep,
                                     maxLines = 1,
@@ -335,12 +347,17 @@ fun SalesTrendCard(
                             color = NeutralChipSurface,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                            Column(
+                                modifier = Modifier.padding(
+                                    horizontal = 10.dp,
+                                    vertical = if (isCompact) 6.dp else 8.dp
+                                )
+                            ) {
                                 Text("Aktivitas Puncak", fontSize = 10.sp, color = InkMuted)
                                 Text(
                                     text = "${peakPoint.transaksiCount} transaksi",
                                     fontFamily = JetBrainsMonoFamily,
-                                    fontSize = 12.sp,
+                                    fontSize = if (isCompact) 11.5.sp else 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = InkDark,
                                     maxLines = 1,
@@ -358,12 +375,13 @@ fun SalesTrendCard(
 @Composable
 fun PerformaKasirCard(
     stats: List<CashierPerformanceStat>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     val totalAllOmzet = stats.sumOf { it.totalOmzet }.coerceAtLeast(1L)
 
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(if (isCompact) 15.dp else 20.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(1.dp, BorderLight),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -372,8 +390,8 @@ fun PerformaKasirCard(
             .testTag("performa_kasir_card")
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(if (isCompact) 12.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -382,12 +400,12 @@ fun PerformaKasirCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
                 ) {
                     Box(
                         modifier = Modifier
                             .width(4.dp)
-                            .height(24.dp)
+                            .height(if (isCompact) 20.dp else 24.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(EmeraldPrimary)
                     )
@@ -399,11 +417,11 @@ fun PerformaKasirCard(
                             imageVector = Icons.Outlined.Badge,
                             contentDescription = null,
                             tint = EmeraldPrimary,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                         )
                         Text(
                             text = "Kontribusi Kasir",
-                            fontSize = 15.sp,
+                            fontSize = if (isCompact) 13.5.sp else 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark
                         )
@@ -415,10 +433,13 @@ fun PerformaKasirCard(
                 ) {
                     Text(
                         text = "${stats.size} kasir",
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.5.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = InkMuted,
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(
+                            horizontal = if (isCompact) 8.dp else 9.dp,
+                            vertical = if (isCompact) 3.dp else 4.dp
+                        )
                     )
                 }
             }
@@ -426,16 +447,16 @@ fun PerformaKasirCard(
             if (stats.isEmpty()) {
                 Text(
                     text = "Belum ada data transaksi per kasir pada periode ini.",
-                    fontSize = 13.sp,
+                    fontSize = if (isCompact) 12.sp else 13.sp,
                     color = InkMuted
                 )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)) {
                     stats.forEachIndexed { idx, stat ->
                         val shareFraction = (stat.totalOmzet.toFloat() / totalAllOmzet.toFloat()).coerceIn(0f, 1f)
                         val sharePercent = (shareFraction * 100f).toInt()
                         Surface(
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                             color = if (idx == 0) MintContainer.copy(alpha = 0.35f) else NeutralChipSurface.copy(alpha = 0.55f),
                             border = BorderStroke(
                                 1.dp,
@@ -445,24 +466,24 @@ fun PerformaKasirCard(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                                    .padding(if (isCompact) 9.dp else 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 7.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
+                                            .size(if (isCompact) 24.dp else 28.dp)
                                             .clip(CircleShape)
                                             .background(if (idx == 0) EmeraldPrimary else NeutralChipSurface),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
                                             text = "${idx + 1}",
-                                            fontSize = 12.sp,
+                                            fontSize = if (isCompact) 11.sp else 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = if (idx == 0) Color.White else InkMuted
                                         )
@@ -476,7 +497,7 @@ fun PerformaKasirCard(
                                             Text(
                                                 text = stat.namaKasir,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 14.sp,
+                                                fontSize = if (isCompact) 12.5.sp else 14.sp,
                                                 color = InkDark,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -498,7 +519,7 @@ fun PerformaKasirCard(
                                         }
                                         Text(
                                             text = "${stat.transaksiCount} transaksi • Rata-rata ${CurrencyFormatter.formatRupiah(stat.avgTicket)}",
-                                            fontSize = 11.sp,
+                                            fontSize = if (isCompact) 10.5.sp else 11.sp,
                                             color = InkMuted,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -510,7 +531,7 @@ fun PerformaKasirCard(
                                             text = CurrencyFormatter.formatRupiah(stat.totalOmzet),
                                             fontFamily = JetBrainsMonoFamily,
                                             fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
+                                            fontSize = if (isCompact) 12.5.sp else 13.sp,
                                             color = EmeraldDeep
                                         )
                                         Text(
@@ -528,7 +549,7 @@ fun PerformaKasirCard(
                                     trackColor = CanvasWhite,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
+                                        .height(if (isCompact) 5.dp else 6.dp)
                                         .clip(RoundedCornerShape(50))
                                 )
                             }

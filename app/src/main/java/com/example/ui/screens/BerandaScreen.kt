@@ -92,6 +92,7 @@ import com.example.ui.components.CenteredMaxWidthContainer
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
@@ -183,17 +184,19 @@ fun BerandaScreen(
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+            val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+            val isCompact = !isPortrait
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                contentPadding = PaddingValues(bottom = if (isCompact) 14.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 16.dp)
             ) {
                 item {
                     BerandaHeroHeader(
                         uiState = uiState,
                         activeRoleLabel = activeRoleLabel,
+                        isCompact = isCompact,
                         onOpenModeSwitch = onOpenModeSwitch,
                         onOpenSettings = onOpenSettings,
                         onStatusCardClick = {
@@ -212,7 +215,7 @@ fun BerandaScreen(
                     item(key = "beranda_negative_stock_warning") {
                         CenteredMaxWidthContainer(
                             maxWidth = QiloResponsiveTokens.MainContentMaxWidth,
-                            modifier = Modifier.padding(horizontal = if (isPortrait) 16.dp else 20.dp)
+                            modifier = Modifier.padding(horizontal = if (isPortrait) 16.dp else 12.dp)
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxWidth(),
@@ -237,7 +240,7 @@ fun BerandaScreen(
                     item {
                         CenteredMaxWidthContainer(
                             maxWidth = QiloResponsiveTokens.MainContentMaxWidth,
-                            modifier = Modifier.padding(horizontal = if (isPortrait) 16.dp else 20.dp)
+                            modifier = Modifier.padding(horizontal = if (isPortrait) 16.dp else 12.dp)
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxWidth(),
@@ -247,6 +250,7 @@ fun BerandaScreen(
                                     shiftSummary = uiState.shiftSummary,
                                     isKaryawanMode = true,
                                     useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
+                                    isCompact = isCompact,
                                     onBukaShiftClick = { showBukaShiftDialog = true },
                                     onTutupShiftClick = { showTutupShiftDialog = true },
                                     onHistoryClick = {},
@@ -321,38 +325,41 @@ fun BerandaScreen(
                     item {
                         CenteredMaxWidthContainer(
                             maxWidth = QiloResponsiveTokens.MainContentMaxWidth,
-                            modifier = Modifier.padding(horizontal = 20.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1.05f),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    RingkasanHariIniSection(uiState = uiState, columns = 2)
+                                    RingkasanHariIniSection(uiState = uiState, columns = 2, isCompact = true)
                                     OmzetBulanIniCard(
                                         uiState = uiState,
-                                        onClick = onOpenMonthlyOmzetReport
+                                        onClick = onOpenMonthlyOmzetReport,
+                                        isCompact = true
                                     )
                                     ShiftDashboardCard(
                                         shiftSummary = uiState.shiftSummary,
                                         isKaryawanMode = false,
                                         useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
+                                        isCompact = true,
                                         onBukaShiftClick = { showBukaShiftDialog = true },
                                         onTutupShiftClick = { showTutupShiftDialog = true },
                                         onHistoryClick = { showShiftHistorySheet = true }
                                     )
                                     WebDashboardButton(
                                         accentThemeCode = uiState.pengaturanToko.accentTheme,
-                                        onClick = openWebDashboard
+                                        onClick = openWebDashboard,
+                                        isCompact = true
                                     )
                                 }
                                 Column(
                                     modifier = Modifier.weight(0.95f),
-                                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     CashflowProportionCard(
                                         summary = FinancialSummary(
@@ -368,7 +375,8 @@ fun BerandaScreen(
                                         isExpanded = isCashflowExpanded,
                                         onToggleExpand = { isCashflowExpanded = !isCashflowExpanded },
                                         onInfoClick = { showCashflowInfoDialog = true },
-                                        title = "Siklus Kas"
+                                        title = "Siklus Kas",
+                                        isCompact = true
                                     )
                                     PenjualanMenuCard(
                                         penjualanMenuUrut = uiState.penjualanMenuUrut,
@@ -380,11 +388,13 @@ fun BerandaScreen(
                                             null
                                         },
                                         headerTestTag = "beranda_penjualan_menu_header",
-                                        subtitle = "Hari ini"
+                                        subtitle = "Hari ini",
+                                        isCompact = true
                                     )
                                     AktivitasTerakhirSection(
                                         aktivitas = uiState.aktivitasTerakhir,
-                                        onSeeAllClick = { onNavigateTab(PosNavTab.HISTORI) }
+                                        onSeeAllClick = { onNavigateTab(PosNavTab.HISTORI) },
+                                        isCompact = true
                                     )
                                 }
                             }
@@ -501,6 +511,7 @@ fun BerandaScreen(
 private fun BerandaHeroHeader(
     uiState: BerandaUiState,
     activeRoleLabel: String,
+    isCompact: Boolean = false,
     onOpenModeSwitch: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onStatusCardClick: () -> Unit
@@ -538,23 +549,28 @@ private fun BerandaHeroHeader(
                 )
             )
             .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+            .padding(
+                start = if (isCompact) 14.dp else 16.dp,
+                end = if (isCompact) 14.dp else 16.dp,
+                top = if (isCompact) 8.dp else 12.dp,
+                bottom = if (isCompact) 8.dp else 12.dp
+            )
     ) {
         CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
             Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(if (isCompact) 38.dp else 48.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 10.dp else 12.dp))
                         .background(Color.White.copy(alpha = 0.16f))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
+                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(if (isCompact) 10.dp else 12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     if (logoBitmap != null) {
@@ -576,28 +592,45 @@ private fun BerandaHeroHeader(
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)
                 ) {
                     Text(
                         text = "Halo, $storeName",
                         color = Color.White,
-                        fontSize = 18.sp,
+                        fontSize = if (isCompact) 16.sp else 18.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = storeSub,
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 13.sp,
+                        text = if (isCompact) {
+                            "$storeSub • ${CurrencyFormatter.formatFullDate(uiState.tanggalHariIniMillis)}"
+                        } else {
+                            storeSub
+                        },
+                        color = Color.White.copy(alpha = 0.9f),
+                        fontSize = if (isCompact) 11.5.sp else 13.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Text(
-                        text = CurrencyFormatter.formatFullDate(uiState.tanggalHariIniMillis),
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 11.sp
+                    if (!isCompact) {
+                        Text(
+                            text = CurrencyFormatter.formatFullDate(uiState.tanggalHariIniMillis),
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                if (isCompact) {
+                    NetworkStatusBadge(
+                        isOnline = isOnline,
+                        isSyncingCloud = uiState.isSyncingCloud,
+                        isCloudAccountLinked = isCloudLinked,
+                        isOnDarkHero = true,
+                        showDetailedLabel = true,
+                        modifier = Modifier.testTag("beranda_network_status_badge")
                     )
                 }
 
@@ -608,11 +641,14 @@ private fun BerandaHeroHeader(
                         color = Color.White.copy(alpha = 0.18f),
                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
                         modifier = Modifier
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = if (isCompact) 32.dp else 40.dp)
                             .testTag("beranda_mode_switch_button")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 9.dp else 10.dp,
+                                vertical = if (isCompact) 5.dp else 8.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
@@ -620,12 +656,12 @@ private fun BerandaHeroHeader(
                                 imageVector = Icons.Outlined.SwitchAccount,
                                 contentDescription = "Ganti Mode",
                                 tint = Color.White,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                             )
                             Text(
                                 text = activeRoleLabel,
                                 color = Color.White,
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -638,38 +674,40 @@ private fun BerandaHeroHeader(
                     IconButton(
                         onClick = onOpenSettings,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(if (isCompact) 36.dp else 48.dp)
                             .testTag("beranda_settings_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
                             contentDescription = "Pengaturan",
                             tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(if (isCompact) 20.dp else 26.dp)
                         )
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NetworkStatusBadge(
-                    isOnline = isOnline,
-                    isSyncingCloud = uiState.isSyncingCloud,
-                    isCloudAccountLinked = isCloudLinked,
-                    isOnDarkHero = true,
-                    showDetailedLabel = true,
-                    modifier = Modifier.testTag("beranda_network_status_badge")
-                )
+            if (!isCompact) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NetworkStatusBadge(
+                        isOnline = isOnline,
+                        isSyncingCloud = uiState.isSyncingCloud,
+                        isCloudAccountLinked = isCloudLinked,
+                        isOnDarkHero = true,
+                        showDetailedLabel = true,
+                        modifier = Modifier.testTag("beranda_network_status_badge")
+                    )
+                }
             }
 
             if (!uiState.isKaryawanMode) {
                 Surface(
                     onClick = onStatusCardClick,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 12.dp else 14.dp),
                     color = CanvasWhite,
                     shadowElevation = 2.dp,
                     modifier = Modifier
@@ -679,15 +717,18 @@ private fun BerandaHeroHeader(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(
+                                horizontal = if (isCompact) 10.dp else 12.dp,
+                                vertical = if (isCompact) 7.dp else 10.dp
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 12.dp)
                     ) {
                         val hasLowStock = uiState.pengaturanToko.notifStokMenipis && uiState.lowStockCount > 0
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .size(if (isCompact) 32.dp else 40.dp)
+                                .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                                 .background(if (hasLowStock) AmberWarning else EmeraldPrimary),
                             contentAlignment = Alignment.Center
                         ) {
@@ -695,12 +736,12 @@ private fun BerandaHeroHeader(
                                 imageVector = if (hasLowStock) Icons.Default.WarningAmber else Icons.Default.Storefront,
                                 contentDescription = null,
                                 tint = Color.White,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
                             )
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)
                         ) {
                             Text(
                                 text = if (hasLowStock) {
@@ -710,14 +751,14 @@ private fun BerandaHeroHeader(
                                 },
                                 color = InkDark,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
+                                fontSize = if (isCompact) 12.5.sp else 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "${uiState.totalMenuCount} menu aktif • ${uiState.totalBahan} bahan baku tersimpan",
                                 color = InkMuted,
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -726,7 +767,7 @@ private fun BerandaHeroHeader(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = null,
                             tint = InkMuted,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(if (isCompact) 18.dp else 20.dp)
                         )
                     }
                 }
@@ -739,7 +780,8 @@ private fun BerandaHeroHeader(
 @Composable
 private fun RingkasanHariIniSection(
     uiState: BerandaUiState,
-    columns: Int
+    columns: Int,
+    isCompact: Boolean = false
 ) {
     val accent = AppAccentTheme.fromCode(uiState.pengaturanToko.accentTheme)
     val themeGradient = Brush.linearGradient(
@@ -832,28 +874,29 @@ private fun RingkasanHariIniSection(
         )
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)) {
         Text(
             text = "Ringkasan Hari Ini",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
             color = InkDark,
-            fontSize = 18.sp
+            fontSize = if (isCompact) 14.5.sp else 18.sp
         )
 
         val rows = metrics.chunked(columns)
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)) {
             rows.forEach { rowItems ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
                 ) {
                     rowItems.forEach { item ->
                         SummaryMetricCard(
                             metric = item,
                             themeGradient = themeGradient,
+                            isCompact = isCompact,
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -883,11 +926,12 @@ private data class SummaryMetricUi(
 private fun SummaryMetricCard(
     metric: SummaryMetricUi,
     themeGradient: Brush,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
-    val cardShape = RoundedCornerShape(16.dp)
+    val cardShape = RoundedCornerShape(if (isCompact) 13.dp else 16.dp)
     Surface(
-        modifier = modifier.heightIn(min = 104.dp),
+        modifier = modifier.heightIn(min = if (isCompact) 78.dp else 104.dp),
         shape = cardShape,
         color = if (metric.isFeaturedTheme) Color.Transparent else CanvasWhite,
         shadowElevation = if (metric.isFeaturedTheme) 3.dp else 2.dp
@@ -896,16 +940,22 @@ private fun SummaryMetricCard(
             Modifier
                 .fillMaxSize()
                 .background(themeGradient)
-                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .padding(
+                    horizontal = if (isCompact) 11.dp else 14.dp,
+                    vertical = if (isCompact) 10.dp else 14.dp
+                )
         } else {
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 14.dp)
+                .padding(
+                    horizontal = if (isCompact) 11.dp else 14.dp,
+                    vertical = if (isCompact) 10.dp else 14.dp
+                )
         }
 
         Column(
             modifier = contentModifier,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -915,7 +965,7 @@ private fun SummaryMetricCard(
                 Text(
                     text = metric.title,
                     color = if (metric.isFeaturedTheme) Color.White.copy(alpha = 0.92f) else InkMuted,
-                    fontSize = 13.sp,
+                    fontSize = if (isCompact) 11.5.sp else 13.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -926,7 +976,7 @@ private fun SummaryMetricCard(
                         imageVector = metric.icon,
                         contentDescription = null,
                         tint = metric.iconTint,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                     )
                 }
             }
@@ -934,7 +984,7 @@ private fun SummaryMetricCard(
             Text(
                 text = metric.value,
                 color = metric.valueColor,
-                fontSize = 19.sp,
+                fontSize = if (isCompact) 15.5.sp else 19.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -943,7 +993,7 @@ private fun SummaryMetricCard(
             val renderedBadge = metric.badgeAnnotatedText ?: metric.badgeText?.let { AnnotatedString(it) }
             if (renderedBadge != null && renderedBadge.text.isNotBlank()) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp),
                     color = if (metric.isFeaturedTheme) {
                         Color.Black.copy(alpha = 0.16f)
                     } else {
@@ -953,11 +1003,14 @@ private fun SummaryMetricCard(
                     Text(
                         text = renderedBadge,
                         color = if (metric.isFeaturedTheme) Color.White else InkMuted,
-                        fontSize = 11.sp,
+                        fontSize = if (isCompact) 10.sp else 11.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        modifier = Modifier.padding(
+                            horizontal = if (isCompact) 6.dp else 8.dp,
+                            vertical = if (isCompact) 2.dp else 3.dp
+                        )
                     )
                 }
             }
@@ -968,12 +1021,13 @@ private fun SummaryMetricCard(
 @Composable
 private fun OmzetBulanIniCard(
     uiState: BerandaUiState,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isCompact: Boolean = false
 ) {
     val isPositive = uiState.omzetBersihBulanIni >= 0L
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isCompact) 13.dp else 16.dp),
         border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.22f)),
         modifier = Modifier
             .fillMaxWidth()
@@ -987,14 +1041,17 @@ private fun OmzetBulanIniCard(
                         colors = listOf(MintContainer, CanvasWhite)
                     )
                 )
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(
+                    horizontal = if (isCompact) 11.dp else 14.dp,
+                    vertical = if (isCompact) 10.dp else 14.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(if (isCompact) 34.dp else 40.dp)
+                    .clip(RoundedCornerShape(if (isCompact) 9.dp else 10.dp))
                     .background(MintIndicator),
                 contentAlignment = Alignment.Center
             ) {
@@ -1002,18 +1059,18 @@ private fun OmzetBulanIniCard(
                     imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                     contentDescription = null,
                     tint = EmeraldDeep,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                 )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)
             ) {
                 Text(
                     text = "Omset Bulan Ini (Setelah Kas)",
                     color = InkMuted,
-                    fontSize = 12.sp,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1021,7 +1078,7 @@ private fun OmzetBulanIniCard(
                 Text(
                     text = CurrencyFormatter.formatRupiah(uiState.omzetBersihBulanIni),
                     color = if (isPositive) EmeraldDeep else TerracottaRed,
-                    fontSize = 18.sp,
+                    fontSize = if (isCompact) 15.5.sp else 18.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1029,7 +1086,7 @@ private fun OmzetBulanIniCard(
                 Text(
                     text = "Omset ${CurrencyFormatter.formatRupiah(uiState.omzetKotorBulanIni)} • Kas -${CurrencyFormatter.formatRupiah(uiState.kasBulanIni)}",
                     color = EmeraldPrimary,
-                    fontSize = 12.sp,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -1049,7 +1106,8 @@ private fun OmzetBulanIniCard(
 private fun WebDashboardButton(
     accentThemeCode: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     val accent = AppAccentTheme.fromCode(accentThemeCode)
     val buttonGradient = Brush.horizontalGradient(
@@ -1060,26 +1118,29 @@ private fun WebDashboardButton(
     )
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isCompact) 13.dp else 16.dp),
         color = Color.Transparent,
         shadowElevation = 2.dp,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = if (isCompact) 42.dp else 56.dp)
             .testTag("beranda_web_dashboard_button")
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(buttonGradient)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(
+                    horizontal = if (isCompact) 11.dp else 14.dp,
+                    vertical = if (isCompact) 8.dp else 12.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 10.dp else 12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(if (isCompact) 30.dp else 40.dp)
+                    .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                     .background(Color.White.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
@@ -1087,14 +1148,14 @@ private fun WebDashboardButton(
                     imageVector = Icons.Outlined.Language,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(if (isCompact) 17.dp else 22.dp)
                 )
             }
 
             Text(
                 text = "Buka Dashboard Web",
                 color = Color.White,
-                fontSize = 15.sp,
+                fontSize = if (isCompact) 13.sp else 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1105,7 +1166,7 @@ private fun WebDashboardButton(
                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                 contentDescription = "Buka Dashboard Web",
                 tint = Color.White,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
             )
         }
     }
@@ -1114,9 +1175,10 @@ private fun WebDashboardButton(
 @Composable
 private fun AktivitasTerakhirSection(
     aktivitas: List<BerandaActivityItem>,
-    onSeeAllClick: () -> Unit
+    onSeeAllClick: () -> Unit,
+    isCompact: Boolean = false
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1127,13 +1189,13 @@ private fun AktivitasTerakhirSection(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = InkDark,
-                fontSize = 17.sp
+                fontSize = if (isCompact) 14.5.sp else 17.sp
             )
             Text(
                 text = "Lihat semua aktivitas",
                 color = EmeraldPrimary,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                fontSize = if (isCompact) 11.5.sp else 13.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onSeeAllClick)
@@ -1143,7 +1205,7 @@ private fun AktivitasTerakhirSection(
         }
 
         Card(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(if (isCompact) 13.dp else 16.dp),
             colors = CardDefaults.cardColors(containerColor = CanvasWhite),
             border = BorderStroke(1.dp, BorderLight),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -1153,38 +1215,38 @@ private fun AktivitasTerakhirSection(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .padding(if (isCompact) 14.dp else 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Receipt,
                         contentDescription = null,
                         tint = InkMuted,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(if (isCompact) 22.dp else 28.dp)
                     )
                     Text(
                         text = "Belum ada aktivitas tercatat",
                         color = InkDark,
                         fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
+                        fontSize = if (isCompact) 12.5.sp else 14.sp
                     )
                     Text(
                         text = "Penjualan atau pengeluaran baru akan tampil di sini.",
                         color = InkMuted,
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         textAlign = TextAlign.Center
                     )
                 }
             } else {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     aktivitas.forEachIndexed { index, item ->
-                        ActivityRowItem(item = item)
+                        ActivityRowItem(item = item, isCompact = isCompact)
                         if (index < aktivitas.lastIndex) {
                             HorizontalDivider(
                                 color = BorderLight,
                                 thickness = 1.dp,
-                                modifier = Modifier.padding(horizontal = 14.dp)
+                                modifier = Modifier.padding(horizontal = if (isCompact) 11.dp else 14.dp)
                             )
                         }
                     }
@@ -1195,7 +1257,10 @@ private fun AktivitasTerakhirSection(
 }
 
 @Composable
-private fun ActivityRowItem(item: BerandaActivityItem) {
+private fun ActivityRowItem(
+    item: BerandaActivityItem,
+    isCompact: Boolean = false
+) {
     val iconContainer = when {
         item.isVoid -> TerracottaContainer
         item.type == BerandaActivityType.PENJUALAN -> MintContainer
@@ -1223,14 +1288,17 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(
+                horizontal = if (isCompact) 11.dp else 14.dp,
+                vertical = if (isCompact) 8.dp else 12.dp
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(if (isCompact) 32.dp else 38.dp)
+                .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                 .background(iconContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -1238,13 +1306,13 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
                 imageVector = iconVector,
                 contentDescription = null,
                 tint = iconTint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
             )
         }
 
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1254,7 +1322,7 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
                     text = item.title,
                     color = if (item.isVoid) InkMuted else InkDark,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    fontSize = if (isCompact) 12.5.sp else 14.sp,
                     textDecoration = if (item.isVoid) TextDecoration.LineThrough else TextDecoration.None,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1268,7 +1336,7 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
                         Text(
                             text = "VOID",
                             color = TerracottaRed,
-                            fontSize = 10.sp,
+                            fontSize = if (isCompact) 9.sp else 10.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                         )
@@ -1278,7 +1346,7 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
             Text(
                 text = item.subtitle,
                 color = InkMuted,
-                fontSize = 12.sp,
+                fontSize = if (isCompact) 11.sp else 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1286,19 +1354,19 @@ private fun ActivityRowItem(item: BerandaActivityItem) {
 
         Column(
             horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             Text(
                 text = "$amountPrefix${CurrencyFormatter.formatRupiah(item.amount)}",
                 color = amountColor,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = if (isCompact) 12.5.sp else 14.sp,
                 textDecoration = if (item.isVoid) TextDecoration.LineThrough else TextDecoration.None
             )
             Text(
                 text = CurrencyFormatter.formatHourMinute(item.timestamp),
                 color = InkMuted,
-                fontSize = 11.sp
+                fontSize = if (isCompact) 10.5.sp else 11.sp
             )
         }
     }

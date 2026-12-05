@@ -94,14 +94,15 @@ fun ShiftDashboardCard(
     onHistoryClick: () -> Unit,
     modifier: Modifier = Modifier,
     isKaryawanMode: Boolean = false,
-    useModalAwal: Boolean = true
+    useModalAwal: Boolean = true,
+    isCompact: Boolean = false
 ) {
     val isOpen = shiftSummary.isShiftOpen
     val active = shiftSummary.activeShift
     val lastClosed = shiftSummary.recentClosedShifts.firstOrNull { it.status == "TUTUP" }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isCompact) 13.dp else 16.dp),
         colors = CardDefaults.cardColors(containerColor = CanvasWhite),
         border = BorderStroke(
             1.dp,
@@ -115,18 +116,18 @@ fun ShiftDashboardCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(if (isCompact) 11.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(if (isCompact) 34.dp else 40.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 9.dp else 10.dp))
                         .background(if (isOpen) MintContainer else AmberWarningContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -134,11 +135,11 @@ fun ShiftDashboardCard(
                         imageVector = if (isOpen) Icons.Filled.LockOpen else Icons.Outlined.Lock,
                         contentDescription = null,
                         tint = if (isOpen) EmeraldDeep else AmberWarning,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                     )
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (isCompact) 1.dp else 2.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -147,7 +148,7 @@ fun ShiftDashboardCard(
                             text = "Shift Kasir",
                             color = InkDark,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                            fontSize = if (isCompact) 14.sp else 16.sp
                         )
                         Surface(
                             color = if (isOpen) MintContainer else NeutralChipSurface,
@@ -157,8 +158,11 @@ fun ShiftDashboardCard(
                                 text = if (isOpen) "Aktif" else "Tutup",
                                 color = if (isOpen) EmeraldDeep else InkMuted,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                fontSize = if (isCompact) 10.sp else 11.sp,
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompact) 6.dp else 8.dp,
+                                    vertical = if (isCompact) 1.dp else 2.dp
+                                )
                             )
                         }
                     }
@@ -172,7 +176,7 @@ fun ShiftDashboardCard(
                             "Buka shift saat mulai bertugas & tutup saat selesai"
                         },
                         color = InkMuted,
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -181,23 +185,26 @@ fun ShiftDashboardCard(
                 if (!isKaryawanMode) {
                     OutlinedButton(
                         onClick = onHistoryClick,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                         border = BorderStroke(1.dp, BorderLight),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(
+                            horizontal = if (isCompact) 8.dp else 10.dp,
+                            vertical = 0.dp
+                        ),
                         modifier = Modifier
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = if (isCompact) 32.dp else 40.dp)
                             .testTag("shift_history_button")
                     ) {
                         Icon(
                             imageVector = Icons.Filled.History,
                             contentDescription = "Riwayat Shift",
                             tint = InkDark,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Riwayat",
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = InkDark
                         )
@@ -207,14 +214,14 @@ fun ShiftDashboardCard(
 
             if (isOpen && !isKaryawanMode) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                     color = SubtleGrayBg,
                     border = BorderStroke(1.dp, BorderLight),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.padding(if (isCompact) 9.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -223,14 +230,14 @@ fun ShiftDashboardCard(
                         ) {
                             Text(
                                 text = "Uang Tunai Diharapkan di Laci",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 color = InkMuted
                             )
                             Text(
                                 text = CurrencyFormatter.formatRupiah(shiftSummary.uangDiharapkan),
                                 fontFamily = JetBrainsMonoFamily,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp,
+                                fontSize = if (isCompact) 13.5.sp else 15.sp,
                                 color = EmeraldDeep
                             )
                         }
@@ -244,12 +251,12 @@ fun ShiftDashboardCard(
                                 } else {
                                     "Tanpa modal awal"
                                 },
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = InkMuted
                             )
                             Text(
                                 text = "Tunai +${CurrencyFormatter.formatRupiahCompact(shiftSummary.penjualanTunai)} • ${shiftSummary.jumlahTransaksi} trx",
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = EmeraldPrimary,
                                 fontWeight = FontWeight.Medium
                             )
@@ -264,22 +271,23 @@ fun ShiftDashboardCard(
                     containerColor = if (isOpen) TerracottaRed else EmeraldPrimary,
                     contentColor = Color.White
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .height(if (isCompact) 38.dp else 48.dp)
                     .testTag(if (isOpen) "tutup_shift_button" else "buka_shift_button")
             ) {
                 Icon(
                     imageVector = if (isOpen) Icons.Outlined.Lock else Icons.Filled.LockOpen,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(if (isCompact) 6.dp else 8.dp))
                 Text(
                     text = if (isOpen) "Tutup Shift & Hitung Laci" else "Buka Shift",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    fontSize = if (isCompact) 12.5.sp else 14.sp
                 )
             }
         }
@@ -291,19 +299,20 @@ fun KasirShiftStatusChip(
     shiftSummary: ShiftLiveSummary,
     onClick: () -> Unit,
     onHistoryClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     val isOpen = shiftSummary.isShiftOpen
     val active = shiftSummary.activeShift
 
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
             onClick = onClick,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
             color = if (isOpen) MintContainer else AmberWarningContainer,
             border = BorderStroke(
                 1.dp,
@@ -311,11 +320,14 @@ fun KasirShiftStatusChip(
             ),
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 44.dp)
+                .heightIn(min = if (isCompact) 36.dp else 44.dp)
                 .testTag("kasir_shift_status_chip")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (isCompact) 9.dp else 10.dp,
+                    vertical = if (isCompact) 4.dp else 6.dp
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -328,7 +340,7 @@ fun KasirShiftStatusChip(
                         imageVector = if (isOpen) Icons.Filled.PointOfSale else Icons.Outlined.Lock,
                         contentDescription = null,
                         tint = if (isOpen) EmeraldDeep else AmberWarning,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                     )
                     Text(
                         text = if (isOpen && active != null) {
@@ -336,7 +348,7 @@ fun KasirShiftStatusChip(
                         } else {
                             "Shift belum dibuka • Ketuk untuk Buka Shift"
                         },
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isOpen) EmeraldDeep else InkDark,
                         maxLines = 1,
@@ -345,7 +357,7 @@ fun KasirShiftStatusChip(
                 }
                 Text(
                     text = if (isOpen) "Tutup" else "Buka",
-                    fontSize = 11.sp,
+                    fontSize = if (isCompact) 10.5.sp else 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = if (isOpen) TerracottaRed else EmeraldDeep,
                     modifier = Modifier.padding(start = 6.dp)
@@ -355,11 +367,11 @@ fun KasirShiftStatusChip(
 
         Surface(
             onClick = onHistoryClick,
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
             color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
             modifier = Modifier
-                .size(44.dp)
+                .size(if (isCompact) 36.dp else 44.dp)
                 .testTag("kasir_shift_history_button")
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -367,7 +379,7 @@ fun KasirShiftStatusChip(
                     imageVector = Icons.Filled.History,
                     contentDescription = "Riwayat Shift Kasir",
                     tint = InkDark,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                 )
             }
         }

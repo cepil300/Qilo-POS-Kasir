@@ -101,9 +101,11 @@ import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.Kategori
 import com.example.data.local.entity.MenuWithResep
 import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloCompactTextField
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.BorderLight
@@ -147,7 +149,7 @@ fun MenuScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
 
         if (isPortrait) {
             BackHandler(enabled = portraitShowForm) {
@@ -233,6 +235,7 @@ fun MenuScreen(
                     showPortraitToggle = false,
                     portraitShowForm = false,
                     isEditing = uiState.editingId != null,
+                    isCompact = true,
                     onTogglePortraitForm = {}
                 )
 
@@ -243,27 +246,29 @@ fun MenuScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         MenuRecipeFormPanel(
                             uiState = uiState,
                             viewModel = viewModel,
+                            isCompact = true,
                             modifier = Modifier
-                                .weight(0.43f)
+                                .weight(0.40f)
                                 .fillMaxHeight()
                         )
 
                         Surface(
                             modifier = Modifier
-                                .weight(0.57f)
+                                .weight(0.60f)
                                 .fillMaxHeight(),
                             color = CanvasWhite,
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.dp, BorderLight)
                         ) {
                             MenuAndAddOnListPanel(
                                 uiState = uiState,
+                                isCompact = true,
                                 onTabChange = viewModel::onActiveListTabChange,
                                 onEditMenu = viewModel::startEditMenu,
                                 onDeleteMenu = { pendingDeleteMenu = it },
@@ -348,6 +353,7 @@ private fun MenuEditorialHeader(
     showPortraitToggle: Boolean,
     portraitShowForm: Boolean,
     isEditing: Boolean,
+    isCompact: Boolean = false,
     onTogglePortraitForm: (Boolean) -> Unit
 ) {
     Surface(
@@ -358,29 +364,57 @@ private fun MenuEditorialHeader(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(
+                        horizontal = if (isCompact) 14.dp else 16.dp,
+                        vertical = if (isCompact) 7.dp else 12.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = title,
-                        fontSize = 21.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = InkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                if (isCompact && !showPortraitToggle) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "• $subtitle",
+                            fontSize = 11.5.sp,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = subtitle,
+                            fontSize = 12.sp,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 if (showPortraitToggle) {
@@ -474,7 +508,8 @@ private fun qiloMenuFieldColors() = OutlinedTextFieldDefaults.colors(
 private fun MenuRecipeFormPanel(
     uiState: MenuUiState,
     viewModel: MenuViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     var bahanDropdownExpanded by remember { mutableStateOf(false) }
     val selectedBahanLabel = uiState.selectedBahanForAdd?.let {
@@ -490,12 +525,12 @@ private fun MenuRecipeFormPanel(
 
     val isProdukJadiMode = uiState.formType == MenuItemType.MENU_UTAMA && uiState.isProdukJadi
     val fieldColors = qiloMenuFieldColors()
-    val fieldShape = RoundedCornerShape(12.dp)
+    val fieldShape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp)
 
     Surface(
         modifier = modifier,
         color = CanvasWhite,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (isCompact) 14.dp else 16.dp),
         border = BorderStroke(1.dp, BorderLight)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -503,14 +538,17 @@ private fun MenuRecipeFormPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(
+                        horizontal = if (isCompact) 12.dp else 16.dp,
+                        vertical = if (isCompact) 8.dp else 14.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 9.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .size(if (isCompact) 30.dp else 38.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                         .background(MintContainer),
                     contentAlignment = Alignment.Center
                 ) {
@@ -518,7 +556,7 @@ private fun MenuRecipeFormPanel(
                         imageVector = if (isProdukJadiMode) Icons.Outlined.Inventory2 else Icons.Outlined.MenuBook,
                         contentDescription = null,
                         tint = EmeraldDeep,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -530,7 +568,7 @@ private fun MenuRecipeFormPanel(
                             isProdukJadiMode -> "Edit Produk Retail"
                             else -> "Edit Produk Olahan"
                         },
-                        fontSize = 15.sp,
+                        fontSize = if (isCompact) 13.5.sp else 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = InkDark
                     )
@@ -540,7 +578,7 @@ private fun MenuRecipeFormPanel(
                             uiState.formType == MenuItemType.ADD_ON -> "Atur komposisi resep & harga tambahan add-on"
                             else -> "Atur komposisi resep & kalkulasi HPP"
                         },
-                        fontSize = 12.sp,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = InkMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -549,12 +587,15 @@ private fun MenuRecipeFormPanel(
                 if (uiState.editingId != null) {
                     Surface(
                         onClick = viewModel::resetForm,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(if (isCompact) 8.dp else 10.dp),
                         color = TerracottaContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.heightIn(min = 38.dp)
+                        modifier = Modifier.heightIn(min = if (isCompact) 30.dp else 38.dp)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.padding(
+                                horizontal = if (isCompact) 8.dp else 10.dp,
+                                vertical = if (isCompact) 4.dp else 6.dp
+                            ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -562,11 +603,11 @@ private fun MenuRecipeFormPanel(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "Batal Edit",
                                 tint = TerracottaRed,
-                                modifier = Modifier.size(16.dp)
+                                modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                             )
                             Text(
                                 text = "Batal",
-                                fontSize = 12.sp,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TerracottaRed
                             )
@@ -581,50 +622,53 @@ private fun MenuRecipeFormPanel(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(if (isCompact) 10.dp else 16.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 12.dp)
             ) {
                 // Pilihan Jenis Menu Utama: Produk Olahan vs Produk Retail
                 if (uiState.formType == MenuItemType.MENU_UTAMA) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)) {
                         Text(
                             text = "Jenis Produk",
-                            fontSize = 12.sp,
+                            fontSize = if (isCompact) 11.sp else 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = InkMuted
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                         ) {
                             Surface(
                                 onClick = { viewModel.onIsProdukJadiChange(false) },
                                 color = if (!uiState.isProdukJadi) MintContainer else SubtleGrayBg,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                                 border = BorderStroke(
                                     1.dp,
                                     if (!uiState.isProdukJadi) EmeraldPrimary else BorderLight
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = if (isCompact) 36.dp else 48.dp)
                                     .testTag("menu_mode_racikan")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = 8.dp,
+                                        vertical = if (isCompact) 5.dp else 8.dp
+                                    ),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
                                     Text(
                                         text = "Produk Olahan",
-                                        fontSize = 12.5.sp,
+                                        fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (!uiState.isProdukJadi) EmeraldDeep else InkDark,
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
                                         text = "Pakai Resep",
-                                        fontSize = 11.sp,
+                                        fontSize = if (isCompact) 10.sp else 11.sp,
                                         color = if (!uiState.isProdukJadi) EmeraldPrimary else InkMuted,
                                         textAlign = TextAlign.Center
                                     )
@@ -634,31 +678,34 @@ private fun MenuRecipeFormPanel(
                             Surface(
                                 onClick = { viewModel.onIsProdukJadiChange(true) },
                                 color = if (uiState.isProdukJadi) MintContainer else SubtleGrayBg,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                                 border = BorderStroke(
                                     1.dp,
                                     if (uiState.isProdukJadi) EmeraldPrimary else BorderLight
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = if (isCompact) 36.dp else 48.dp)
                                     .testTag("menu_mode_produk_jadi")
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = 8.dp,
+                                        vertical = if (isCompact) 5.dp else 8.dp
+                                    ),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
                                     Text(
                                         text = "Produk Retail",
-                                        fontSize = 12.5.sp,
+                                        fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (uiState.isProdukJadi) EmeraldDeep else InkDark,
                                         textAlign = TextAlign.Center
                                     )
                                     Text(
                                         text = "Tanpa Racikan",
-                                        fontSize = 11.sp,
+                                        fontSize = if (isCompact) 10.sp else 11.sp,
                                         color = if (uiState.isProdukJadi) EmeraldPrimary else InkMuted,
                                         textAlign = TextAlign.Center
                                     )
@@ -668,9 +715,10 @@ private fun MenuRecipeFormPanel(
                     }
                 }
 
-                OutlinedTextField(
+                QiloCompactTextField(
                     value = uiState.namaInput,
                     onValueChange = viewModel::onNamaChange,
+                    isCompact = isCompact,
                     label = {
                         Text(
                             when {
@@ -700,13 +748,14 @@ private fun MenuRecipeFormPanel(
                 if (uiState.formType == MenuItemType.MENU_UTAMA) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(modifier = Modifier.weight(1f)) {
-                            OutlinedTextField(
+                            QiloCompactTextField(
                                 value = uiState.kategoriInput,
                                 onValueChange = {},
+                                isCompact = isCompact,
                                 readOnly = true,
                                 enabled = false,
                                 label = { Text("Kategori") },
@@ -715,7 +764,7 @@ private fun MenuRecipeFormPanel(
                                         imageVector = Icons.Outlined.Category,
                                         contentDescription = null,
                                         tint = EmeraldPrimary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                                     )
                                 },
                                 trailingIcon = {
@@ -754,20 +803,21 @@ private fun MenuRecipeFormPanel(
                                 containerColor = CanvasWhite,
                                 contentColor = EmeraldPrimary
                             ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 14.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .padding(top = 4.dp)
-                                .height(54.dp)
+                                .padding(top = if (isCompact) 2.dp else 4.dp)
+                                .height(if (isCompact) 38.dp else 54.dp)
                                 .testTag("menu_add_kategori_button")
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
                                 contentDescription = "Tambah Kategori",
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Tambah",
+                                fontSize = if (isCompact) 12.sp else 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -775,9 +825,10 @@ private fun MenuRecipeFormPanel(
                     }
                 }
 
-                OutlinedTextField(
+                QiloCompactTextField(
                     value = uiState.hargaJualInput,
                     onValueChange = viewModel::onHargaJualChange,
+                    isCompact = isCompact,
                     label = {
                         Text(
                             if (uiState.formType == MenuItemType.MENU_UTAMA) "Harga Jual (Rp)"
@@ -797,13 +848,13 @@ private fun MenuRecipeFormPanel(
                 if (uiState.formType == MenuItemType.MENU_UTAMA && !uiState.isProdukJadi) {
                     Surface(
                         color = SubtleGrayBg,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                         border = BorderStroke(1.dp, BorderLight),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(if (isCompact) 9.dp else 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 10.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -813,7 +864,7 @@ private fun MenuRecipeFormPanel(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Pilihan Add-on / Topping",
-                                        fontSize = 13.5.sp,
+                                        fontSize = if (isCompact) 12.sp else 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = InkDark
                                     )
@@ -823,7 +874,7 @@ private fun MenuRecipeFormPanel(
                                         } else {
                                             "Langsung masuk keranjang saat ditekan"
                                         },
-                                        fontSize = 11.5.sp,
+                                        fontSize = if (isCompact) 10.5.sp else 11.5.sp,
                                         color = InkMuted
                                     )
                                 }
@@ -905,14 +956,15 @@ private fun MenuRecipeFormPanel(
                 if (isProdukJadiMode) {
                     Text(
                         text = "Stok & Harga Modal (Per Pcs)",
-                        fontSize = 13.5.sp,
+                        fontSize = if (isCompact) 12.sp else 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = InkDark
                     )
 
-                    OutlinedTextField(
+                    QiloCompactTextField(
                         value = uiState.hppLangsungInput,
                         onValueChange = viewModel::onHppLangsungChange,
+                        isCompact = isCompact,
                         label = { Text("Harga Modal / Beli per Pcs (Rp)") },
                         placeholder = { Text("3200") },
                         singleLine = true,
@@ -926,11 +978,12 @@ private fun MenuRecipeFormPanel(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                     ) {
-                        OutlinedTextField(
+                        QiloCompactTextField(
                             value = uiState.stokLangsungInput,
                             onValueChange = viewModel::onStokLangsungChange,
+                            isCompact = isCompact,
                             label = {
                                 Text(if (uiState.editingId == null) "Stok Awal (Pcs)" else "Stok Saat Ini (Pcs)")
                             },
@@ -944,9 +997,10 @@ private fun MenuRecipeFormPanel(
                                 .testTag("produk_jadi_stok_input")
                         )
 
-                        OutlinedTextField(
+                        QiloCompactTextField(
                             value = uiState.stokMinimumLangsungInput,
                             onValueChange = viewModel::onStokMinimumLangsungChange,
+                            isCompact = isCompact,
                             label = { Text("Batas Min (Pcs)") },
                             supportingText = { Text("Masuk Menipis jika ≤ angka ini") },
                             placeholder = { Text("5") },
@@ -962,7 +1016,7 @@ private fun MenuRecipeFormPanel(
                 } else {
                     Text(
                         text = "Komposisi Bahan Baku (Per 1 Porsi)",
-                        fontSize = 13.5.sp,
+                        fontSize = if (isCompact) 12.sp else 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = InkDark
                     )
@@ -993,7 +1047,7 @@ private fun MenuRecipeFormPanel(
                             }
                         }
                     ) {
-                        OutlinedTextField(
+                        QiloCompactTextField(
                             value = if (uiState.allBahan.isEmpty()) "" else bahanSearchText,
                             onValueChange = { query ->
                                 if (uiState.allBahan.isNotEmpty()) {
@@ -1004,6 +1058,7 @@ private fun MenuRecipeFormPanel(
                                     }
                                 }
                             },
+                            isCompact = isCompact,
                             readOnly = uiState.allBahan.isEmpty(),
                             enabled = uiState.allBahan.isNotEmpty(),
                             singleLine = true,
@@ -1022,7 +1077,7 @@ private fun MenuRecipeFormPanel(
                                     imageVector = Icons.Filled.Search,
                                     contentDescription = null,
                                     tint = if (bahanDropdownExpanded) EmeraldPrimary else InkMuted,
-                                    modifier = Modifier.size(19.dp)
+                                    modifier = Modifier.size(if (isCompact) 16.dp else 19.dp)
                                 )
                             },
                             trailingIcon = {
@@ -1036,13 +1091,14 @@ private fun MenuRecipeFormPanel(
                                                 if (uiState.allBahan.isNotEmpty()) {
                                                     bahanDropdownExpanded = true
                                                 }
-                                            }
+                                            },
+                                            modifier = if (isCompact) Modifier.size(28.dp) else Modifier
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Filled.Clear,
                                                 contentDescription = "Hapus pencarian bahan",
                                                 tint = InkMuted,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                                             )
                                         }
                                     }
@@ -1121,13 +1177,14 @@ private fun MenuRecipeFormPanel(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val unitLabel = uiState.selectedBahanForAdd?.satuan ?: "gram/pcs"
-                        OutlinedTextField(
+                        QiloCompactTextField(
                             value = uiState.takaranInput,
                             onValueChange = viewModel::onTakaranChange,
+                            isCompact = isCompact,
                             label = { Text("Takaran ($unitLabel)") },
                             placeholder = { Text("18") },
                             singleLine = true,
@@ -1146,27 +1203,28 @@ private fun MenuRecipeFormPanel(
                                 contentColor = Color.White
                             ),
                             shape = fieldShape,
+                            contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 14.dp, vertical = 0.dp),
                             modifier = Modifier
-                                .padding(top = 4.dp)
-                                .height(54.dp)
+                                .padding(top = if (isCompact) 2.dp else 4.dp)
+                                .height(if (isCompact) 38.dp else 54.dp)
                                 .testTag("add_ingredient_button")
                         ) {
-                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(if (isCompact) 16.dp else 18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Tambah", fontWeight = FontWeight.SemiBold)
+                            Text("Tambah", fontSize = if (isCompact) 12.sp else 14.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
 
                     if (uiState.resepDraft.isNotEmpty()) {
                         Surface(
                             color = SubtleGrayBg,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                             border = BorderStroke(1.dp, BorderLight),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.padding(if (isCompact) 8.dp else 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
                             ) {
                                 uiState.resepDraft.forEachIndexed { index, item ->
                                     Row(
@@ -1177,26 +1235,26 @@ private fun MenuRecipeFormPanel(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = item.bahan.nama,
-                                                fontSize = 13.5.sp,
+                                                fontSize = if (isCompact) 12.sp else 13.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = InkDark
                                             )
                                             Text(
                                                 text = "${CurrencyFormatter.formatStok(item.jumlahPakai, item.bahan.satuan)} • Modal ${CurrencyFormatter.formatRupiah(item.subtotalModal)}",
                                                 fontFamily = JetBrainsMonoFamily,
-                                                fontSize = 11.5.sp,
+                                                fontSize = if (isCompact) 10.5.sp else 11.5.sp,
                                                 color = InkMuted
                                             )
                                         }
                                         IconButton(
                                             onClick = { viewModel.removeIngredientFromRecipe(item.bahan.id) },
-                                            modifier = Modifier.minimumInteractiveComponentSize()
+                                            modifier = if (isCompact) Modifier.size(30.dp) else Modifier.minimumInteractiveComponentSize()
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Outlined.Delete,
                                                 contentDescription = "Hapus bahan dari resep",
                                                 tint = TerracottaRed,
-                                                modifier = Modifier.size(19.dp)
+                                                modifier = Modifier.size(if (isCompact) 16.dp else 19.dp)
                                             )
                                         }
                                     }
@@ -1213,7 +1271,7 @@ private fun MenuRecipeFormPanel(
                 val isProfitable = uiState.estimasiLabaKotor >= 0L
                 Surface(
                     color = if (isProfitable) MintContainer else TerracottaContainer,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                     border = BorderStroke(
                         1.dp,
                         if (isProfitable) EmeraldPrimary.copy(alpha = 0.35f) else TerracottaRed.copy(alpha = 0.35f)
@@ -1221,8 +1279,8 @@ private fun MenuRecipeFormPanel(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.padding(if (isCompact) 9.dp else 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1230,13 +1288,13 @@ private fun MenuRecipeFormPanel(
                         ) {
                             Text(
                                 text = if (isProdukJadiMode) "Harga Modal / Pcs" else "Estimasi HPP / Porsi",
-                                fontSize = 12.5.sp,
+                                fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                                 color = InkDark
                             )
                             Text(
                                 text = CurrencyFormatter.formatRupiah(uiState.estimasiHpp),
                                 fontFamily = JetBrainsMonoFamily,
-                                fontSize = 13.sp,
+                                fontSize = if (isCompact) 12.sp else 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = InkDark
                             )
@@ -1247,14 +1305,14 @@ private fun MenuRecipeFormPanel(
                         ) {
                             Text(
                                 text = if (isProdukJadiMode) "Laba Kotor per Pcs" else "Estimasi Laba Kotor",
-                                fontSize = 13.sp,
+                                fontSize = if (isCompact) 12.sp else 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isProfitable) EmeraldDeep else TerracottaRed
                             )
                             Text(
                                 text = "${CurrencyFormatter.formatRupiah(uiState.estimasiLabaKotor)} (${String.format(Locale.US, "%.1f", uiState.marginPersen)}%)",
                                 fontFamily = JetBrainsMonoFamily,
-                                fontSize = 13.5.sp,
+                                fontSize = if (isCompact) 12.sp else 13.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = if (isProfitable) EmeraldDeep else TerracottaRed
                             )
@@ -1265,7 +1323,7 @@ private fun MenuRecipeFormPanel(
 
             HorizontalDivider(color = BorderLight)
 
-            Box(modifier = Modifier.padding(14.dp)) {
+            Box(modifier = Modifier.padding(if (isCompact) 10.dp else 14.dp)) {
                 val saveTargetLabel = when {
                     uiState.formType == MenuItemType.ADD_ON -> "Add-on"
                     isProdukJadiMode -> "Produk Retail"
@@ -1274,17 +1332,17 @@ private fun MenuRecipeFormPanel(
                 Button(
                     onClick = viewModel::saveItem,
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(if (isCompact) 40.dp else 50.dp)
                         .testTag("save_menu_button")
                 ) {
-                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(Icons.Filled.Save, contentDescription = null, modifier = Modifier.size(if (isCompact) 16.dp else 18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (uiState.editingId == null) "Simpan $saveTargetLabel" else "Perbarui $saveTargetLabel",
-                        fontSize = 14.5.sp,
+                        fontSize = if (isCompact) 13.sp else 14.5.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1558,7 +1616,8 @@ private fun MenuAndAddOnListPanel(
     onDeleteMenu: (MenuWithResep) -> Unit,
     onEditAddOn: (AddOnWithResep) -> Unit,
     onDeleteAddOn: (AddOnWithResep) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isCompact: Boolean = false
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showSearchBar by rememberSaveable { mutableStateOf(false) }
@@ -1621,26 +1680,29 @@ private fun MenuAndAddOnListPanel(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 48.dp)
+                                .heightIn(min = if (isCompact) 36.dp else 48.dp)
                                 .clickable { onTabChange(tab) }
                                 .testTag("menu_list_tab_${tab.name}"),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
-                                modifier = Modifier.padding(vertical = 11.dp, horizontal = 6.dp),
+                                modifier = Modifier.padding(
+                                    vertical = if (isCompact) 6.dp else 11.dp,
+                                    horizontal = 6.dp
+                                ),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp)
                             ) {
                                 Icon(
                                     imageVector = tabIcon,
                                     contentDescription = null,
                                     tint = if (isSelected) EmeraldPrimary else InkMuted,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(if (isCompact) 14.dp else 16.dp)
                                 )
                                 Text(
                                     text = labelText,
-                                    fontSize = 13.sp,
+                                    fontSize = if (isCompact) 12.sp else 13.sp,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     color = if (isSelected) EmeraldDeep else InkMuted,
                                     maxLines = 1,
@@ -1650,7 +1712,7 @@ private fun MenuAndAddOnListPanel(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(0.72f)
-                                    .height(3.dp)
+                                    .height(if (isCompact) 2.5.dp else 3.dp)
                                     .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
                                     .background(if (isSelected) EmeraldPrimary else Color.Transparent)
                             )
@@ -1666,13 +1728,16 @@ private fun MenuAndAddOnListPanel(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(
+                        horizontal = if (isCompact) 10.dp else 12.dp,
+                        vertical = if (isCompact) 6.dp else 8.dp
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                 ) {
                     if (uiState.activeListTab == MenuItemType.MENU_UTAMA) {
                         Row(
@@ -1695,12 +1760,15 @@ private fun MenuAndAddOnListPanel(
                                 ) {
                                     Text(
                                         text = katName,
-                                        fontSize = 12.sp,
+                                        fontSize = if (isCompact) 11.5.sp else 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (isSelected) EmeraldDeep else InkMuted,
                                         maxLines = 1,
                                         softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        modifier = Modifier.padding(
+                                            horizontal = if (isCompact) 10.dp else 12.dp,
+                                            vertical = if (isCompact) 5.dp else 7.dp
+                                        )
                                     )
                                 }
                             }
@@ -1708,7 +1776,7 @@ private fun MenuAndAddOnListPanel(
                     } else {
                         Text(
                             text = "Daftar Tambahan & Topping",
-                            fontSize = 12.5.sp,
+                            fontSize = if (isCompact) 11.5.sp else 12.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = InkMuted,
                             modifier = Modifier.weight(1f)
@@ -1731,7 +1799,7 @@ private fun MenuAndAddOnListPanel(
                             if (searchExpanded) EmeraldPrimary else BorderLight
                         ),
                         modifier = Modifier
-                            .size(38.dp)
+                            .size(if (isCompact) 32.dp else 38.dp)
                             .testTag("menu_search_toggle_button")
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1739,16 +1807,17 @@ private fun MenuAndAddOnListPanel(
                                 imageVector = Icons.Filled.Search,
                                 contentDescription = "Cari Menu",
                                 tint = if (searchExpanded) EmeraldDeep else InkDark,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                             )
                         }
                     }
                 }
 
                 AnimatedVisibility(visible = searchExpanded) {
-                    OutlinedTextField(
+                    QiloCompactTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
+                        isCompact = isCompact,
                         placeholder = {
                             Text(
                                 if (uiState.activeListTab == MenuItemType.MENU_UTAMA) {
@@ -1759,20 +1828,31 @@ private fun MenuAndAddOnListPanel(
                             )
                         },
                         leadingIcon = {
-                            Icon(Icons.Filled.Search, contentDescription = null, tint = EmeraldPrimary)
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = EmeraldPrimary,
+                                modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
+                            )
                         },
                         trailingIcon = {
                             IconButton(
                                 onClick = {
                                     searchQuery = ""
                                     showSearchBar = false
-                                }
+                                },
+                                modifier = if (isCompact) Modifier.size(28.dp) else Modifier
                             ) {
-                                Icon(Icons.Filled.Clear, contentDescription = "Tutup Pencarian", tint = InkMuted)
+                                Icon(
+                                    Icons.Filled.Clear,
+                                    contentDescription = "Tutup Pencarian",
+                                    tint = InkMuted,
+                                    modifier = Modifier.size(if (isCompact) 16.dp else 20.dp)
+                                )
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                         colors = qiloMenuFieldColors(),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1782,6 +1862,10 @@ private fun MenuAndAddOnListPanel(
             }
         }
         HorizontalDivider(color = BorderLight)
+
+        val gridPadH = if (isCompact) 9.dp else 12.dp
+        val gridPadV = if (isCompact) 7.dp else 8.dp
+        val gridSpace = if (isCompact) 6.dp else 8.dp
 
         if (uiState.activeListTab == MenuItemType.MENU_UTAMA) {
             if (filteredMenus.isEmpty()) {
@@ -1793,7 +1877,7 @@ private fun MenuAndAddOnListPanel(
                 EmptyMenuPlaceholder(emptyMessage)
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useTwoColumns = maxWidth >= 520.dp
+                    val useTwoColumns = maxWidth >= if (isCompact) 430.dp else 520.dp
                     val renderMenuCard: @Composable (MenuWithResep) -> Unit = { mwr ->
                         val menu = mwr.menu
                         val hpp = if (menu.isProdukJadi) {
@@ -1832,6 +1916,7 @@ private fun MenuAndAddOnListPanel(
                                 "${it.bahan.nama}: ${CurrencyFormatter.formatStok(it.resep.jumlahPakai, it.bahan.satuan)}"
                             },
                             addOnNote = addOnInfo,
+                            isCompact = isCompact,
                             onEdit = { onEditMenu(mwr) },
                             onDelete = { onDeleteMenu(mwr) }
                         )
@@ -1840,9 +1925,9 @@ private fun MenuAndAddOnListPanel(
                     if (useTwoColumns) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = gridPadH, vertical = gridPadV),
+                            verticalArrangement = Arrangement.spacedBy(gridSpace),
+                            horizontalArrangement = Arrangement.spacedBy(gridSpace),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             gridItems(filteredMenus, key = { it.menu.id }) { mwr ->
@@ -1851,7 +1936,7 @@ private fun MenuAndAddOnListPanel(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = gridPadH, vertical = gridPadV),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -1872,7 +1957,7 @@ private fun MenuAndAddOnListPanel(
                 EmptyMenuPlaceholder(emptyMessage)
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useTwoColumns = maxWidth >= 520.dp
+                    val useTwoColumns = maxWidth >= if (isCompact) 430.dp else 520.dp
                     val renderAddOnCard: @Composable (AddOnWithResep) -> Unit = { aor ->
                         val hpp = aor.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
                         val laba = aor.addOn.hargaTambahan - hpp
@@ -1891,6 +1976,7 @@ private fun MenuAndAddOnListPanel(
                             ingredients = aor.resepList.map {
                                 "${it.bahan.nama}: ${CurrencyFormatter.formatStok(it.resep.jumlahPakai, it.bahan.satuan)}"
                             },
+                            isCompact = isCompact,
                             onEdit = { onEditAddOn(aor) },
                             onDelete = { onDeleteAddOn(aor) }
                         )
@@ -1899,9 +1985,9 @@ private fun MenuAndAddOnListPanel(
                     if (useTwoColumns) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = gridPadH, vertical = gridPadV),
+                            verticalArrangement = Arrangement.spacedBy(gridSpace),
+                            horizontalArrangement = Arrangement.spacedBy(gridSpace),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             gridItems(filteredAddOns, key = { it.addOn.id }) { aor ->
@@ -1910,7 +1996,7 @@ private fun MenuAndAddOnListPanel(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            contentPadding = PaddingValues(horizontal = gridPadH, vertical = gridPadV),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -1939,12 +2025,13 @@ private fun QiloMenuCatalogCard(
     marginPersen: Double,
     ingredients: List<String>,
     addOnNote: String? = null,
+    isCompact: Boolean = false,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
     Surface(
         color = CanvasWhite,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 12.dp),
         border = BorderStroke(
             width = 1.dp,
             color = if (isLowProdukJadi) TerracottaRed.copy(alpha = 0.45f) else BorderLight
@@ -1952,19 +2039,22 @@ private fun QiloMenuCatalogCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier = Modifier.padding(
+                horizontal = if (isCompact) 9.dp else 11.dp,
+                vertical = if (isCompact) 7.dp else 8.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isCompact) 5.dp else 6.dp)
         ) {
             // Top Row: Compact Icon + Title & Chips + Edit/Delete Icon Actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(9.dp))
+                        .size(if (isCompact) 28.dp else 32.dp)
+                        .clip(RoundedCornerShape(if (isCompact) 8.dp else 9.dp))
                         .background(
                             when {
                                 isLowProdukJadi -> TerracottaContainer
@@ -1986,7 +2076,7 @@ private fun QiloMenuCatalogCard(
                             isAddOn -> InkDark
                             else -> EmeraldDeep
                         },
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(if (isCompact) 15.dp else 17.dp)
                     )
                 }
 
@@ -1996,11 +2086,11 @@ private fun QiloMenuCatalogCard(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = title,
-                            fontSize = 14.sp,
+                            fontSize = if (isCompact) 12.5.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = InkDark,
                             maxLines = 1,
@@ -2013,11 +2103,11 @@ private fun QiloMenuCatalogCard(
                         ) {
                             Text(
                                 text = categoryBadge,
-                                fontSize = 10.sp,
+                                fontSize = if (isCompact) 9.sp else 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = InkDark,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                             )
                         }
                         if (!produkJadiBadge.isNullOrBlank()) {
@@ -2027,11 +2117,11 @@ private fun QiloMenuCatalogCard(
                             ) {
                                 Text(
                                     text = produkJadiBadge,
-                                    fontSize = 10.sp,
+                                    fontSize = if (isCompact) 9.sp else 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isLowProdukJadi) AmberWarning else EmeraldDeep,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }
                         }
@@ -2044,7 +2134,7 @@ private fun QiloMenuCatalogCard(
                         }.joinToString(" • ")
                         Text(
                             text = subSummary,
-                            fontSize = 11.sp,
+                            fontSize = if (isCompact) 10.sp else 11.sp,
                             color = if (!addOnNote.isNullOrBlank() && ingredients.isEmpty()) EmeraldDeep else InkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -2058,31 +2148,31 @@ private fun QiloMenuCatalogCard(
                 ) {
                     Surface(
                         onClick = onEdit,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(if (isCompact) 7.dp else 8.dp),
                         color = MintContainer,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (isCompact) 30.dp else 36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Edit",
                                 tint = EmeraldDeep,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(if (isCompact) 15.dp else 17.dp)
                             )
                         }
                     }
                     Surface(
                         onClick = onDelete,
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(if (isCompact) 7.dp else 8.dp),
                         color = TerracottaContainer,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (isCompact) 30.dp else 36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Outlined.Delete,
                                 contentDescription = "Hapus",
                                 tint = TerracottaRed,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(if (isCompact) 15.dp else 17.dp)
                             )
                         }
                     }
@@ -2100,37 +2190,43 @@ private fun QiloMenuCatalogCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(
+                            horizontal = if (isCompact) 8.dp else 10.dp,
+                            vertical = if (isCompact) 4.dp else 5.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     QiloMenuMetricCell(
                         label = if (isAddOn) "Tambahan" else "Harga",
                         value = CurrencyFormatter.formatRupiah(hargaJual),
                         valueColor = EmeraldDeep,
+                        isCompact = isCompact,
                         modifier = Modifier.weight(1f)
                     )
                     VerticalDivider(
                         color = BorderLight,
                         modifier = Modifier
                             .fillMaxHeight()
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = if (isCompact) 4.dp else 6.dp)
                     )
                     QiloMenuMetricCell(
                         label = if (isProdukJadi) "Modal/Pcs" else "HPP",
                         value = CurrencyFormatter.formatRupiah(hpp),
                         valueColor = InkDark,
+                        isCompact = isCompact,
                         modifier = Modifier.weight(1f)
                     )
                     VerticalDivider(
                         color = BorderLight,
                         modifier = Modifier
                             .fillMaxHeight()
-                            .padding(horizontal = 6.dp)
+                            .padding(horizontal = if (isCompact) 4.dp else 6.dp)
                     )
                     QiloMenuMetricCell(
                         label = "Laba (${String.format(Locale.US, "%.0f", marginPersen)}%)",
                         value = CurrencyFormatter.formatRupiah(laba),
                         valueColor = if (laba >= 0L) EmeraldPrimary else TerracottaRed,
+                        isCompact = isCompact,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -2144,6 +2240,7 @@ private fun QiloMenuMetricCell(
     label: String,
     value: String,
     valueColor: Color,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -2152,7 +2249,7 @@ private fun QiloMenuMetricCell(
     ) {
         Text(
             text = label,
-            fontSize = 10.sp,
+            fontSize = if (isCompact) 9.5.sp else 10.sp,
             color = InkMuted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -2161,7 +2258,7 @@ private fun QiloMenuMetricCell(
             text = value,
             fontFamily = JetBrainsMonoFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
+            fontSize = if (isCompact) 10.5.sp else 12.sp,
             color = valueColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

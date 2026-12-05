@@ -95,9 +95,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.ui.components.CenteredMaxWidthContainer
+import com.example.ui.components.QiloCompactTextField
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
@@ -195,7 +197,7 @@ fun PaymentScreen(
                 .fillMaxSize()
                 .background(SubtleGrayBg)
         ) {
-        val isPortrait = maxHeight > maxWidth || maxWidth < 600.dp
+        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
         val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
         val isImeVisible = imeBottom > 0
 
@@ -376,7 +378,7 @@ fun PaymentScreen(
                 }
             }
         } else {
-            // MODE LANDSCAPE: Split-Pane Pembayaran Qilo POS
+            // MODE LANDSCAPE TABLET: Split-Pane Compact Pembayaran Qilo POS
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -393,47 +395,47 @@ fun PaymentScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
                                 OutlinedButton(
                                     onClick = viewModel::closePaymentScreen,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = SubtleGrayBg,
                                         contentColor = InkDark
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                     modifier = Modifier
-                                        .height(46.dp)
+                                        .height(36.dp)
                                         .testTag("back_to_order_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                         contentDescription = "Kembali ke Pesanan",
-                                        modifier = Modifier.size(19.dp)
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Ubah Pesanan", fontWeight = FontWeight.SemiBold)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Ubah Pesanan", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
 
-                                Column(modifier = Modifier.padding(end = 12.dp)) {
+                                Column(modifier = Modifier.padding(end = 10.dp)) {
                                     Text(
                                         text = "Pembayaran Pesanan",
-                                        style = MaterialTheme.typography.titleLarge,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = InkDark
                                     )
                                     Text(
                                         text = orderInfoParts.joinToString(" • "),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        fontSize = 11.sp,
                                         color = InkMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -444,7 +446,8 @@ fun PaymentScreen(
                             TotalTagihanHeroCard(
                                 totalBayar = uiState.totalBayar,
                                 breakdownText = breakdownParts.joinToString(" • "),
-                                isCompact = false
+                                isCompact = false,
+                                dense = true
                             )
                         }
                         }
@@ -459,8 +462,8 @@ fun PaymentScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                     // Kolom Kiri (42%): Rincian Pesanan & Info Pelanggan
                     Surface(
@@ -468,7 +471,7 @@ fun PaymentScreen(
                             .weight(0.42f)
                             .fillMaxHeight(),
                         color = CanvasWhite,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shadowElevation = 2.dp
                     ) {
@@ -481,7 +484,7 @@ fun PaymentScreen(
                                             colors = listOf(MintContainer.copy(alpha = 0.65f), CanvasWhite)
                                         )
                                     )
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                                    .padding(horizontal = 11.dp, vertical = 8.dp)
                             ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -490,12 +493,12 @@ fun PaymentScreen(
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(36.dp)
-                                                .clip(RoundedCornerShape(10.dp))
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .background(EmeraldPrimary),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -503,12 +506,12 @@ fun PaymentScreen(
                                                 imageVector = Icons.Filled.ReceiptLong,
                                                 contentDescription = null,
                                                 tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
                                         Text(
                                             text = "Rincian Pesanan",
-                                            style = MaterialTheme.typography.titleMedium,
+                                            fontSize = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = InkDark
                                         )
@@ -520,10 +523,10 @@ fun PaymentScreen(
                                         Text(
                                             text = "$totalQty item",
                                             fontFamily = JetBrainsMonoFamily,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = EmeraldDeep,
-                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
@@ -536,29 +539,33 @@ fun PaymentScreen(
                                     .weight(1f)
                                     .fillMaxWidth()
                                     .background(SubtleGrayBg.copy(alpha = 0.55f)),
-                                contentPadding = PaddingValues(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                contentPadding = PaddingValues(9.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 items(uiState.cartItems, key = { it.lineId }) { item ->
-                                    PaymentOrderSummaryRow(item = item)
+                                    PaymentOrderSummaryRow(item = item, isCompact = true)
                                 }
 
                                 item(key = "customer_section") {
                                     Column(
                                         modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         HorizontalDivider(
                                             color = BorderLight,
-                                            modifier = Modifier.padding(vertical = 4.dp)
+                                            modifier = Modifier.padding(vertical = 2.dp)
                                         )
                                         Surface(
                                             color = CanvasWhite,
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(11.dp),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                                         ) {
-                                            Box(modifier = Modifier.padding(12.dp)) {
-                                                PaymentOrderCustomerSection(uiState = uiState, viewModel = viewModel)
+                                            Box(modifier = Modifier.padding(9.dp)) {
+                                                PaymentOrderCustomerSection(
+                                                    uiState = uiState,
+                                                    viewModel = viewModel,
+                                                    isCompact = true
+                                                )
                                             }
                                         }
                                     }
@@ -573,7 +580,7 @@ fun PaymentScreen(
                             .weight(0.58f)
                             .fillMaxHeight(),
                         color = CanvasWhite,
-                        shape = RoundedCornerShape(20.dp),
+                        shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shadowElevation = 2.dp
                     ) {
@@ -582,26 +589,31 @@ fun PaymentScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .verticalScroll(rememberScrollState())
-                                    .padding(18.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 PaymentMethodAndCashControls(
                                     uiState = uiState,
                                     viewModel = viewModel,
-                                    onOpenQrisZoom = { zoomedQrisData = it }
+                                    onOpenQrisZoom = { zoomedQrisData = it },
+                                    isCompact = true
                                 )
                             }
 
-                            if (!isImeVisible || this@BoxWithConstraints.maxHeight >= 520.dp) {
+                            if (!isImeVisible || this@BoxWithConstraints.maxHeight >= 460.dp) {
                                 HorizontalDivider(color = BorderLight)
 
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .background(SubtleGrayBg)
-                                        .padding(14.dp)
+                                        .padding(10.dp)
                                 ) {
-                                    ConfirmPaymentButton(uiState = uiState, onClick = onPrimaryPayClick)
+                                    ConfirmPaymentButton(
+                                        uiState = uiState,
+                                        onClick = onPrimaryPayClick,
+                                        isCompact = true
+                                    )
                                 }
                             }
                         }
@@ -787,11 +799,12 @@ fun PaymentScreen(
 private fun TotalTagihanHeroCard(
     totalBayar: Long,
     breakdownText: String,
-    isCompact: Boolean
+    isCompact: Boolean,
+    dense: Boolean = false
 ) {
     Surface(
         color = MintContainer.copy(alpha = 0.72f),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (dense) 12.dp else 16.dp),
         border = BorderStroke(1.5.dp, EmeraldPrimary.copy(alpha = 0.45f)),
         modifier = if (isCompact) Modifier.fillMaxWidth() else Modifier
     ) {
@@ -805,26 +818,29 @@ private fun TotalTagihanHeroCard(
                         )
                     )
                 )
-                .padding(horizontal = if (isCompact) 14.dp else 18.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(
+                    horizontal = if (dense) 12.dp else if (isCompact) 14.dp else 18.dp,
+                    vertical = if (dense) 7.dp else 10.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (dense) 12.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(
                 modifier = if (isCompact) Modifier.weight(1f) else Modifier,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
                     text = "TOTAL TAGIHAN",
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = if (dense) 10.sp else 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = EmeraldDeep,
                     letterSpacing = 0.5.sp
                 )
                 Text(
                     text = breakdownText,
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = if (dense) 10.5.sp else 11.sp,
                     color = InkMuted,
-                    maxLines = 2,
+                    maxLines = if (dense) 1 else 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -832,7 +848,7 @@ private fun TotalTagihanHeroCard(
                 text = CurrencyFormatter.formatRupiah(totalBayar),
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = if (isCompact) 22.sp else 24.sp,
+                fontSize = if (dense) 18.sp else if (isCompact) 22.sp else 24.sp,
                 color = EmeraldPrimary
             )
         }
@@ -843,7 +859,8 @@ private fun TotalTagihanHeroCard(
 @Composable
 private fun PaymentOrderCustomerSection(
     uiState: KasirUiState,
-    viewModel: KasirViewModel
+    viewModel: KasirViewModel,
+    isCompact: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
     val customerInputsBringIntoView = remember { BringIntoViewRequester() }
@@ -858,9 +875,10 @@ private fun PaymentOrderCustomerSection(
         }
     }
 
-    OutlinedTextField(
+    QiloCompactTextField(
         value = uiState.namaPelangganAktif,
         onValueChange = viewModel::onNamaPelangganChange,
+        isCompact = isCompact,
         label = { Text("Nama Pelanggan / Catatan (Opsional)") },
         placeholder = { Text("Misal: Andi / Ojol") },
         leadingIcon = {
@@ -868,11 +886,11 @@ private fun PaymentOrderCustomerSection(
                 imageVector = Icons.Filled.Person,
                 contentDescription = null,
                 tint = EmeraldDeep,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
             )
         },
         singleLine = true,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = SubtleGrayBg,
             unfocusedContainerColor = SubtleGrayBg,
@@ -892,46 +910,55 @@ private fun PaymentOrderCustomerSection(
 }
 
 @Composable
-private fun PaymentOrderSummaryRow(item: CartItem) {
+private fun PaymentOrderSummaryRow(
+    item: CartItem,
+    isCompact: Boolean = false
+) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
         color = CanvasWhite,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(
+                    horizontal = if (isCompact) 10.dp else 12.dp,
+                    vertical = if (isCompact) 7.dp else 10.dp
+                ),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp),
             verticalAlignment = Alignment.Top
         ) {
             Surface(
                 color = MintContainer,
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp)
             ) {
                 Text(
                     text = "${item.qty}x",
                     fontFamily = JetBrainsMonoFamily,
-                    style = MaterialTheme.typography.labelMedium,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = EmeraldDeep,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(
+                        horizontal = if (isCompact) 6.dp else 8.dp,
+                        vertical = if (isCompact) 3.dp else 4.dp
+                    )
                 )
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Text(
                     text = item.menuWithResep.menu.nama,
-                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = if (isCompact) 12.5.sp else 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = InkDark
                 )
                 if (item.addOnsSummary.isNotBlank()) {
                     Text(
                         text = "+ ${item.addOnsSummary}",
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = EmeraldDeep,
                         fontWeight = FontWeight.Medium
                     )
@@ -939,14 +966,14 @@ private fun PaymentOrderSummaryRow(item: CartItem) {
                 if (item.catatan.isNotBlank()) {
                     Text(
                         text = "Catatan: ${item.catatan}",
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
                         color = InkMuted
                     )
                 }
                 Text(
                     text = "@ ${CurrencyFormatter.formatRupiah(item.unitPrice)}",
                     fontFamily = JetBrainsMonoFamily,
-                    fontSize = 11.sp,
+                    fontSize = if (isCompact) 10.sp else 11.sp,
                     color = InkMuted
                 )
             }
@@ -954,7 +981,7 @@ private fun PaymentOrderSummaryRow(item: CartItem) {
                 text = CurrencyFormatter.formatRupiah(item.subtotal),
                 fontFamily = JetBrainsMonoFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 14.sp,
+                fontSize = if (isCompact) 12.5.sp else 14.sp,
                 color = EmeraldPrimary
             )
         }
@@ -965,16 +992,17 @@ private fun PaymentOrderSummaryRow(item: CartItem) {
 private fun PaymentMethodAndCashControls(
     uiState: KasirUiState,
     viewModel: KasirViewModel,
-    onOpenQrisZoom: (ZoomedQrisData) -> Unit
+    onOpenQrisZoom: (ZoomedQrisData) -> Unit,
+    isCompact: Boolean = false
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(if (isCompact) 30.dp else 36.dp)
+                .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
                 .background(MintContainer),
             contentAlignment = Alignment.Center
         ) {
@@ -982,12 +1010,12 @@ private fun PaymentMethodAndCashControls(
                 imageVector = Icons.Filled.Payment,
                 contentDescription = null,
                 tint = EmeraldDeep,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
             )
         }
         Text(
             text = "Pilih Metode Pembayaran",
-            style = MaterialTheme.typography.titleMedium,
+            fontSize = if (isCompact) 14.sp else 16.sp,
             fontWeight = FontWeight.Bold,
             color = InkDark
         )
@@ -995,7 +1023,7 @@ private fun PaymentMethodAndCashControls(
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
     ) {
         PaymentMethod.entries.forEach { method ->
             val selected = uiState.metodePembayaran == method
@@ -1017,20 +1045,20 @@ private fun PaymentMethodAndCashControls(
             Surface(
                 onClick = { viewModel.onMetodePembayaranChange(method) },
                 color = bgColor,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                 border = BorderStroke(
                     width = if (selected) 1.5.dp else 1.dp,
                     color = if (selected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(54.dp)
+                    .height(if (isCompact) 40.dp else 54.dp)
                     .testTag("payment_method_${method.name}")
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 8.dp),
+                        .padding(horizontal = if (isCompact) 6.dp else 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
                 ) {
@@ -1038,12 +1066,12 @@ private fun PaymentMethodAndCashControls(
                         imageVector = icon,
                         contentDescription = method.label,
                         tint = if (selected) EmeraldDeep else InkMuted,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (isCompact) 15.dp else 18.dp)
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(if (isCompact) 4.dp else 6.dp))
                     Text(
                         text = buttonLabel,
-                        fontSize = 13.sp,
+                        fontSize = if (isCompact) 12.sp else 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (selected) EmeraldDeep else InkDark,
                         maxLines = 1,
@@ -1057,9 +1085,10 @@ private fun PaymentMethodAndCashControls(
     when (uiState.metodePembayaran) {
         PaymentMethod.TUNAI -> {
             val focusManager = LocalFocusManager.current
-            OutlinedTextField(
+            QiloCompactTextField(
                 value = uiState.uangDiterimaInput,
                 onValueChange = viewModel::onUangDiterimaChange,
+                isCompact = isCompact,
                 label = { Text("Uang Tunai Diterima (Rp)") },
                 placeholder = { Text("Masukkan nominal uang diterima") },
                 prefix = {
@@ -1067,17 +1096,18 @@ private fun PaymentMethodAndCashControls(
                         text = "Rp ",
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
+                        fontSize = if (isCompact) 14.sp else 16.sp,
                         color = EmeraldPrimary
                     )
                 },
                 textStyle = TextStyle(
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
+                    fontSize = if (isCompact) 16.sp else 20.sp,
                     color = InkDark
                 ),
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = SubtleGrayBg,
                     unfocusedContainerColor = SubtleGrayBg,
@@ -1096,10 +1126,10 @@ private fun PaymentMethodAndCashControls(
                     .testTag("cash_received_input")
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                 Text(
                     text = "Pilihan Nominal Cepat",
-                    style = MaterialTheme.typography.labelLarge,
+                    fontSize = if (isCompact) 11.5.sp else 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = InkMuted
                 )
@@ -1116,7 +1146,7 @@ private fun PaymentMethodAndCashControls(
                 listOf(row1, row2).forEach { rowItems ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                     ) {
                         rowItems.forEach { (label, amount) ->
                             val isExactCash = label == "Uang Pas"
@@ -1125,8 +1155,8 @@ private fun PaymentMethodAndCashControls(
                                 onClick = { viewModel.setQuickCash(amount) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp),
-                                shape = RoundedCornerShape(12.dp),
+                                    .height(if (isCompact) 36.dp else 48.dp),
+                                shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
                                 color = when {
                                     isSelected -> MintContainer
                                     isExactCash -> MintContainer.copy(alpha = 0.55f)
@@ -1144,7 +1174,7 @@ private fun PaymentMethodAndCashControls(
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = label,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        fontSize = if (isCompact) 11.5.sp else 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSelected || isExactCash) EmeraldDeep else InkDark,
                                         maxLines = 1
@@ -1159,7 +1189,7 @@ private fun PaymentMethodAndCashControls(
             val kurang = (uiState.totalBayar - uiState.uangDiterimaParsed).coerceAtLeast(0L)
             Surface(
                 color = if (kurang > 0L) TerracottaContainer else MintContainer,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                 border = BorderStroke(
                     1.dp,
                     if (kurang > 0L) TerracottaRed.copy(alpha = 0.4f) else EmeraldPrimary.copy(alpha = 0.45f)
@@ -1169,23 +1199,23 @@ private fun PaymentMethodAndCashControls(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
+                        .padding(if (isCompact) 10.dp else 14.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                     ) {
                         Icon(
                             imageVector = if (kurang > 0L) Icons.Filled.WarningAmber else Icons.Filled.CheckCircle,
                             contentDescription = null,
                             tint = if (kurang > 0L) TerracottaRed else EmeraldDeep,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
                         )
                         Text(
                             text = if (kurang > 0L) "Uang Masih Kurang" else "Kembalian",
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = if (isCompact) 13.5.sp else 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (kurang > 0L) TerracottaRed else EmeraldDeep
                         )
@@ -1194,7 +1224,7 @@ private fun PaymentMethodAndCashControls(
                         text = CurrencyFormatter.formatRupiah(if (kurang > 0L) kurang else uiState.kembalian),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 22.sp,
+                        fontSize = if (isCompact) 17.sp else 22.sp,
                         color = if (kurang > 0L) TerracottaRed else EmeraldPrimary
                     )
                 }
@@ -1206,16 +1236,18 @@ private fun PaymentMethodAndCashControls(
                 qrisStaticPayload = uiState.pengaturanToko.qrisStaticPayload,
                 qrisPath = uiState.pengaturanToko.qrisImagePath,
                 amountToShow = uiState.totalBayar,
-                onZoomClick = onOpenQrisZoom
+                onZoomClick = onOpenQrisZoom,
+                isCompact = isCompact
             )
         }
 
         PaymentMethod.SPLIT -> {
             val focusManager = LocalFocusManager.current
             val isSplitValid = uiState.isPaymentValid
-            OutlinedTextField(
+            QiloCompactTextField(
                 value = uiState.nominalTunaiSplitInput,
                 onValueChange = viewModel::onNominalTunaiSplitChange,
+                isCompact = isCompact,
                 label = { Text("Nominal Dibayar Tunai (Rp)") },
                 placeholder = { Text("Masukkan porsi tunai") },
                 prefix = {
@@ -1223,17 +1255,18 @@ private fun PaymentMethodAndCashControls(
                         text = "Rp ",
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
+                        fontSize = if (isCompact) 14.sp else 16.sp,
                         color = EmeraldPrimary
                     )
                 },
                 textStyle = TextStyle(
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
+                    fontSize = if (isCompact) 16.sp else 20.sp,
                     color = InkDark
                 ),
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = SubtleGrayBg,
                     unfocusedContainerColor = SubtleGrayBg,
@@ -1270,13 +1303,13 @@ private fun PaymentMethodAndCashControls(
             if (quickSplits.isNotEmpty()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
                 ) {
                     quickSplits.forEach { (label, amount) ->
                         val isSelected = uiState.nominalTunaiSplitParsed == amount
                         Surface(
                             onClick = { viewModel.onNominalTunaiSplitChange(amount.toString()) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
                             color = if (isSelected) MintContainer else NeutralChipSurface,
                             border = BorderStroke(
                                 width = if (isSelected) 1.5.dp else 1.dp,
@@ -1284,7 +1317,7 @@ private fun PaymentMethodAndCashControls(
                             ),
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 44.dp)
+                                .heightIn(min = if (isCompact) 34.dp else 44.dp)
                         ) {
                             Box(
                                 contentAlignment = Alignment.Center,
@@ -1292,7 +1325,7 @@ private fun PaymentMethodAndCashControls(
                             ) {
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = if (isCompact) 10.5.sp else 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSelected) EmeraldDeep else InkDark,
                                     maxLines = 1,
@@ -1306,7 +1339,7 @@ private fun PaymentMethodAndCashControls(
 
             Surface(
                 color = if (isSplitValid) MintContainer else TerracottaContainer,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
                 border = BorderStroke(
                     1.dp,
                     if (isSplitValid) EmeraldPrimary.copy(alpha = 0.45f) else TerracottaRed.copy(alpha = 0.4f)
@@ -1316,8 +1349,8 @@ private fun PaymentMethodAndCashControls(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(if (isCompact) 10.dp else 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1326,7 +1359,7 @@ private fun PaymentMethodAndCashControls(
                     ) {
                         Text(
                             text = "Sisa via QRIS",
-                            style = MaterialTheme.typography.titleMedium,
+                            fontSize = if (isCompact) 13.5.sp else 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (isSplitValid) EmeraldDeep else TerracottaRed
                         )
@@ -1334,7 +1367,7 @@ private fun PaymentMethodAndCashControls(
                             text = CurrencyFormatter.formatRupiah(uiState.nominalQrisSplit),
                             fontFamily = JetBrainsMonoFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 21.sp,
+                            fontSize = if (isCompact) 17.sp else 21.sp,
                             color = if (isSplitValid) EmeraldPrimary else TerracottaRed
                         )
                     }
@@ -1345,7 +1378,7 @@ private fun PaymentMethodAndCashControls(
                             } else {
                                 "Nominal tunai harus antara Rp 1 dan kurang dari ${CurrencyFormatter.formatRupiah(uiState.totalBayar)}."
                             },
-                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = if (isCompact) 10.5.sp else 11.sp,
                             color = TerracottaRed,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -1357,7 +1390,8 @@ private fun PaymentMethodAndCashControls(
                 qrisStaticPayload = uiState.pengaturanToko.qrisStaticPayload,
                 qrisPath = uiState.pengaturanToko.qrisImagePath,
                 amountToShow = uiState.nominalQrisSplit,
-                onZoomClick = onOpenQrisZoom
+                onZoomClick = onOpenQrisZoom,
+                isCompact = isCompact
             )
         }
     }
@@ -1382,7 +1416,8 @@ private fun StoreQrisPreviewCard(
     qrisStaticPayload: String,
     qrisPath: String,
     amountToShow: Long,
-    onZoomClick: (ZoomedQrisData) -> Unit
+    onZoomClick: (ZoomedQrisData) -> Unit,
+    isCompact: Boolean = false
 ) {
     val staticFileBitmap: ImageBitmap? = remember(qrisPath) {
         if (qrisPath.isBlank()) {
@@ -1451,7 +1486,7 @@ private fun StoreQrisPreviewCard(
                 )
             },
             color = CanvasWhite,
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(if (isCompact) 13.dp else 16.dp),
             border = BorderStroke(
                 width = 1.dp,
                 color = if (qrisState.isDynamic) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
@@ -1463,9 +1498,9 @@ private fun StoreQrisPreviewCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(if (isCompact) 10.dp else 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1479,7 +1514,7 @@ private fun StoreQrisPreviewCard(
                         ) {
                             Text(
                                 text = if (qrisState.isDynamic) "QRIS Dinamis" else "QRIS Statis Toko",
-                                style = MaterialTheme.typography.titleSmall,
+                                fontSize = if (isCompact) 13.sp else 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = InkDark
                             )
@@ -1491,10 +1526,10 @@ private fun StoreQrisPreviewCard(
                                 ) {
                                     Text(
                                         text = "Nominal Otomatis",
-                                        fontSize = 10.sp,
+                                        fontSize = if (isCompact) 9.5.sp else 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = EmeraldDeep,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -1503,7 +1538,7 @@ private fun StoreQrisPreviewCard(
                         if (!merchantLabel.isNullOrBlank()) {
                             Text(
                                 text = merchantLabel,
-                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 color = InkMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -1516,7 +1551,7 @@ private fun StoreQrisPreviewCard(
                         shape = RoundedCornerShape(50)
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = if (isCompact) 8.dp else 10.dp, vertical = 3.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -1524,11 +1559,11 @@ private fun StoreQrisPreviewCard(
                                 imageVector = Icons.Filled.ZoomIn,
                                 contentDescription = "Perbesar QRIS",
                                 tint = EmeraldDeep,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                             Text(
                                 text = "Perbesar",
-                                fontSize = 11.sp,
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDeep
                             )
@@ -1541,7 +1576,7 @@ private fun StoreQrisPreviewCard(
                         text = CurrencyFormatter.formatRupiah(amountToShow),
                         fontFamily = JetBrainsMonoFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 20.sp,
+                        fontSize = if (isCompact) 16.sp else 20.sp,
                         color = EmeraldPrimary,
                         modifier = Modifier.testTag("payment_qris_amount")
                     )
@@ -1551,9 +1586,9 @@ private fun StoreQrisPreviewCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(Color.White)
-                        .padding(10.dp),
+                        .padding(if (isCompact) 6.dp else 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
@@ -1566,7 +1601,10 @@ private fun StoreQrisPreviewCard(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 180.dp, max = 230.dp)
+                            .heightIn(
+                                min = if (isCompact) 120.dp else 180.dp,
+                                max = if (isCompact) 160.dp else 230.dp
+                            )
                     )
                 }
 
@@ -1591,7 +1629,7 @@ private fun StoreQrisPreviewCard(
                     } else {
                         "QRIS statis: pelanggan perlu input nominal ${CurrencyFormatter.formatRupiah(amountToShow)} secara manual • Ketuk untuk memperbesar"
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = if (isCompact) 10.sp else 11.sp,
                     color = InkMuted,
                     textAlign = TextAlign.Center
                 )
@@ -1761,7 +1799,8 @@ private fun QrisFullscreenOverlay(
 @Composable
 private fun ConfirmPaymentButton(
     uiState: KasirUiState,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    isCompact: Boolean = false
 ) {
     Button(
         onClick = onClick,
@@ -1772,21 +1811,26 @@ private fun ConfirmPaymentButton(
             disabledContainerColor = EmeraldPrimary.copy(alpha = 0.45f),
             disabledContentColor = Color.White.copy(alpha = 0.85f)
         ),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(if (isCompact) 11.dp else 14.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(if (isCompact) 42.dp else 54.dp)
             .testTag("confirm_payment_button")
     ) {
-        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(22.dp))
-        Spacer(modifier = Modifier.width(8.dp))
+        Icon(
+            Icons.Filled.CheckCircle,
+            contentDescription = null,
+            modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
+        )
+        Spacer(modifier = Modifier.width(if (isCompact) 6.dp else 8.dp))
         Text(
             text = if (uiState.isProcessingCheckout) {
                 "Memproses Transaksi..."
             } else {
                 "BAYAR SEKARANG • ${CurrencyFormatter.formatRupiah(uiState.totalBayar)}"
             },
-            style = MaterialTheme.typography.titleSmall,
+            fontSize = if (isCompact) 13.sp else 14.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
