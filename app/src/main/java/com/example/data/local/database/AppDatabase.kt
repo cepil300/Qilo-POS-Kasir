@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 25,
+    version = 26,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -106,6 +106,50 @@ abstract class AppDatabase : RoomDatabase() {
                 kategoriDao().insertKategori(Kategori(nama = "Kopi", urutan = 0, updatedAt = now))
                 kategoriDao().insertKategori(Kategori(nama = "Non-Kopi", urutan = 1, updatedAt = now))
                 kategoriDao().insertKategori(Kategori(nama = "Makanan", urutan = 2, updatedAt = now))
+            }
+        }
+    }
+
+    suspend fun clearForAccountSwitch() {
+        withContext(Dispatchers.IO) {
+            withTransaction {
+                val previousPengaturan = pengaturanDao().getPengaturanOnce()
+                val cleanPengaturan = if (previousPengaturan != null) {
+                    PengaturanToko(
+                        defaultPrinterName = previousPengaturan.defaultPrinterName,
+                        defaultPrinterAddress = previousPengaturan.defaultPrinterAddress,
+                        defaultKasirGrid = previousPengaturan.defaultKasirGrid,
+                        notifStokMenipis = previousPengaturan.notifStokMenipis,
+                        persenStokMenipis = previousPengaturan.persenStokMenipis,
+                        themeMode = previousPengaturan.themeMode,
+                        accentTheme = previousPengaturan.accentTheme,
+                        backupFolderUri = previousPengaturan.backupFolderUri,
+                        backupFolderLabel = previousPengaturan.backupFolderLabel,
+                        userId = "",
+                        userEmail = "",
+                        username = "",
+                        lastSyncTime = 0L,
+                        updatedAt = 0L
+                    )
+                } else {
+                    PengaturanToko(updatedAt = 0L)
+                }
+
+                transaksiDao().clearAllTransaksiData()
+                shiftDao().deleteAllShifts()
+                menuDao().deleteAllMenuAddOnRefs()
+                menuDao().deleteAllResepMenu()
+                menuDao().deleteAllResepAddOn()
+                menuDao().deleteAllMenus()
+                menuDao().deleteAllAddOns()
+                bahanBakuDao().deleteAllBahan()
+                kategoriDao().deleteAllKategori()
+                karyawanDao().deleteAllKaryawan()
+
+                pengaturanDao().upsertPengaturan(cleanPengaturan)
+                kategoriDao().insertKategori(Kategori(nama = "Kopi", urutan = 0, updatedAt = 0L))
+                kategoriDao().insertKategori(Kategori(nama = "Non-Kopi", urutan = 1, updatedAt = 0L))
+                kategoriDao().insertKategori(Kategori(nama = "Makanan", urutan = 2, updatedAt = 0L))
             }
         }
     }
@@ -583,6 +627,17 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        internal val MIGRATION_25_26 = object : Migration(25, 26) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE bahan_baku ADD COLUMN pakaiKemasan INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE bahan_baku ADD COLUMN namaKemasan TEXT NOT NULL DEFAULT 'Kemasan'")
+                db.execSQL("ALTER TABLE bahan_baku ADD COLUMN isiPerKemasan REAL NOT NULL DEFAULT 1.0")
+                db.execSQL("ALTER TABLE log_stok ADD COLUMN qtyKemasan REAL")
+                db.execSQL("ALTER TABLE log_stok ADD COLUMN isiPerKemasan REAL")
+                db.execSQL("ALTER TABLE log_stok ADD COLUMN catatan TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -614,7 +669,8 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_21_22,
                         MIGRATION_22_23,
                         MIGRATION_23_24,
-                        MIGRATION_24_25
+                        MIGRATION_24_25,
+                        MIGRATION_25_26
                     )
                     .fallbackToDestructiveMigration(true)
                     .fallbackToDestructiveMigrationOnDowngrade(true)

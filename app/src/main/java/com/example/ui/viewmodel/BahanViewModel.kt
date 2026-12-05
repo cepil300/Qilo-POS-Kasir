@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,6 +32,10 @@ data class BahanUiState(
     val namaInput: String = "",
     val satuanInput: String = "gram",
     val jumlahStokInput: String = "",
+    val pakaiKemasanInput: Boolean = false,
+    val namaKemasanInput: String = "Kemasan",
+    val isiPerKemasanInput: String = "",
+    val qtyKemasanInput: String = "",
     val totalHargaBeliInput: String = "",
     val batasMinimumInput: String = "",
     val searchQuery: String = "",
@@ -56,8 +62,32 @@ data class BahanUiState(
     val totalLowStockCount: Int
         get() = lowBahanCount + lowProdukJadiCount
 
-    val jumlahParsed: Double
+    val isiPerKemasanParsed: Double
+        get() = if (pakaiKemasanInput) {
+            isiPerKemasanInput.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+        } else {
+            1.0
+        }
+
+    val qtyKemasanParsed: Double
+        get() = if (pakaiKemasanInput) {
+            qtyKemasanInput.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+        } else {
+            0.0
+        }
+
+    val jumlahLangsungParsed: Double
         get() = jumlahStokInput.toDoubleOrNull() ?: 0.0
+
+    val totalStokMasukParsed: Double
+        get() = if (pakaiKemasanInput) {
+            qtyKemasanParsed * isiPerKemasanParsed
+        } else {
+            jumlahLangsungParsed
+        }
+
+    val jumlahParsed: Double
+        get() = totalStokMasukParsed
 
     val totalHargaParsed: Double
         get() = totalHargaBeliInput.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
@@ -65,24 +95,34 @@ data class BahanUiState(
     val batasMinimumParsed: Double?
         get() = batasMinimumInput.toDoubleOrNull()?.coerceAtLeast(0.0)
 
+    val previewModalMasukPerSatuan: Double
+        get() = if (totalStokMasukParsed > 0.0) {
+            totalHargaParsed / totalStokMasukParsed
+        } else {
+            0.0
+        }
+
     val previewStokBaru: Double
-        get() = (matchedExisting?.stok ?: 0.0) + jumlahParsed
+        get() = (matchedExisting?.stok ?: 0.0) + totalStokMasukParsed
 
     val previewBatasMinimumBaru: Double
         get() = batasMinimumParsed ?: matchedExisting?.batasMinimum ?: 0.0
 
     val previewModalBaru: Double
         get() {
-            if (jumlahParsed <= 0.0) return matchedExisting?.hargaModalPerSatuan ?: 0.0
+            val totalMasuk = totalStokMasukParsed
+            if (totalMasuk <= 0.0) return matchedExisting?.hargaModalPerSatuan ?: 0.0
             val existing = matchedExisting
             return if (existing == null) {
-                totalHargaParsed / jumlahParsed
+                totalHargaParsed / totalMasuk
             } else {
-                val stokLamaPositif = existing.stok.coerceAtLeast(0.0)
-                val totalBasis = stokLamaPositif + jumlahParsed
+                val stokLamaEfektif = maxOf(0.0, existing.stok)
+                val totalBasis = stokLamaEfektif + totalMasuk
                 if (totalBasis > 0.0) {
-                    ((stokLamaPositif * existing.hargaModalPerSatuan) + totalHargaParsed) / totalBasis
-                } else existing.hargaModalPerSatuan
+                    ((stokLamaEfektif * existing.hargaModalPerSatuan) + totalHargaParsed) / totalBasis
+                } else {
+                    existing.hargaModalPerSatuan
+                }
             }
         }
 }
@@ -92,6 +132,10 @@ private data class BahanDraft(
     val namaInput: String = "",
     val satuanInput: String = "gram",
     val jumlahStokInput: String = "",
+    val pakaiKemasanInput: Boolean = false,
+    val namaKemasanInput: String = "Kemasan",
+    val isiPerKemasanInput: String = "",
+    val qtyKemasanInput: String = "",
     val totalHargaBeliInput: String = "",
     val batasMinimumInput: String = "",
     val lastMatchedBahanId: Long? = null,
@@ -103,6 +147,22 @@ private data class BahanDraft(
 class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     private val draft = MutableStateFlow(BahanDraft())
+
+    init {
+        viewModelScope.launch {
+            var lastSeenUserId: String? = null
+            repository.pengaturanToko
+                .map { it.userId.trim() }
+                .distinctUntilChanged()
+                .collect { newUserId ->
+                    val prev = lastSeenUserId
+                    lastSeenUserId = newUserId
+                    if (prev != null && !prev.equals(newUserId, ignoreCase = true)) {
+                        draft.value = BahanDraft()
+                    }
+                }
+        }
+    }
 
     val uiState: StateFlow<BahanUiState> = combine(
         repository.allBahan,
@@ -147,6 +207,14 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             namaInput = d.namaInput,
             satuanInput = matched?.satuan ?: d.satuanInput,
             jumlahStokInput = d.jumlahStokInput,
+            pakaiKemasanInput = d.pakaiKemasanInput,
+            namaKemasanInput = d.namaKemasanInput,
+            isiPerKemasanInput = if (matched != null && matched.pakaiKemasan && matched.isiPerKemasan > 0.0) {
+                formatQtyInput(matched.isiPerKemasan)
+            } else {
+                d.isiPerKemasanInput
+            },
+            qtyKemasanInput = d.qtyKemasanInput,
             totalHargaBeliInput = d.totalHargaBeliInput,
             batasMinimumInput = d.batasMinimumInput,
             searchQuery = d.searchQuery,
@@ -182,11 +250,23 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                 matched != null && matched.id != current.lastMatchedBahanId -> current.copy(
                     namaInput = nama,
                     batasMinimumInput = formatQtyInput(matched.batasMinimum),
+                    pakaiKemasanInput = matched.pakaiKemasan,
+                    namaKemasanInput = matched.namaKemasan.ifBlank { "Kemasan" },
+                    isiPerKemasanInput = if (matched.pakaiKemasan && matched.isiPerKemasan > 0.0) {
+                        formatQtyInput(matched.isiPerKemasan)
+                    } else {
+                        ""
+                    },
+                    qtyKemasanInput = "",
                     lastMatchedBahanId = matched.id
                 )
                 matched == null && current.lastMatchedBahanId != null -> current.copy(
                     namaInput = nama,
                     batasMinimumInput = "",
+                    pakaiKemasanInput = false,
+                    namaKemasanInput = "Kemasan",
+                    isiPerKemasanInput = "",
+                    qtyKemasanInput = "",
                     lastMatchedBahanId = null
                 )
                 else -> current.copy(namaInput = nama)
@@ -200,6 +280,14 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                 namaInput = bahan.nama,
                 satuanInput = bahan.satuan,
                 batasMinimumInput = formatQtyInput(bahan.batasMinimum),
+                pakaiKemasanInput = bahan.pakaiKemasan,
+                namaKemasanInput = bahan.namaKemasan.ifBlank { "Kemasan" },
+                isiPerKemasanInput = if (bahan.pakaiKemasan && bahan.isiPerKemasan > 0.0) {
+                    formatQtyInput(bahan.isiPerKemasan)
+                } else {
+                    ""
+                },
+                qtyKemasanInput = "",
                 lastMatchedBahanId = bahan.id
             )
         }
@@ -209,8 +297,33 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         draft.update { it.copy(satuanInput = satuan) }
     }
 
+    fun onTogglePakaiKemasan(pakaiKemasan: Boolean) {
+        draft.update { current ->
+            current.copy(
+                pakaiKemasanInput = pakaiKemasan,
+                namaKemasanInput = if (pakaiKemasan) current.namaKemasanInput.ifBlank { "Kemasan" } else current.namaKemasanInput
+            )
+        }
+    }
+
+    fun onNamaKemasanChange(value: String) {
+        draft.update { it.copy(namaKemasanInput = value) }
+    }
+
+    fun onIsiPerKemasanChange(value: String) {
+        val matched = uiState.value.matchedExisting
+        if (matched != null && matched.pakaiKemasan && matched.isiPerKemasan > 0.0) {
+            return
+        }
+        draft.update { it.copy(isiPerKemasanInput = sanitizeDecimalInput(value)) }
+    }
+
+    fun onQtyKemasanChange(value: String) {
+        draft.update { it.copy(qtyKemasanInput = sanitizeDecimalInput(value)) }
+    }
+
     fun onJumlahStokChange(value: String) {
-        draft.update { it.copy(jumlahStokInput = value.filter { ch -> ch.isDigit() || ch == '.' }) }
+        draft.update { it.copy(jumlahStokInput = sanitizeDecimalInput(value)) }
     }
 
     fun onTotalHargaBeliChange(value: String) {
@@ -218,7 +331,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onBatasMinimumChange(value: String) {
-        draft.update { it.copy(batasMinimumInput = value.filter { ch -> ch.isDigit() || ch == '.' }) }
+        draft.update { it.copy(batasMinimumInput = sanitizeDecimalInput(value)) }
     }
 
     fun onSearchQueryChange(query: String) {
@@ -244,7 +357,18 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             draft.update { it.copy(feedbackMessage = "Nama bahan baku wajib diisi.") }
             return
         }
-        if (state.jumlahParsed <= 0.0) {
+        if (state.pakaiKemasanInput) {
+            if (state.isiPerKemasanParsed <= 0.0) {
+                draft.update { it.copy(feedbackMessage = "Isi per kemasan harus lebih dari 0.") }
+                return
+            }
+            if (state.qtyKemasanParsed <= 0.0) {
+                draft.update { it.copy(feedbackMessage = "Qty beli kemasan harus lebih dari 0.") }
+                return
+            }
+        }
+        val totalStokMasuk = state.totalStokMasukParsed
+        if (totalStokMasuk <= 0.0) {
             draft.update { it.copy(feedbackMessage = "Jumlah stok harus lebih dari 0.") }
             return
         }
@@ -254,19 +378,31 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
 
         val isRestock = state.matchedExisting != null
+        val cleanNamaKemasan = state.namaKemasanInput.trim().ifBlank { "Kemasan" }
+        val isiKemasan = if (state.pakaiKemasanInput) state.isiPerKemasanParsed else 1.0
+        val qtyKemasan = if (state.pakaiKemasanInput) state.qtyKemasanParsed else null
+
         viewModelScope.launch {
             try {
                 repository.tambahAtauRestockBahan(
                     nama = nama,
                     satuan = state.satuanInput,
-                    jumlahStok = state.jumlahParsed,
+                    jumlahStok = totalStokMasuk,
                     totalHargaBeli = state.totalHargaParsed,
-                    batasMinimum = state.batasMinimumParsed
+                    batasMinimum = state.batasMinimumParsed,
+                    pakaiKemasan = state.pakaiKemasanInput,
+                    namaKemasan = cleanNamaKemasan,
+                    isiPerKemasan = isiKemasan,
+                    qtyKemasan = qtyKemasan
                 )
                 draft.update {
                     it.copy(
                         namaInput = "",
                         jumlahStokInput = "",
+                        pakaiKemasanInput = false,
+                        namaKemasanInput = "Kemasan",
+                        isiPerKemasanInput = "",
+                        qtyKemasanInput = "",
                         totalHargaBeliInput = "",
                         batasMinimumInput = "",
                         lastMatchedBahanId = null,
@@ -287,7 +423,12 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         bahan: BahanBaku,
         jumlahTambah: Double,
         totalHargaBeli: Double,
-        batasMinimum: Double? = null
+        batasMinimum: Double? = null,
+        pakaiKemasanInput: Boolean? = null,
+        namaKemasanInput: String? = null,
+        isiPerKemasanInput: Double? = null,
+        qtyKemasan: Double? = null,
+        catatan: String? = null
     ) {
         if (uiState.value.isKaryawanMode) {
             draft.update { it.copy(feedbackMessage = "Mode Karyawan tidak diizinkan melakukan restock.") }
@@ -299,7 +440,17 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
         viewModelScope.launch {
             try {
-                repository.restockBahanById(bahan.id, jumlahTambah, totalHargaBeli, batasMinimum)
+                repository.restockBahanById(
+                    bahanId = bahan.id,
+                    jumlahTambah = jumlahTambah,
+                    totalHargaBeli = totalHargaBeli,
+                    batasMinimum = batasMinimum,
+                    pakaiKemasanInput = pakaiKemasanInput,
+                    namaKemasanInput = namaKemasanInput,
+                    isiPerKemasanInput = isiPerKemasanInput,
+                    qtyKemasan = qtyKemasan,
+                    catatan = catatan
+                )
                 draft.update {
                     it.copy(feedbackMessage = "Restock '${bahan.nama}' berhasil (+$jumlahTambah ${bahan.satuan}).")
                 }
@@ -343,7 +494,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         satuan: String,
         stok: Double,
         hargaModalPerSatuan: Double,
-        batasMinimum: Double
+        batasMinimum: Double,
+        pakaiKemasan: Boolean = bahan.pakaiKemasan,
+        namaKemasan: String = bahan.namaKemasan,
+        isiPerKemasan: Double = bahan.isiPerKemasan
     ) {
         val state = uiState.value
         if (state.isKaryawanMode) {
@@ -359,6 +513,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             draft.update { it.copy(feedbackMessage = "Modal dan batas minimum tidak boleh negatif.") }
             return
         }
+        if (pakaiKemasan && (isiPerKemasan.isNaN() || isiPerKemasan.isInfinite() || isiPerKemasan <= 0.0)) {
+            draft.update { it.copy(feedbackMessage = "Isi per kemasan harus lebih dari 0.") }
+            return
+        }
         val duplicate = state.allBahan.any {
             it.id != bahan.id && it.nama.trim().equals(cleanNama, ignoreCase = true)
         }
@@ -366,6 +524,8 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             draft.update { it.copy(feedbackMessage = "Nama bahan '$cleanNama' sudah digunakan.") }
             return
         }
+        val cleanNamaKemasan = namaKemasan.trim().ifBlank { "Kemasan" }
+        val resolvedIsi = if (pakaiKemasan) isiPerKemasan else 1.0
         viewModelScope.launch {
             try {
                 repository.updateBahan(
@@ -375,6 +535,9 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                         stok = stok,
                         hargaModalPerSatuan = hargaModalPerSatuan,
                         batasMinimum = batasMinimum,
+                        pakaiKemasan = pakaiKemasan,
+                        namaKemasan = cleanNamaKemasan,
+                        isiPerKemasan = resolvedIsi,
                         updatedAt = System.currentTimeMillis()
                     )
                 )
@@ -496,5 +659,20 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     private fun formatQtyInput(value: Double): String {
         return if (value % 1.0 == 0.0) value.toLong().toString() else value.toString()
+    }
+
+    private fun sanitizeDecimalInput(raw: String): String {
+        var hasDot = false
+        return buildString {
+            raw.forEach { ch ->
+                val normalized = if (ch == ',') '.' else ch
+                if (normalized.isDigit()) {
+                    append(normalized)
+                } else if (normalized == '.' && !hasDot) {
+                    hasDot = true
+                    append('.')
+                }
+            }
+        }
     }
 }

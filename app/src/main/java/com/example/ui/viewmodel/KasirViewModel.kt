@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -206,6 +208,22 @@ private data class KasirCatalogSnapshot(
 class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
     private val draftState = MutableStateFlow(KasirDraftState())
+
+    init {
+        viewModelScope.launch {
+            var lastSeenUserId: String? = null
+            repository.pengaturanToko
+                .map { it.userId.trim() }
+                .distinctUntilChanged()
+                .collect { newUserId ->
+                    val prev = lastSeenUserId
+                    lastSeenUserId = newUserId
+                    if (prev != null && !prev.equals(newUserId, ignoreCase = true)) {
+                        draftState.value = KasirDraftState()
+                    }
+                }
+        }
+    }
 
     private val catalogFlow = combine(
         repository.allMenuWithResep,

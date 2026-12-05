@@ -24,22 +24,73 @@ internal object BahanBakuDaoTxHelper {
         satuan: String,
         jumlahStokBaru: Double,
         totalHargaBeliBaru: Double,
-        batasMinimum: Double?
+        batasMinimum: Double?,
+        pakaiKemasan: Boolean = false,
+        namaKemasan: String = "Kemasan",
+        isiPerKemasan: Double = 1.0,
+        qtyKemasan: Double? = null,
+        catatan: String? = null
     ): BahanBaku {
         validateRestockInput(jumlahStokBaru, totalHargaBeliBaru)
         val cleanNama = nama.trim()
         val existing = dao.getBahanByNamaIgnoreCase(cleanNama)
         val now = System.currentTimeMillis()
+        val cleanNamaKemasan = namaKemasan.trim().ifBlank { "Kemasan" }
+        val safeIsiPerKemasan = if (pakaiKemasan && isiPerKemasan > 0.0) isiPerKemasan else 1.0
 
         return if (existing == null) {
-            val newBahan = buildNewBahan(cleanNama, satuan, jumlahStokBaru, totalHargaBeliBaru, batasMinimum, now)
+            val resolvedQtyKemasan = if (pakaiKemasan) {
+                qtyKemasan?.takeIf { it > 0.0 } ?: (jumlahStokBaru / safeIsiPerKemasan)
+            } else {
+                null
+            }
+            val resolvedIsiLog = if (pakaiKemasan) safeIsiPerKemasan else null
+            val resolvedCatatan = catatan?.trim()?.takeIf { it.isNotBlank() }
+                ?: if (pakaiKemasan && resolvedQtyKemasan != null) {
+                    "Input awal ${formatPackagingNumber(resolvedQtyKemasan)} $cleanNamaKemasan (@ ${formatPackagingNumber(safeIsiPerKemasan)} $satuan)"
+                } else {
+                    "Input awal ${formatPackagingNumber(jumlahStokBaru)} $satuan"
+                }
+            val newBahan = buildNewBahan(
+                cleanNama = cleanNama,
+                satuan = satuan,
+                jumlahStokBaru = jumlahStokBaru,
+                totalHargaBeliBaru = totalHargaBeliBaru,
+                batasMinimum = batasMinimum,
+                pakaiKemasan = pakaiKemasan,
+                namaKemasan = cleanNamaKemasan,
+                isiPerKemasan = safeIsiPerKemasan,
+                now = now
+            )
             val id = dao.insertBahan(newBahan)
             dao.insertLogStok(
-                buildInputStokLog(id, cleanNama, satuan, jumlahStokBaru, totalHargaBeliBaru, now)
+                buildInputStokLog(
+                    id = id,
+                    cleanNama = cleanNama,
+                    satuan = satuan,
+                    jumlahStokBaru = jumlahStokBaru,
+                    totalHargaBeliBaru = totalHargaBeliBaru,
+                    qtyKemasan = resolvedQtyKemasan,
+                    isiPerKemasan = resolvedIsiLog,
+                    catatan = resolvedCatatan,
+                    now = now
+                )
             )
             newBahan.copy(id = id)
         } else {
-            val plan = buildRestockPlan(existing, jumlahStokBaru, totalHargaBeliBaru, batasMinimum, now)
+            val plan = buildRestockPlan(
+                existing = existing,
+                jumlahTambah = jumlahStokBaru,
+                totalHargaBeliBaru = totalHargaBeliBaru,
+                batasMinimum = batasMinimum,
+                pakaiKemasanInput = pakaiKemasan,
+                namaKemasanInput = cleanNamaKemasan,
+                isiPerKemasanInput = safeIsiPerKemasan,
+                qtyKemasan = qtyKemasan,
+                catatan = catatan,
+                updateMasterPackagingConfig = pakaiKemasan,
+                now = now
+            )
             dao.updateBahan(plan.bahan)
             dao.insertLogStok(plan.logStok)
             plan.bahan
@@ -51,7 +102,12 @@ internal object BahanBakuDaoTxHelper {
         bahanId: Long,
         jumlahTambah: Double,
         totalHargaBeliBaru: Double,
-        batasMinimum: Double?
+        batasMinimum: Double?,
+        pakaiKemasanInput: Boolean? = null,
+        namaKemasanInput: String? = null,
+        isiPerKemasanInput: Double? = null,
+        qtyKemasan: Double? = null,
+        catatan: String? = null
     ): BahanBaku {
         validateRestockByIdInput(jumlahTambah, totalHargaBeliBaru)
         val existing = dao.getBahanById(bahanId)
@@ -61,6 +117,12 @@ internal object BahanBakuDaoTxHelper {
             jumlahTambah = jumlahTambah,
             totalHargaBeliBaru = totalHargaBeliBaru,
             batasMinimum = batasMinimum,
+            pakaiKemasanInput = pakaiKemasanInput,
+            namaKemasanInput = namaKemasanInput,
+            isiPerKemasanInput = isiPerKemasanInput,
+            qtyKemasan = qtyKemasan,
+            catatan = catatan,
+            updateMasterPackagingConfig = (pakaiKemasanInput == true),
             now = System.currentTimeMillis()
         )
         dao.updateBahan(plan.bahan)
@@ -115,6 +177,9 @@ internal object BahanBakuDaoTxHelper {
         jumlahStokBaru: Double,
         totalHargaBeliBaru: Double,
         batasMinimum: Double?,
+        pakaiKemasan: Boolean,
+        namaKemasan: String,
+        isiPerKemasan: Double,
         now: Long
     ): BahanBaku {
         val modalPerSatuan = totalHargaBeliBaru / jumlahStokBaru
@@ -125,6 +190,9 @@ internal object BahanBakuDaoTxHelper {
             stok = jumlahStokBaru,
             hargaModalPerSatuan = modalPerSatuan,
             batasMinimum = batasMenipis,
+            pakaiKemasan = pakaiKemasan,
+            namaKemasan = namaKemasan.trim().ifBlank { "Kemasan" },
+            isiPerKemasan = if (pakaiKemasan && isiPerKemasan > 0.0) isiPerKemasan else 1.0,
             updatedAt = now
         )
     }
@@ -135,6 +203,9 @@ internal object BahanBakuDaoTxHelper {
         satuan: String,
         jumlahStokBaru: Double,
         totalHargaBeliBaru: Double,
+        qtyKemasan: Double?,
+        isiPerKemasan: Double?,
+        catatan: String,
         now: Long
     ): LogStok = LogStok(
         itemId = id,
@@ -146,6 +217,9 @@ internal object BahanBakuDaoTxHelper {
         stokSebelum = 0.0,
         stokSesudah = jumlahStokBaru,
         totalHargaBeli = totalHargaBeliBaru.roundToLong(),
+        qtyKemasan = qtyKemasan,
+        isiPerKemasan = isiPerKemasan,
+        catatan = catatan,
         waktu = now
     )
 
@@ -154,37 +228,78 @@ internal object BahanBakuDaoTxHelper {
         jumlahTambah: Double,
         totalHargaBeliBaru: Double,
         batasMinimum: Double?,
+        pakaiKemasanInput: Boolean?,
+        namaKemasanInput: String?,
+        isiPerKemasanInput: Double?,
+        qtyKemasan: Double?,
+        catatan: String?,
+        updateMasterPackagingConfig: Boolean,
         now: Long
     ): BahanSavePlan {
         val stokSebelum = existing.stok
         val totalStokBaru = stokSebelum + jumlahTambah
-        val stokLamaPositif = stokSebelum.coerceAtLeast(0.0)
-        val totalBasisModal = stokLamaPositif + jumlahTambah
-        val weightedAverageCost = if (totalBasisModal > 0.0) {
-            ((stokLamaPositif * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalBasisModal
+        val stokLamaEfektif = maxOf(0.0, stokSebelum)
+        val totalBasisModal = stokLamaEfektif + jumlahTambah
+        val weightedAverageCost = if (jumlahTambah > 0.0 && totalBasisModal > 0.0) {
+            ((stokLamaEfektif * existing.hargaModalPerSatuan) + totalHargaBeliBaru) / totalBasisModal
         } else {
             existing.hargaModalPerSatuan
         }
         val batasMenipisBaru = (batasMinimum ?: existing.batasMinimum).coerceAtLeast(0.0)
+
+        val usePkg = pakaiKemasanInput ?: existing.pakaiKemasan
+        val resolvedNamaKemasan = (namaKemasanInput ?: existing.namaKemasan).trim().ifBlank { "Kemasan" }
+        val resolvedIsi = if (usePkg) {
+            (isiPerKemasanInput ?: existing.isiPerKemasan).takeIf { it > 0.0 } ?: 1.0
+        } else {
+            1.0
+        }
+        val logQtyKemasan = if (usePkg) {
+            qtyKemasan?.takeIf { it > 0.0 } ?: (jumlahTambah / resolvedIsi)
+        } else {
+            null
+        }
+        val logIsiKemasan = if (usePkg) resolvedIsi else null
+        val resolvedCatatan = catatan?.trim()?.takeIf { it.isNotBlank() }
+            ?: if (usePkg && logQtyKemasan != null) {
+                "Kulakan ${formatPackagingNumber(logQtyKemasan)} $resolvedNamaKemasan (@ ${formatPackagingNumber(resolvedIsi)} ${existing.satuan})"
+            } else {
+                "Kulakan ${formatPackagingNumber(jumlahTambah)} ${existing.satuan}"
+            }
+
         val updated = existing.copy(
             stok = totalStokBaru,
             hargaModalPerSatuan = weightedAverageCost,
             batasMinimum = batasMenipisBaru,
+            pakaiKemasan = if (updateMasterPackagingConfig && pakaiKemasanInput == true) true else existing.pakaiKemasan,
+            namaKemasan = if (updateMasterPackagingConfig && pakaiKemasanInput == true) resolvedNamaKemasan else existing.namaKemasan,
+            isiPerKemasan = if (updateMasterPackagingConfig && pakaiKemasanInput == true) resolvedIsi else existing.isiPerKemasan,
             updatedAt = now
         )
         val log = LogStok(
             itemId = existing.id,
             namaItem = existing.nama,
             satuan = existing.satuan,
-            tipeAksi = "RESTOCK",
+            tipeAksi = "KULAKAN",
             kategoriItem = "Bahan Baku",
             jumlahTambah = jumlahTambah,
             stokSebelum = stokSebelum,
             stokSesudah = totalStokBaru,
             totalHargaBeli = totalHargaBeliBaru.roundToLong(),
+            qtyKemasan = logQtyKemasan,
+            isiPerKemasan = logIsiKemasan,
+            catatan = resolvedCatatan,
             waktu = now
         )
         return BahanSavePlan(bahan = updated, logStok = log)
+    }
+
+    internal fun formatPackagingNumber(value: Double): String {
+        return if (abs(value - value.roundToLong().toDouble()) < 1e-6) {
+            value.roundToLong().toString()
+        } else {
+            String.format(java.util.Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+        }
     }
 
     private fun buildWasteBahanPlan(

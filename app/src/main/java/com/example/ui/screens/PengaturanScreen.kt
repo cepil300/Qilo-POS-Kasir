@@ -1979,7 +1979,7 @@ private fun CloudSyncPanel(
             containerColor = CanvasWhite,
             title = { Text("Logout Akun Toko?", fontWeight = FontWeight.Bold) },
             text = {
-                Text("Anda akan keluar dari sesi akun ${p.userEmail}. Data transaksi di perangkat tetap aman dan akan kembali disinkronkan saat login ulang.")
+                Text("Anda akan keluar dari sesi akun ${p.userEmail}. Data yang belum tersinkron akan diunggah jika terhubung internet, lalu data sesi pada perangkat ini dibersihkan agar akun berikutnya tidak tercampur.")
             },
             confirmButton = {
                 Button(

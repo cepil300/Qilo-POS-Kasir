@@ -666,7 +666,7 @@ class ExampleRobolectricTest {
         val pulledBahan = repo.getAllBahanOnce()
         assertTrue(pulledBahan.any { it.nama == "Sirup Karamel Cloud" && it.stok == 1000.0 })
 
-        // Logout clears userId, userEmail, and lastSyncTime while preserving local data
+        // Logout clears userId, userEmail, lastSyncTime, and Account A local data so another account never inherits it
         repo.updateLastSyncTime(123456789L)
         assertEquals(123456789L, repo.getPengaturanOnce().lastSyncTime)
         repo.logoutCloudAccount()
@@ -674,7 +674,7 @@ class ExampleRobolectricTest {
         assertEquals("", afterLogout.userId)
         assertEquals("", afterLogout.userEmail)
         assertEquals(0L, afterLogout.lastSyncTime)
-        assertTrue(repo.getAllMenusOnce().any { it.nama == "Es Kopi Cloud" })
+        assertTrue(repo.getAllMenusOnce().isEmpty())
     }
 
     @Test

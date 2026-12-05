@@ -269,6 +269,7 @@ class MainActivity : FragmentActivity() {
             karyawanDao = database.karyawanDao(),
             shiftDao = database.shiftDao(),
             resetAllDatabaseAction = { database.resetAndReseedDatabase() },
+            clearForAccountSwitchAction = { database.clearForAccountSwitch() },
             deviceId = deviceId,
             connectivityCheck = { com.example.util.NetworkConnectivityObserver.isOnline(applicationContext) }
         )
@@ -540,21 +541,23 @@ class MainActivity : FragmentActivity() {
                         darkTheme = isDark,
                         accentTheme = accentTheme
                     ) {
-                        KopiKasirPosApp(
-                            factory = factory,
-                            repository = repository,
-                            onLockToAccountPicker = {
-                                isBerandaStatusBarVisible = false
-                                isSessionUnlocked = false
-                            },
-                            onCloudLoggedOut = {
-                                isBerandaStatusBarVisible = false
-                                isSessionUnlocked = false
-                            },
-                            onBerandaStatusBarActive = { active ->
-                                isBerandaStatusBarVisible = active
-                            }
-                        )
+                        androidx.compose.runtime.key(pengaturan.userId) {
+                            KopiKasirPosApp(
+                                factory = factory,
+                                repository = repository,
+                                onLockToAccountPicker = {
+                                    isBerandaStatusBarVisible = false
+                                    isSessionUnlocked = false
+                                },
+                                onCloudLoggedOut = {
+                                    isBerandaStatusBarVisible = false
+                                    isSessionUnlocked = false
+                                },
+                                onBerandaStatusBarActive = { active ->
+                                    isBerandaStatusBarVisible = active
+                                }
+                            )
+                        }
                     }
                 }
 

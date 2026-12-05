@@ -681,6 +681,12 @@ data class BahanBakuSyncDto(
     @SerialName("harga_modal_per_satuan") val hargaModalPerSatuan: Double = 0.0,
     @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("batas_minimum") val batasMinimum: Double = 150.0,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
+    @SerialName("pakai_kemasan") val pakaiKemasan: Boolean? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    @SerialName("nama_kemasan") val namaKemasan: String? = null,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
+    @SerialName("isi_per_kemasan") val isiPerKemasan: Double? = null,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
 )
@@ -958,6 +964,10 @@ data class LogStokSyncDto(
     @SerialName("total_harga_beli") val totalHargaBeli: Long = 0L,
     @Serializable(with = FlexibleRoundNullableLongSerializer::class)
     @SerialName("total_biaya") val totalBiaya: Long? = null,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
+    @SerialName("qty_kemasan") val qtyKemasan: Double? = null,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
+    @SerialName("isi_per_kemasan") val isiPerKemasan: Double? = null,
     @Serializable(with = FlexibleStringSerializer::class)
     val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
@@ -6948,7 +6958,7 @@ object SupabaseManager {
         updatedAt = updatedAt
     )
 
-    private fun LogStok.toSyncDto(
+    internal fun LogStok.toSyncDto(
         userId: String,
         remoteId: String
     ): LogStokSyncDto {
@@ -6972,6 +6982,9 @@ object SupabaseManager {
             stokSesudah = stokSesudah,
             totalHargaBeli = totalHargaBeli,
             totalBiaya = totalHargaBeli,
+            qtyKemasan = qtyKemasan,
+            isiPerKemasan = isiPerKemasan,
+            catatan = catatan,
             waktu = waktu
         )
     }
@@ -7063,7 +7076,7 @@ object SupabaseManager {
         )
     }
 
-    private fun BahanBaku.toSyncDto(
+    internal fun BahanBaku.toSyncDto(
         userId: String,
         remoteId: String
     ): BahanBakuSyncDto = BahanBakuSyncDto(
@@ -7076,6 +7089,9 @@ object SupabaseManager {
         hargaModalSatuan = hargaModalPerSatuan.roundToLong(),
         hargaModalPerSatuan = hargaModalPerSatuan,
         batasMinimum = batasMinimum,
+        pakaiKemasan = pakaiKemasan,
+        namaKemasan = namaKemasan.trim().ifBlank { "Kemasan" },
+        isiPerKemasan = if (pakaiKemasan && isiPerKemasan > 0.0) isiPerKemasan else 1.0,
         updatedAt = updatedAt
     )
 

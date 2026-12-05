@@ -1330,6 +1330,7 @@ private fun StockLogRowCard(
     val badgeText = when (log.tipeAksi) {
         "INPUT_STOK" -> "Input Stock"
         "OPNAME" -> "Stock Opname"
+        "KULAKAN" -> "Kulakan"
         else -> "Restock"
     }
     val badgeBg = when {
@@ -1426,6 +1427,16 @@ private fun StockLogRowCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondaryMocha
                         )
+                        if (log.catatan.isNotBlank()) {
+                            Text(
+                                text = log.catatan,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = EmeraldDeep,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 if (!isKaryawanMode && log.totalHargaBeli > 0L) {

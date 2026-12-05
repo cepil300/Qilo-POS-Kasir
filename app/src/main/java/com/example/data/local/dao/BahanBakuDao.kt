@@ -94,14 +94,24 @@ interface BahanBakuDao {
         satuan: String,
         jumlahStokBaru: Double,
         totalHargaBeliBaru: Double,
-        batasMinimum: Double? = null
+        batasMinimum: Double? = null,
+        pakaiKemasan: Boolean = false,
+        namaKemasan: String = "Kemasan",
+        isiPerKemasan: Double = 1.0,
+        qtyKemasan: Double? = null,
+        catatan: String? = null
     ): BahanBaku = BahanBakuDaoTxHelper.tambahAtauRestockBahan(
         dao = this,
         nama = nama,
         satuan = satuan,
         jumlahStokBaru = jumlahStokBaru,
         totalHargaBeliBaru = totalHargaBeliBaru,
-        batasMinimum = batasMinimum
+        batasMinimum = batasMinimum,
+        pakaiKemasan = pakaiKemasan,
+        namaKemasan = namaKemasan,
+        isiPerKemasan = isiPerKemasan,
+        qtyKemasan = qtyKemasan,
+        catatan = catatan
     )
 
     @Transaction
@@ -109,13 +119,23 @@ interface BahanBakuDao {
         bahanId: Long,
         jumlahTambah: Double,
         totalHargaBeliBaru: Double,
-        batasMinimum: Double? = null
+        batasMinimum: Double? = null,
+        pakaiKemasanInput: Boolean? = null,
+        namaKemasanInput: String? = null,
+        isiPerKemasanInput: Double? = null,
+        qtyKemasan: Double? = null,
+        catatan: String? = null
     ): BahanBaku = BahanBakuDaoTxHelper.restockById(
         dao = this,
         bahanId = bahanId,
         jumlahTambah = jumlahTambah,
         totalHargaBeliBaru = totalHargaBeliBaru,
-        batasMinimum = batasMinimum
+        batasMinimum = batasMinimum,
+        pakaiKemasanInput = pakaiKemasanInput,
+        namaKemasanInput = namaKemasanInput,
+        isiPerKemasanInput = isiPerKemasanInput,
+        qtyKemasan = qtyKemasan,
+        catatan = catatan
     )
 
     @Transaction

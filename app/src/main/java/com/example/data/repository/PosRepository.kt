@@ -106,6 +106,7 @@ class PosRepository(
     private val karyawanDao: KaryawanDao,
     private val shiftDao: ShiftDao,
     private val resetAllDatabaseAction: suspend () -> Unit = {},
+    private val clearForAccountSwitchAction: (suspend () -> Unit)? = null,
     val deviceId: String = DeviceIdentityManager.getOrCreateDeviceId(),
     private val connectivityCheck: (() -> Boolean)? = null
 ) {
@@ -218,6 +219,9 @@ class PosRepository(
     @Volatile
     private var cachedCloudUserId: String = ""
 
+    @Volatile
+    private var lastCloudUserIdMemory: String = ""
+
     private fun isCloudLinkedUserId(userId: String): Boolean {
         val clean = userId.trim()
         return clean.isNotBlank() && !clean.startsWith("local-skip")
@@ -231,6 +235,42 @@ class PosRepository(
     private fun updateCachedCloudUserId(userId: String) {
         val clean = userId.trim()
         cachedCloudUserId = if (isCloudLinkedUserId(clean)) clean else ""
+    }
+
+    private fun persistLastCloudUserId(userId: String) {
+        val clean = userId.trim()
+        val resolved = if (isCloudLinkedUserId(clean)) clean else ""
+        lastCloudUserIdMemory = resolved
+        val ctx = DeviceIdentityManager.getAppContextOrNull() ?: return
+        runCatching {
+            val prefs = ctx.getSharedPreferences(LAST_CLOUD_USER_PREFS, Context.MODE_PRIVATE).edit()
+            if (resolved.isBlank()) {
+                prefs.remove(KEY_LAST_CLOUD_USER_ID)
+            } else {
+                prefs.putString(KEY_LAST_CLOUD_USER_ID, resolved)
+            }
+            prefs.apply()
+        }
+    }
+
+    private fun readLastCloudUserId(): String {
+        if (lastCloudUserIdMemory.isNotBlank()) return lastCloudUserIdMemory
+        val ctx = DeviceIdentityManager.getAppContextOrNull() ?: return ""
+        val persisted = runCatching {
+            ctx.getSharedPreferences(LAST_CLOUD_USER_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_LAST_CLOUD_USER_ID, "")
+                .orEmpty()
+                .trim()
+        }.getOrDefault("")
+        if (persisted.isNotBlank()) {
+            lastCloudUserIdMemory = persisted
+        }
+        return persisted
+    }
+
+    companion object {
+        private const val LAST_CLOUD_USER_PREFS = "qilo_last_cloud_account"
+        private const val KEY_LAST_CLOUD_USER_ID = "last_cloud_user_id"
     }
 
     fun markMenuPendingPush(
@@ -399,7 +439,12 @@ class PosRepository(
         satuan: String,
         jumlahStok: Double,
         totalHargaBeli: Double,
-        batasMinimum: Double? = null
+        batasMinimum: Double? = null,
+        pakaiKemasan: Boolean = false,
+        namaKemasan: String = "Kemasan",
+        isiPerKemasan: Double = 1.0,
+        qtyKemasan: Double? = null,
+        catatan: String? = null
     ): BahanBaku {
         val existedBefore = bahanBakuDao.getBahanByNamaIgnoreCase(nama.trim()) != null
         val savedBahan = bahanBakuDao.tambahAtauRestockBahan(
@@ -407,7 +452,12 @@ class PosRepository(
             satuan = satuan,
             jumlahStokBaru = jumlahStok,
             totalHargaBeliBaru = totalHargaBeli,
-            batasMinimum = batasMinimum
+            batasMinimum = batasMinimum,
+            pakaiKemasan = pakaiKemasan,
+            namaKemasan = namaKemasan,
+            isiPerKemasan = isiPerKemasan,
+            qtyKemasan = qtyKemasan,
+            catatan = catatan
         )
         val pengaturan = getPengaturanOnce()
         if (isCloudLinkedUserId(pengaturan.userId)) {
@@ -441,13 +491,23 @@ class PosRepository(
         bahanId: Long,
         jumlahTambah: Double,
         totalHargaBeli: Double,
-        batasMinimum: Double? = null
+        batasMinimum: Double? = null,
+        pakaiKemasanInput: Boolean? = null,
+        namaKemasanInput: String? = null,
+        isiPerKemasanInput: Double? = null,
+        qtyKemasan: Double? = null,
+        catatan: String? = null
     ): BahanBaku {
         val updatedBahan = bahanBakuDao.restockById(
             bahanId = bahanId,
             jumlahTambah = jumlahTambah,
             totalHargaBeliBaru = totalHargaBeli,
-            batasMinimum = batasMinimum
+            batasMinimum = batasMinimum,
+            pakaiKemasanInput = pakaiKemasanInput,
+            namaKemasanInput = namaKemasanInput,
+            isiPerKemasanInput = isiPerKemasanInput,
+            qtyKemasan = qtyKemasan,
+            catatan = catatan
         )
         val pengaturan = getPengaturanOnce()
         if (isCloudLinkedUserId(pengaturan.userId)) {
@@ -683,10 +743,16 @@ class PosRepository(
     suspend fun getPengaturanOnce(): PengaturanToko =
         (pengaturanDao.getPengaturanOnce() ?: PengaturanToko()).also {
             updateCachedCloudUserId(it.userId)
+            if (isCloudLinkedUserId(it.userId)) {
+                persistLastCloudUserId(it.userId)
+            }
         }
 
     suspend fun savePengaturan(pengaturan: PengaturanToko) {
         updateCachedCloudUserId(pengaturan.userId)
+        if (isCloudLinkedUserId(pengaturan.userId)) {
+            persistLastCloudUserId(pengaturan.userId)
+        }
         pengaturanDao.upsertPengaturan(pengaturan.copy(id = 1))
     }
 
@@ -849,8 +915,17 @@ class PosRepository(
     ): Result<Long> = withContext(syncScope.coroutineContext) {
         suppressStartupSyncUntilMs = System.currentTimeMillis() + 60_000L
         try {
-            val syncResult = pullCloudOnLoginIfEmpty(userId)
-            saveAuthSession(userId = userId, email = email, username = username)
+            val cleanUserId = userId.trim()
+            val current = getPengaturanOnce()
+            val prevTrackedUserId = readLastCloudUserId().ifBlank { current.userId.trim() }
+            val isSwitchingFromDifferentUser = (prevTrackedUserId.isNotBlank() &&
+                !prevTrackedUserId.equals(cleanUserId, ignoreCase = true)) ||
+                current.userId.startsWith("local-skip")
+            if (isSwitchingFromDifferentUser) {
+                clearLocalDataForAccountSwitch(prevTrackedUserId)
+            }
+            val syncResult = pullCloudOnLoginIfEmpty(cleanUserId)
+            saveAuthSession(userId = cleanUserId, email = email, username = username)
             syncResult
         } finally {
             suppressStartupSyncUntilMs = System.currentTimeMillis() + 5_000L
@@ -865,36 +940,116 @@ class PosRepository(
     ): Result<Long> = withContext(syncScope.coroutineContext) {
         suppressStartupSyncUntilMs = System.currentTimeMillis() + 60_000L
         try {
-            saveAuthSession(userId = userId, email = email, username = username, namaToko = namaToko)
-            val hasActiveSession = SupabaseManager.ensureActiveSessionReady(userId)
+            val cleanUserId = userId.trim()
+            val current = getPengaturanOnce()
+            val prevTrackedUserId = readLastCloudUserId().ifBlank { current.userId.trim() }
+            val isSwitchingFromDifferentUser = (prevTrackedUserId.isNotBlank() &&
+                !prevTrackedUserId.equals(cleanUserId, ignoreCase = true)) ||
+                current.userId.startsWith("local-skip")
+            if (isSwitchingFromDifferentUser) {
+                clearLocalDataForAccountSwitch(prevTrackedUserId)
+            }
+            saveAuthSession(userId = cleanUserId, email = email, username = username, namaToko = namaToko)
+            val hasActiveSession = SupabaseManager.ensureActiveSessionReady(cleanUserId)
             if (!hasActiveSession) {
                 return@withContext Result.failure(
                     IllegalStateException("Sesi akun belum aktif. Periksa konfirmasi email lalu masuk kembali.")
                 )
             }
-            SupabaseManager.syncAllData(this@PosRepository, userIdOverride = userId)
+            SupabaseManager.syncAllData(this@PosRepository, userIdOverride = cleanUserId)
         } finally {
             suppressStartupSyncUntilMs = System.currentTimeMillis() + 5_000L
         }
     }
 
-    suspend fun logoutCloudAccount(): Result<Unit> {
-        SupabaseManager.stopStockRealtimeSubscription()
-        val current = getPengaturanOnce()
-        pendingMenuPushUpdatedAt.clear()
-        if (current.userId.isNotBlank()) {
-            SyncDeleteTombstoneStore.clearAllForUser(current.userId)
-            PendingSyncStore.clearAllForUser(current.userId)
-        }
-        val signOutResult = SupabaseManager.logout()
-        savePengaturan(
-            current.copy(
+    private suspend fun clearLocalBusinessDataDirectly() {
+        val previousPengaturan = pengaturanDao.getPengaturanOnce()
+        val cleanPengaturan = if (previousPengaturan != null) {
+            PengaturanToko(
+                defaultPrinterName = previousPengaturan.defaultPrinterName,
+                defaultPrinterAddress = previousPengaturan.defaultPrinterAddress,
+                defaultKasirGrid = previousPengaturan.defaultKasirGrid,
+                notifStokMenipis = previousPengaturan.notifStokMenipis,
+                persenStokMenipis = previousPengaturan.persenStokMenipis,
+                themeMode = previousPengaturan.themeMode,
+                accentTheme = previousPengaturan.accentTheme,
+                backupFolderUri = previousPengaturan.backupFolderUri,
+                backupFolderLabel = previousPengaturan.backupFolderLabel,
                 userId = "",
                 userEmail = "",
                 username = "",
-                lastSyncTime = 0L
+                lastSyncTime = 0L,
+                updatedAt = 0L
             )
-        )
+        } else {
+            PengaturanToko(updatedAt = 0L)
+        }
+        transaksiDao.clearAllTransaksiData()
+        shiftDao.deleteAllShifts()
+        menuDao.deleteAllMenuAddOnRefs()
+        menuDao.deleteAllResepMenu()
+        menuDao.deleteAllResepAddOn()
+        menuDao.deleteAllMenus()
+        menuDao.deleteAllAddOns()
+        bahanBakuDao.deleteAllBahan()
+        kategoriDao.deleteAllKategori()
+        karyawanDao.deleteAllKaryawan()
+        pengaturanDao.upsertPengaturan(cleanPengaturan)
+        kategoriDao.insertKategori(Kategori(nama = "Kopi", urutan = 0, updatedAt = 0L))
+        kategoriDao.insertKategori(Kategori(nama = "Non-Kopi", urutan = 1, updatedAt = 0L))
+        kategoriDao.insertKategori(Kategori(nama = "Makanan", urutan = 2, updatedAt = 0L))
+    }
+
+    suspend fun clearLocalDataForAccountSwitch(previousUserId: String = "") {
+        SupabaseManager.stopStockRealtimeSubscription()
+        val callerJob = kotlin.coroutines.coroutineContext[Job]
+        syncScope.coroutineContext[Job]?.children?.forEach { child ->
+            if (child !== callerJob) {
+                child.cancel()
+            }
+        }
+        backgroundSyncJobs.toList().forEach { job ->
+            if (job !== callerJob) {
+                job.cancel()
+            }
+        }
+        backgroundSyncJobs.clear()
+        pendingMenuPushUpdatedAt.clear()
+        inFlightMenuUploads.clear()
+        inFlightBahanUploads.clear()
+
+        val prevId = previousUserId.trim()
+        if (prevId.isNotBlank()) {
+            SyncDeleteTombstoneStore.clearAllForUser(prevId)
+            PendingSyncStore.clearAllForUser(prevId)
+        }
+        val cachedId = cachedCloudUserId.trim()
+        if (cachedId.isNotBlank() && cachedId != prevId) {
+            SyncDeleteTombstoneStore.clearAllForUser(cachedId)
+            PendingSyncStore.clearAllForUser(cachedId)
+        }
+        updateCachedCloudUserId("")
+        persistLastCloudUserId("")
+
+        if (clearForAccountSwitchAction != null) {
+            clearForAccountSwitchAction.invoke()
+        } else {
+            clearLocalBusinessDataDirectly()
+        }
+    }
+
+    suspend fun logoutCloudAccount(): Result<Unit> {
+        val current = getPengaturanOnce()
+        if (isAutoSyncEligible(current) && SupabaseManager.isConfigured()) {
+            runCatching {
+                withTimeoutOrNull(4_000L) {
+                    flushPendingTransactionsIfEligible()
+                }
+            }
+        }
+        val previousUserId = current.userId
+        val signOutResult = SupabaseManager.logout()
+        clearLocalDataForAccountSwitch(previousUserId)
         return signOutResult
     }
 
@@ -2694,12 +2849,21 @@ class PosRepository(
                 if (isRemoteNewer) {
                     val nameConflict = localBahanByName[cleanName.lowercase()]?.takeIf { it.id != matched.id }
                     val targetName = if (nameConflict == null) cleanName else matched.nama
+                    val resolvedPakaiKemasan = remote.pakaiKemasan ?: matched.pakaiKemasan
+                    val resolvedNamaKemasan = remote.namaKemasan?.trim()?.takeIf { it.isNotBlank() }
+                        ?: matched.namaKemasan.ifBlank { "Kemasan" }
+                    val resolvedIsiKemasan = remote.isiPerKemasan?.takeIf { it > 0.0 }
+                        ?: matched.isiPerKemasan.takeIf { it > 0.0 }
+                        ?: 1.0
                     val updated = matched.copy(
                         nama = targetName,
                         satuan = remote.satuan.ifBlank { matched.satuan },
                         stok = remote.stok,
                         hargaModalPerSatuan = resolvedHargaModal,
                         batasMinimum = remote.batasMinimum,
+                        pakaiKemasan = resolvedPakaiKemasan,
+                        namaKemasan = resolvedNamaKemasan,
+                        isiPerKemasan = if (resolvedPakaiKemasan) resolvedIsiKemasan else 1.0,
                         updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
                     bahanBakuDao.updateBahan(updated)
@@ -2708,12 +2872,22 @@ class PosRepository(
                 }
                 matched.id
             } else {
+                val resolvedPakaiKemasan = remote.pakaiKemasan ?: false
+                val resolvedNamaKemasan = remote.namaKemasan?.trim()?.takeIf { it.isNotBlank() } ?: "Kemasan"
+                val resolvedIsiKemasan = if (resolvedPakaiKemasan) {
+                    remote.isiPerKemasan?.takeIf { it > 0.0 } ?: 1.0
+                } else {
+                    1.0
+                }
                 val newEntity = BahanBaku(
                     nama = cleanName,
                     satuan = remote.satuan.ifBlank { "gram" },
                     stok = remote.stok,
                     hargaModalPerSatuan = resolvedHargaModal,
                     batasMinimum = remote.batasMinimum,
+                    pakaiKemasan = resolvedPakaiKemasan,
+                    namaKemasan = resolvedNamaKemasan,
+                    isiPerKemasan = resolvedIsiKemasan,
                     updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
                 val insertedId = bahanBakuDao.insertBahan(newEntity)
@@ -3449,6 +3623,9 @@ class PosRepository(
                     stokSebelum = remote.stokSebelum,
                     stokSesudah = remote.stokSesudah,
                     totalHargaBeli = effectiveBiaya,
+                    qtyKemasan = remote.qtyKemasan?.takeIf { it > 0.0 },
+                    isiPerKemasan = remote.isiPerKemasan?.takeIf { it > 0.0 },
+                    catatan = remote.catatan.trim(),
                     waktu = resolvedWaktu,
                     cloudId = remoteCloudId.ifBlank { UUID.randomUUID().toString() }
                 )
@@ -4076,6 +4253,24 @@ class PosRepository(
                 forceMasterOverwrite = true
             )
         )
+        if (remoteKategori.isNotEmpty() && fetchStatus.kategoriSucceeded) {
+            runCatching {
+                val remoteCatNames = remoteKategori
+                    .map { it.nama.trim().lowercase() }
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                val usedMenuCats = menuDao.getAllMenusOnce()
+                    .map { it.kategori.trim().lowercase() }
+                    .toSet()
+                kategoriDao.getAllKategoriOnce()
+                    .filter { it.updatedAt == 0L }
+                    .filter { cat ->
+                        val key = cat.nama.trim().lowercase()
+                        key !in remoteCatNames && key !in usedMenuCats
+                    }
+                    .forEach { kategoriDao.deleteKategori(it) }
+            }
+        }
         return warnings
     }
 

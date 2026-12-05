@@ -24,8 +24,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -149,6 +151,27 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
     private val activeListTab = MutableStateFlow(HistoriListTab.TRANSAKSI)
     private val selectedTransaksiId = MutableStateFlow<Long?>(null)
     private val feedbackMessage = MutableStateFlow<String?>(null)
+
+    init {
+        viewModelScope.launch {
+            var lastSeenUserId: String? = null
+            repository.pengaturanToko
+                .map { it.userId.trim() }
+                .distinctUntilChanged()
+                .collect { newUserId ->
+                    val prev = lastSeenUserId
+                    lastSeenUserId = newUserId
+                    if (prev != null && !prev.equals(newUserId, ignoreCase = true)) {
+                        activeMainTab.value = LaporanMainTab.RINGKASAN
+                        selectedPeriod.value = PeriodeFilter.HARI_INI
+                        customRange.value = CurrencyFormatter.getTodayRange()
+                        activeListTab.value = HistoriListTab.TRANSAKSI
+                        selectedTransaksiId.value = null
+                        feedbackMessage.value = null
+                    }
+                }
+        }
+    }
 
     private val periodQuerySpec = combine(
         selectedPeriod,

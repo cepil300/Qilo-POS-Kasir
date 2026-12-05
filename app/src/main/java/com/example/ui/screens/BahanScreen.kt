@@ -62,6 +62,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
@@ -263,8 +265,17 @@ fun BahanScreen(
             QuickRestockDialog(
                 bahan = bahan,
                 onDismiss = { restockTarget = null },
-                onConfirm = { jumlah, totalHarga, batasMinimum ->
-                    viewModel.quickRestock(bahan, jumlah, totalHarga, batasMinimum)
+                onConfirm = { jumlahTambah, totalHarga, batasMinimum, pakaiKemasan, namaKemasan, isiPerKemasan, qtyKemasan ->
+                    viewModel.quickRestock(
+                        bahan = bahan,
+                        jumlahTambah = jumlahTambah,
+                        totalHargaBeli = totalHarga,
+                        batasMinimum = batasMinimum,
+                        pakaiKemasanInput = pakaiKemasan,
+                        namaKemasanInput = namaKemasan,
+                        isiPerKemasanInput = isiPerKemasan,
+                        qtyKemasan = qtyKemasan
+                    )
                     restockTarget = null
                 }
             )
@@ -275,8 +286,18 @@ fun BahanScreen(
                 bahan = bahan,
                 existingBahanList = uiState.allBahan,
                 onDismiss = { editTarget = null },
-                onConfirm = { nama, satuan, stok, modalPerSatuan, batasMinimum ->
-                    viewModel.updateBahan(bahan, nama, satuan, stok, modalPerSatuan, batasMinimum)
+                onConfirm = { nama, satuan, stok, modalPerSatuan, batasMinimum, pakaiKemasan, namaKemasan, isiPerKemasan ->
+                    viewModel.updateBahan(
+                        bahan = bahan,
+                        nama = nama,
+                        satuan = satuan,
+                        stok = stok,
+                        hargaModalPerSatuan = modalPerSatuan,
+                        batasMinimum = batasMinimum,
+                        pakaiKemasan = pakaiKemasan,
+                        namaKemasan = namaKemasan,
+                        isiPerKemasan = isiPerKemasan
+                    )
                     editTarget = null
                 }
             )
@@ -620,13 +641,21 @@ private fun BahanFormPanel(
                                 fontSize = 12.sp,
                                 color = InkMuted
                             )
+                            if (existing.pakaiKemasan && existing.isiPerKemasan > 1.0) {
+                                Text(
+                                    text = "Kemasan: 1 ${existing.namaKemasan.ifBlank { "Kemasan" }} = ${CurrencyFormatter.formatStok(existing.isiPerKemasan, existing.satuan)}",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = EmeraldDeep
+                                )
+                            }
                         }
                     }
                 }
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "Satuan",
+                        text = "Satuan Dasar",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = InkMuted
@@ -677,33 +706,158 @@ private fun BahanFormPanel(
                     }
                 }
 
-                OutlinedTextField(
-                    value = uiState.jumlahStokInput,
-                    onValueChange = viewModel::onJumlahStokChange,
-                    label = { Text("Jumlah Stok (${uiState.satuanInput})") },
-                    placeholder = {
-                        Text(
-                            when (uiState.satuanInput.lowercase()) {
-                                "gram", "ml" -> "1000"
-                                "kg" -> "5"
-                                else -> "50"
-                            }
+                Surface(
+                    onClick = { viewModel.onTogglePakaiKemasan(!uiState.pakaiKemasanInput) },
+                    color = if (uiState.pakaiKemasanInput) MintContainer.copy(alpha = 0.65f) else SubtleGrayBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (uiState.pakaiKemasanInput) EmeraldPrimary.copy(alpha = 0.55f) else BorderLight
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = "Beli per Kemasan (Botol / Pack / Dus)",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkDark
+                            )
+                            Text(
+                                text = if (uiState.pakaiKemasanInput) {
+                                    "Aktif: input Qty kemasan, stok otomatis dikonversi ke ${uiState.satuanInput}"
+                                } else {
+                                    "Nonaktif: input langsung dalam ${uiState.satuanInput} (bahan curah/timbangan)"
+                                },
+                                fontSize = 11.sp,
+                                color = InkMuted
+                            )
+                        }
+                        Switch(
+                            checked = uiState.pakaiKemasanInput,
+                            onCheckedChange = viewModel::onTogglePakaiKemasan,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CanvasWhite,
+                                checkedTrackColor = EmeraldPrimary,
+                                uncheckedThumbColor = InkMuted,
+                                uncheckedTrackColor = CanvasWhite
+                            ),
+                            modifier = Modifier.testTag("bahan_pakai_kemasan_switch")
                         )
-                    },
-                    singleLine = true,
-                    shape = fieldShape,
-                    colors = fieldColors,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("bahan_qty_input")
-                )
+                    }
+                }
+
+                if (uiState.pakaiKemasanInput) {
+                    val namaKemasanDisplay = uiState.namaKemasanInput.trim().ifBlank { "Kemasan" }
+                    val isIsiLockedByExisting = uiState.matchedExisting?.let {
+                        it.pakaiKemasan && it.isiPerKemasan > 0.0
+                    } == true
+                    OutlinedTextField(
+                        value = uiState.namaKemasanInput,
+                        onValueChange = viewModel::onNamaKemasanChange,
+                        label = { Text("Nama Kemasan") },
+                        placeholder = { Text("Botol / Pack") },
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bahan_nama_kemasan_input")
+                    )
+                    OutlinedTextField(
+                        value = uiState.isiPerKemasanInput,
+                        onValueChange = { if (!isIsiLockedByExisting) viewModel.onIsiPerKemasanChange(it) },
+                        enabled = !isIsiLockedByExisting,
+                        readOnly = isIsiLockedByExisting,
+                        label = { Text("Isi / $namaKemasanDisplay (${uiState.satuanInput})") },
+                        placeholder = {
+                            Text(
+                                when (uiState.satuanInput.lowercase()) {
+                                    "ml", "gram" -> "1000"
+                                    "kg" -> "5"
+                                    else -> "12"
+                                }
+                            )
+                        },
+                        supportingText = if (isIsiLockedByExisting) {
+                            { Text("Tetap sesuai pengaturan bahan (ubah via menu Edit)") }
+                        } else null,
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bahan_isi_kemasan_input")
+                    )
+                    OutlinedTextField(
+                        value = uiState.qtyKemasanInput,
+                        onValueChange = viewModel::onQtyKemasanChange,
+                        label = {
+                            Text(
+                                if (uiState.matchedExisting != null) {
+                                    "Qty Beli $namaKemasanDisplay"
+                                } else {
+                                    "Qty Beli Awal ($namaKemasanDisplay)"
+                                }
+                            )
+                        },
+                        placeholder = { Text("1") },
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bahan_qty_kemasan_input")
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = uiState.jumlahStokInput,
+                        onValueChange = viewModel::onJumlahStokChange,
+                        label = {
+                            Text(
+                                if (uiState.matchedExisting != null) {
+                                    "Jumlah Tambahan (${uiState.satuanInput})"
+                                } else {
+                                    "Stok Awal (${uiState.satuanInput})"
+                                }
+                            )
+                        },
+                        placeholder = {
+                            Text(
+                                when (uiState.satuanInput.lowercase()) {
+                                    "gram", "ml" -> "1000"
+                                    "kg" -> "5"
+                                    else -> "50"
+                                }
+                            )
+                        },
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bahan_qty_input")
+                    )
+                }
 
                 OutlinedTextField(
                     value = uiState.totalHargaBeliInput,
                     onValueChange = viewModel::onTotalHargaBeliChange,
-                    label = { Text("Total Harga Beli Stok (Rp)") },
-                    placeholder = { Text("220000") },
+                    label = { Text("Total Harga Beli (Rp)") },
+                    placeholder = { Text("30000") },
                     singleLine = true,
                     shape = fieldShape,
                     colors = fieldColors,
@@ -738,12 +892,14 @@ private fun BahanFormPanel(
                         .testTag("bahan_min_stock_input")
                 )
 
-                if (uiState.jumlahParsed > 0.0 && uiState.totalHargaBeliInput.isNotBlank()) {
+                if (uiState.totalStokMasukParsed > 0.0 && uiState.totalHargaBeliInput.isNotBlank()) {
                     Surface(
                         color = MintContainer,
                         shape = RoundedCornerShape(14.dp),
                         border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bahan_preview_card")
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -754,6 +910,12 @@ private fun BahanFormPanel(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDeep
+                            )
+                            Text(
+                                text = "Total Stok Masuk: ${CurrencyFormatter.formatStok(uiState.totalStokMasukParsed, uiState.satuanInput)} • Modal: ${CurrencyFormatter.formatRupiah(uiState.previewModalMasukPerSatuan)}/${uiState.satuanInput}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkDark
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -772,7 +934,15 @@ private fun BahanFormPanel(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Modal / ${uiState.satuanInput}", fontSize = 12.5.sp, color = InkDark)
+                                Text(
+                                    text = if (uiState.matchedExisting != null) {
+                                        "Modal Baru (WAC) / ${uiState.satuanInput}"
+                                    } else {
+                                        "Modal / ${uiState.satuanInput}"
+                                    },
+                                    fontSize = 12.5.sp,
+                                    color = InkDark
+                                )
                                 Text(
                                     text = CurrencyFormatter.formatRupiah(uiState.previewModalBaru),
                                     fontFamily = JetBrainsMonoFamily,
@@ -1416,6 +1586,18 @@ private fun QiloBahanStockCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (bahan.pakaiKemasan && bahan.isiPerKemasan > 1.0) {
+                        val namaKemasanLabel = bahan.namaKemasan.ifBlank { "Kemasan" }
+                        val stokDalamKemasan = bahan.stok / bahan.isiPerKemasan
+                        Text(
+                            text = "1 $namaKemasanLabel = ${CurrencyFormatter.formatStok(bahan.isiPerKemasan, bahan.satuan)} (≈ ${CurrencyFormatter.formatNumber(stokDalamKemasan)} $namaKemasanLabel)",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = EmeraldDeep,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Column(
@@ -1820,22 +2002,58 @@ private fun EmptyStokPlaceholder(message: String) {
 private fun QuickRestockDialog(
     bahan: BahanBaku,
     onDismiss: () -> Unit,
-    onConfirm: (Double, Double, Double?) -> Unit
+    onConfirm: (
+        jumlahTambah: Double,
+        totalHargaBeli: Double,
+        batasMinimum: Double?,
+        pakaiKemasan: Boolean,
+        namaKemasan: String,
+        isiPerKemasan: Double,
+        qtyKemasan: Double?
+    ) -> Unit
 ) {
-    var qtyText by remember(bahan.id) { mutableStateOf("") }
+    val namaKemasanDefault = bahan.namaKemasan.ifBlank { "Kemasan" }
+    var pakaiKemasan by remember(bahan.id) { mutableStateOf(bahan.pakaiKemasan) }
+    var isiPerKemasanText by remember(bahan.id) {
+        mutableStateOf(
+            if (bahan.pakaiKemasan && bahan.isiPerKemasan > 0.0) {
+                formatQtyInput(bahan.isiPerKemasan)
+            } else {
+                ""
+            }
+        )
+    }
+    var qtyKemasanText by remember(bahan.id) { mutableStateOf("") }
+    var qtyCurahText by remember(bahan.id) { mutableStateOf("") }
     var totalPriceText by remember(bahan.id) { mutableStateOf("") }
     var batasMinText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.batasMinimum)) }
 
-    val qty = qtyText.toDoubleOrNull() ?: 0.0
+    val isiPerKemasanVal = if (pakaiKemasan) {
+        isiPerKemasanText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+    } else {
+        1.0
+    }
+    val qtyKemasanVal = if (pakaiKemasan) {
+        qtyKemasanText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+    } else {
+        0.0
+    }
+    val qtyCurahVal = qtyCurahText.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.0
+    val totalStokMasuk = if (pakaiKemasan) qtyKemasanVal * isiPerKemasanVal else qtyCurahVal
     val totalHarga = totalPriceText.filter { it.isDigit() }.toDoubleOrNull() ?: 0.0
     val batasMinVal = batasMinText.toDoubleOrNull()?.coerceAtLeast(0.0)
-    val newStok = bahan.stok + qty
-    val stokLamaPositif = bahan.stok.coerceAtLeast(0.0)
-    val totalBasis = stokLamaPositif + qty
-    val newModal = if (qty > 0.0 && totalBasis > 0.0) {
-        ((stokLamaPositif * bahan.hargaModalPerSatuan) + totalHarga) / totalBasis
-    } else bahan.hargaModalPerSatuan
 
+    val stokBaru = bahan.stok + totalStokMasuk
+    val stokLamaEfektif = maxOf(0.0, bahan.stok)
+    val totalBasis = stokLamaEfektif + totalStokMasuk
+    val modalMasukPerSatuan = if (totalStokMasuk > 0.0) totalHarga / totalStokMasuk else 0.0
+    val hargaModalBaru = if (totalStokMasuk > 0.0 && totalBasis > 0.0) {
+        ((stokLamaEfektif * bahan.hargaModalPerSatuan) + totalHarga) / totalBasis
+    } else {
+        bahan.hargaModalPerSatuan
+    }
+
+    val canSave = totalStokMasuk > 0.0 && totalPriceText.isNotBlank() && (!pakaiKemasan || (isiPerKemasanVal > 0.0 && qtyKemasanVal > 0.0))
     val fieldColors = stokDialogFieldColors()
     val fieldShape = RoundedCornerShape(12.dp)
 
@@ -1844,24 +2062,112 @@ private fun QuickRestockDialog(
         properties = QiloDialogProperties,
         modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         containerColor = CanvasWhite,
-        title = { Text("Restock: ${bahan.nama}", fontWeight = FontWeight.Bold, color = InkDark) },
+        title = { Text("Kulakan / Restock: ${bahan.nama}", fontWeight = FontWeight.Bold, color = InkDark) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = "Stok saat ini: ${CurrencyFormatter.formatStok(bahan.stok, bahan.satuan)} • Modal: ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/${bahan.satuan}",
                     fontSize = 12.5.sp,
                     color = InkMuted
                 )
-                OutlinedTextField(
-                    value = qtyText,
-                    onValueChange = { qtyText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("Jumlah Tambahan (${bahan.satuan})") },
-                    singleLine = true,
-                    shape = fieldShape,
-                    colors = fieldColors,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+
+                Surface(
+                    onClick = { pakaiKemasan = !pakaiKemasan },
+                    color = if (pakaiKemasan) MintContainer.copy(alpha = 0.6f) else SubtleGrayBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (pakaiKemasan) EmeraldPrimary.copy(alpha = 0.55f) else BorderLight
+                    ),
                     modifier = Modifier.fillMaxWidth()
-                )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Restock per $namaKemasanDefault",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkDark
+                            )
+                            Text(
+                                text = if (pakaiKemasan) {
+                                    "Konversi otomatis dari qty $namaKemasanDefault"
+                                } else {
+                                    "Mode curah / eceran (${bahan.satuan})"
+                                },
+                                fontSize = 11.sp,
+                                color = InkMuted
+                            )
+                        }
+                        Switch(
+                            checked = pakaiKemasan,
+                            onCheckedChange = { pakaiKemasan = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CanvasWhite,
+                                checkedTrackColor = EmeraldPrimary
+                            ),
+                            modifier = Modifier.testTag("dialog_restock_pakai_kemasan_switch")
+                        )
+                    }
+                }
+
+                if (pakaiKemasan) {
+                    val isIsiLocked = bahan.pakaiKemasan && bahan.isiPerKemasan > 0.0
+                    OutlinedTextField(
+                        value = qtyKemasanText,
+                        onValueChange = { qtyKemasanText = sanitizeDecimalInput(it) },
+                        label = { Text("Qty Beli $namaKemasanDefault") },
+                        placeholder = { Text("2") },
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_restock_qty_kemasan")
+                    )
+                    OutlinedTextField(
+                        value = isiPerKemasanText,
+                        onValueChange = { if (!isIsiLocked) isiPerKemasanText = sanitizeDecimalInput(it) },
+                        enabled = !isIsiLocked,
+                        readOnly = isIsiLocked,
+                        label = { Text("Isi / $namaKemasanDefault (${bahan.satuan})") },
+                        placeholder = { Text("1000") },
+                        supportingText = if (isIsiLocked) {
+                            { Text("Tetap sesuai pengaturan bahan (ubah via menu Edit)") }
+                        } else null,
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_restock_isi_kemasan")
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = qtyCurahText,
+                        onValueChange = { qtyCurahText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Jumlah Tambahan (${bahan.satuan})") },
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_restock_qty_curah")
+                    )
+                }
+
                 OutlinedTextField(
                     value = totalPriceText,
                     onValueChange = { totalPriceText = it.filter { ch -> ch.isDigit() } },
@@ -1870,7 +2176,9 @@ private fun QuickRestockDialog(
                     shape = fieldShape,
                     colors = fieldColors,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dialog_restock_total_price")
                 )
                 OutlinedTextField(
                     value = batasMinText,
@@ -1885,32 +2193,41 @@ private fun QuickRestockDialog(
                         .fillMaxWidth()
                         .testTag("dialog_restock_bahan_min_stock")
                 )
-                if (qty > 0.0 && totalPriceText.isNotBlank()) {
+                if (totalStokMasuk > 0.0 && totalPriceText.isNotBlank()) {
                     Surface(
                         color = MintContainer,
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f))
+                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_restock_preview_card")
                     ) {
                         Column(
                             modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "Stok baru: ${CurrencyFormatter.formatStok(newStok, bahan.satuan)}",
+                                text = "Masuk: +${CurrencyFormatter.formatStok(totalStokMasuk, bahan.satuan)} (${CurrencyFormatter.formatRupiah(modalMasukPerSatuan)}/${bahan.satuan})",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldDeep
+                            )
+                            Text(
+                                text = "Stok: ${CurrencyFormatter.formatStok(bahan.stok, bahan.satuan)} → ${CurrencyFormatter.formatStok(stokBaru, bahan.satuan)}",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = InkDark
                             )
                             Text(
-                                text = "Rata-rata modal baru: ${CurrencyFormatter.formatRupiah(newModal)}/${bahan.satuan}",
+                                text = "Modal (WAC): ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)} → ${CurrencyFormatter.formatRupiah(hargaModalBaru)}/${bahan.satuan}",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDeep
                             )
                             Text(
                                 text = "Batas stok menipis: ${CurrencyFormatter.formatStok(batasMinVal ?: bahan.batasMinimum, bahan.satuan)}",
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 color = AmberWarning
                             )
                         }
@@ -1920,9 +2237,20 @@ private fun QuickRestockDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(qty, totalHarga, batasMinVal) },
-                enabled = qty > 0.0 && totalPriceText.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
+                onClick = {
+                    onConfirm(
+                        totalStokMasuk,
+                        totalHarga,
+                        batasMinVal,
+                        pakaiKemasan,
+                        namaKemasanDefault,
+                        isiPerKemasanVal,
+                        if (pakaiKemasan) qtyKemasanVal else null
+                    )
+                },
+                enabled = canSave,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                modifier = Modifier.testTag("dialog_restock_bahan_confirm")
             ) {
                 Text("Simpan Restock", fontWeight = FontWeight.Bold)
             }
@@ -2286,11 +2614,16 @@ private fun formatQtyInput(value: Double): String {
 private fun stokDialogFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = EmeraldPrimary,
     unfocusedBorderColor = BorderLight,
+    disabledBorderColor = BorderLight,
     focusedContainerColor = CanvasWhite,
     unfocusedContainerColor = SubtleGrayBg,
+    disabledContainerColor = SubtleGrayBg,
     errorContainerColor = SubtleGrayBg,
     focusedLabelColor = EmeraldPrimary,
-    unfocusedLabelColor = InkMuted
+    unfocusedLabelColor = InkMuted,
+    disabledLabelColor = InkMuted,
+    disabledTextColor = InkDark,
+    disabledSupportingTextColor = InkMuted
 )
 
 @Composable
@@ -2298,13 +2631,24 @@ private fun EditBahanDialog(
     bahan: BahanBaku,
     existingBahanList: List<BahanBaku>,
     onDismiss: () -> Unit,
-    onConfirm: (String, String, Double, Double, Double) -> Unit
+    onConfirm: (String, String, Double, Double, Double, Boolean, String, Double) -> Unit
 ) {
     var namaText by remember(bahan.id) { mutableStateOf(bahan.nama) }
     var satuanSelected by remember(bahan.id) { mutableStateOf(bahan.satuan) }
     var stokText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.stok)) }
     var modalText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.hargaModalPerSatuan)) }
     var batasMinText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.batasMinimum)) }
+    var pakaiKemasan by remember(bahan.id) { mutableStateOf(bahan.pakaiKemasan) }
+    var namaKemasanText by remember(bahan.id) { mutableStateOf(bahan.namaKemasan.ifBlank { "Kemasan" }) }
+    var isiPerKemasanText by remember(bahan.id) {
+        mutableStateOf(
+            if (bahan.pakaiKemasan && bahan.isiPerKemasan > 0.0) {
+                formatQtyInput(bahan.isiPerKemasan)
+            } else {
+                ""
+            }
+        )
+    }
 
     val cleanNama = namaText.trim()
     val isDuplicate = cleanNama.isNotEmpty() && existingBahanList.any {
@@ -2313,11 +2657,17 @@ private fun EditBahanDialog(
     val stokVal = stokText.toDoubleOrNull()
     val modalVal = modalText.toDoubleOrNull()
     val batasMinVal = batasMinText.toDoubleOrNull()
+    val isiKemasanVal = if (pakaiKemasan) {
+        isiPerKemasanText.toDoubleOrNull()?.takeIf { it > 0.0 }
+    } else {
+        1.0
+    }
     val canSave = cleanNama.isNotBlank() &&
         !isDuplicate &&
         stokVal != null && !stokVal.isNaN() && !stokVal.isInfinite() &&
         modalVal != null && modalVal >= 0.0 &&
-        batasMinVal != null && batasMinVal >= 0.0
+        batasMinVal != null && batasMinVal >= 0.0 &&
+        isiKemasanVal != null && !isiKemasanVal.isNaN() && !isiKemasanVal.isInfinite()
     val fieldColors = stokDialogFieldColors()
     val fieldShape = RoundedCornerShape(12.dp)
 
@@ -2384,6 +2734,81 @@ private fun EditBahanDialog(
                     }
                 }
 
+                Surface(
+                    onClick = { pakaiKemasan = !pakaiKemasan },
+                    color = if (pakaiKemasan) MintContainer.copy(alpha = 0.6f) else SubtleGrayBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (pakaiKemasan) EmeraldPrimary.copy(alpha = 0.55f) else BorderLight
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Beli per Kemasan",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkDark
+                            )
+                            Text(
+                                text = "Aktifkan untuk restock per botol/pack/dus",
+                                fontSize = 11.sp,
+                                color = InkMuted
+                            )
+                        }
+                        Switch(
+                            checked = pakaiKemasan,
+                            onCheckedChange = { pakaiKemasan = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = CanvasWhite,
+                                checkedTrackColor = EmeraldPrimary
+                            ),
+                            modifier = Modifier.testTag("dialog_edit_bahan_pakai_kemasan")
+                        )
+                    }
+                }
+
+                if (pakaiKemasan) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = namaKemasanText,
+                            onValueChange = { namaKemasanText = it },
+                            label = { Text("Nama Kemasan") },
+                            placeholder = { Text("Botol / Pack") },
+                            singleLine = true,
+                            shape = fieldShape,
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dialog_edit_bahan_nama_kemasan")
+                        )
+                        OutlinedTextField(
+                            value = isiPerKemasanText,
+                            onValueChange = { isiPerKemasanText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                            label = { Text("Isi ($satuanSelected)") },
+                            placeholder = { Text("1000") },
+                            singleLine = true,
+                            shape = fieldShape,
+                            colors = fieldColors,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dialog_edit_bahan_isi_kemasan")
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = stokText,
                     onValueChange = { stokText = filterSignedDecimalInput(it) },
@@ -2427,8 +2852,17 @@ private fun EditBahanDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (stokVal != null && modalVal != null && batasMinVal != null) {
-                        onConfirm(cleanNama, satuanSelected, stokVal, modalVal, batasMinVal)
+                    if (stokVal != null && modalVal != null && batasMinVal != null && isiKemasanVal != null) {
+                        onConfirm(
+                            cleanNama,
+                            satuanSelected,
+                            stokVal,
+                            modalVal,
+                            batasMinVal,
+                            pakaiKemasan,
+                            namaKemasanText.trim().ifBlank { "Kemasan" },
+                            isiKemasanVal
+                        )
                     }
                 },
                 enabled = canSave,
@@ -2547,10 +2981,30 @@ private fun EditProdukJadiStokDialog(
 }
 
 private fun filterSignedDecimalInput(input: String): String {
+    var hasDot = false
     return buildString {
         input.forEachIndexed { index, ch ->
-            if (ch.isDigit() || ch == '.' || (ch == '-' && index == 0)) {
-                append(ch)
+            val normalized = if (ch == ',') '.' else ch
+            if (normalized.isDigit() || (normalized == '-' && index == 0)) {
+                append(normalized)
+            } else if (normalized == '.' && !hasDot) {
+                hasDot = true
+                append('.')
+            }
+        }
+    }
+}
+
+private fun sanitizeDecimalInput(raw: String): String {
+    var hasDot = false
+    return buildString {
+        raw.forEach { ch ->
+            val normalized = if (ch == ',') '.' else ch
+            if (normalized.isDigit()) {
+                append(normalized)
+            } else if (normalized == '.' && !hasDot) {
+                hasDot = true
+                append('.')
             }
         }
     }
