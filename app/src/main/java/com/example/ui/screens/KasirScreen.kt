@@ -69,6 +69,8 @@ import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material.icons.filled.TakeoutDining
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ViewList
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -82,8 +84,10 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -118,10 +122,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.local.entity.AddOnWithResep
 import com.example.data.local.entity.HoldOrder
+import com.example.data.local.entity.HoldOrderItemDraft
 import com.example.data.local.entity.MenuWithResep
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
@@ -150,6 +156,7 @@ import com.example.ui.viewmodel.MenuCardUi
 import com.example.ui.viewmodel.OrderType
 import com.example.util.CurrencyFormatter
 import com.example.util.rememberIsOnline
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -158,6 +165,7 @@ fun KasirScreen(
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isRefreshingHoldOrders by viewModel.isRefreshingHoldOrders.collectAsStateWithLifecycle()
 
     var selectedMenuForAddOn by remember { mutableStateOf<MenuWithResep?>(null) }
     var editingCartItem by remember { mutableStateOf<CartItem?>(null) }
@@ -393,7 +401,11 @@ fun KasirScreen(
     if (uiState.isHoldListDialogOpen) {
         HoldOrderListDialog(
             holdOrders = uiState.holdOrders,
+            isRefreshingHoldOrders = isRefreshingHoldOrders,
             canDeleteHold = !uiState.isKaryawanMode,
+            pajakPersen = uiState.pajakPersen,
+            serviceChargePersen = uiState.serviceChargePersen,
+            onRefresh = viewModel::refreshHoldOrdersOnly,
             onDismiss = viewModel::dismissHoldListDialog,
             onResume = { hold ->
                 viewModel.resumeHoldOrder(hold)
@@ -402,6 +414,14 @@ fun KasirScreen(
             onDelete = { hold ->
                 viewModel.deleteHoldOrder(hold)
             }
+        )
+    }
+
+    if (uiState.holdResumeOutOfStockItems.isNotEmpty()) {
+        HoldResumeOutOfStockDialog(
+            outOfStockItems = uiState.holdResumeOutOfStockItems,
+            isCartEmpty = uiState.cartItems.isEmpty(),
+            onDismiss = viewModel::dismissHoldResumeOutOfStockDialog
         )
     }
 
@@ -2280,18 +2300,937 @@ private fun HoldOrderInputDialog(
     )
 }
 
+private fun formatHoldOrderNumber(hold: HoldOrder): String =
+    HoldOrderItemDraft.resolveDisplayOrderNumber(hold)
+
+private fun formatHoldPercentLabel(percent: Double): String {
+    return if (percent % 1.0 == 0.0) {
+        percent.toInt().toString()
+    } else {
+        String.format(java.util.Locale("id", "ID"), "%.1f", percent)
+    }
+}
+
 @Composable
 private fun HoldOrderListDialog(
     holdOrders: List<HoldOrder>,
+    isRefreshingHoldOrders: Boolean,
     canDeleteHold: Boolean,
+    pajakPersen: Double,
+    serviceChargePersen: Double,
+    onRefresh: () -> Unit,
     onDismiss: () -> Unit,
     onResume: (HoldOrder) -> Unit,
     onDelete: (HoldOrder) -> Unit
 ) {
+    var selectedHoldDetail by remember { mutableStateOf<Pair<Int, HoldOrder>?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val indexedHoldOrders = remember(holdOrders) {
+        holdOrders.mapIndexed { idx, hold -> (idx + 1) to hold }
+    }
+    val filteredHoldOrders = remember(indexedHoldOrders, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) {
+            indexedHoldOrders
+        } else {
+            indexedHoldOrders.filter { (queueNum, hold) ->
+                val orderNumber = formatHoldOrderNumber(hold)
+                hold.namaPelangganAtauMeja.contains(q, ignoreCase = true) ||
+                    orderNumber.contains(q, ignoreCase = true) ||
+                    hold.nomorMeja.contains(q, ignoreCase = true) ||
+                    "#$queueNum".contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    LaunchedEffect(holdOrders) {
+        selectedHoldDetail = selectedHoldDetail?.let { (_, currentHold) ->
+            val updatedIndex = holdOrders.indexOfFirst { it.id == currentHold.id }
+            if (updatedIndex >= 0) {
+                (updatedIndex + 1) to holdOrders[updatedIndex]
+            } else {
+                null
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = QiloDialogProperties,
         modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.BottomSheetMaxWidth),
+        containerColor = CanvasWhite,
+        shape = RoundedCornerShape(20.dp),
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MintContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Bookmarks,
+                        contentDescription = null,
+                        tint = EmeraldDeep,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Text(
+                    text = "Daftar Pesanan Di-Hold (${holdOrders.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshingHoldOrders,
+                    modifier = Modifier.testTag("refresh_hold_orders_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = "Segarkan Pesanan Di-Hold",
+                        tint = if (isRefreshingHoldOrders) EmeraldPrimary.copy(alpha = 0.45f) else EmeraldDeep,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(20.dp),
+                    contentAlignment = Alignment.TopStart
+                ) {
+                    if (isRefreshingHoldOrders) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .testTag("hold_orders_refresh_progress"),
+                                color = EmeraldPrimary,
+                                trackColor = MintContainer
+                            )
+                            Text(
+                                text = "Mengecek pesanan baru...",
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                                color = EmeraldDeep,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (holdOrders.isEmpty()) {
+                    Text(
+                        text = "Belum ada pesanan yang di-hold.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = InkMuted
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = SubtleGrayBg,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = InkMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Cari nama / No. Order (mis. WEB-56800)",
+                                        fontSize = 11.sp,
+                                        color = InkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(
+                                        fontSize = 12.sp,
+                                        color = InkDark,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    cursorBrush = SolidColor(EmeraldPrimary),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("hold_order_search_input")
+                                )
+                            }
+                            if (searchQuery.isNotEmpty()) {
+                                Icon(
+                                    imageVector = Icons.Filled.Clear,
+                                    contentDescription = "Hapus Pencarian",
+                                    tint = InkMuted,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { searchQuery = "" }
+                                        .testTag("hold_order_search_clear")
+                                )
+                            }
+                        }
+                    }
+
+                    if (filteredHoldOrders.isEmpty()) {
+                        Text(
+                            text = "Tidak ada pesanan hold yang cocok dengan \"$searchQuery\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = InkMuted,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(filteredHoldOrders, key = { (_, hold) -> hold.id }) { (queueNumber, hold) ->
+                                val orderNumber = formatHoldOrderNumber(hold)
+                                val isWebOrder = orderNumber.startsWith("WEB-", ignoreCase = true)
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = SubtleGrayBg,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier.testTag("hold_order_card_${hold.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 2.dp, top = 2.dp, bottom = 2.dp, end = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { selectedHoldDetail = queueNumber to hold }
+                                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                                .testTag("hold_order_detail_trigger_${hold.id}"),
+                                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Surface(
+                                                    color = MintContainer,
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.35f))
+                                                ) {
+                                                    Text(
+                                                        text = "#$queueNumber",
+                                                        fontFamily = JetBrainsMonoFamily,
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp,
+                                                        color = EmeraldDeep,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                                Text(
+                                                    text = hold.namaPelangganAtauMeja,
+                                                    fontSize = 13.sp,
+                                                    lineHeight = 16.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = InkDark,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                            }
+                                            Text(
+                                                text = "No. Order: $orderNumber",
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 10.sp,
+                                                lineHeight = 13.sp,
+                                                fontWeight = if (isWebOrder) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (isWebOrder) EmeraldDeep else InkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = CurrencyFormatter.formatDateTime(hold.waktuHold),
+                                                fontSize = 10.sp,
+                                                lineHeight = 13.sp,
+                                                color = InkMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = CurrencyFormatter.formatRupiah(hold.totalEstimasi),
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 12.sp,
+                                                    lineHeight = 15.sp,
+                                                    color = EmeraldPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Visibility,
+                                                        contentDescription = null,
+                                                        tint = InkMuted,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                    Text(
+                                                        text = "Detail",
+                                                        fontSize = 10.sp,
+                                                        lineHeight = 13.sp,
+                                                        color = InkMuted,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            if (canDeleteHold) {
+                                                IconButton(
+                                                    onClick = { onDelete(hold) },
+                                                    modifier = Modifier.testTag("delete_hold_button_${hold.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Delete,
+                                                        contentDescription = "Hapus Hold",
+                                                        tint = TerracottaRed,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
+                                                }
+                                            }
+                                            Button(
+                                                onClick = { onResume(hold) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                                                shape = RoundedCornerShape(9.dp),
+                                                contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp),
+                                                modifier = Modifier
+                                                    .height(34.dp)
+                                                    .testTag("resume_hold_button_${hold.id}")
+                                            ) {
+                                                Text("Lanjut", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Tutup") }
+        }
+    )
+
+    selectedHoldDetail?.let { (queueNumber, hold) ->
+        HoldOrderDetailDialog(
+            queueNumber = queueNumber,
+            hold = hold,
+            canDeleteHold = canDeleteHold,
+            pajakPersen = pajakPersen,
+            serviceChargePersen = serviceChargePersen,
+            onDismiss = { selectedHoldDetail = null },
+            onResume = {
+                selectedHoldDetail = null
+                onResume(hold)
+            },
+            onDelete = {
+                selectedHoldDetail = null
+                onDelete(hold)
+            }
+        )
+    }
+}
+
+@Composable
+private fun HoldOrderDetailDialog(
+    queueNumber: Int,
+    hold: HoldOrder,
+    canDeleteHold: Boolean,
+    pajakPersen: Double,
+    serviceChargePersen: Double,
+    onDismiss: () -> Unit,
+    onResume: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val parsedItems = remember(hold.itemsJson) {
+        HoldOrderItemDraft.fromJson(hold.itemsJson)
+    }
+    val orderNumber = remember(hold.id, hold.cloudId, hold.itemsJson, hold.namaPelangganAtauMeja) {
+        formatHoldOrderNumber(hold)
+    }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    val itemsSubtotal = remember(parsedItems, hold.totalEstimasi) {
+        if (parsedItems.isNotEmpty()) {
+            parsedItems.sumOf { (it.hargaMenu + it.hargaTambahanAddOn) * it.qty }
+        } else {
+            hold.totalEstimasi
+        }
+    }
+    val isPercentDiscount = hold.tipeDiskon.equals("PERSEN", ignoreCase = true)
+    val diskonRupiah = remember(itemsSubtotal, hold.tipeDiskon, hold.nilaiDiskon) {
+        if (isPercentDiscount) {
+            ((itemsSubtotal * hold.nilaiDiskon.coerceIn(0L, 100L)) / 100.0).roundToLong()
+        } else {
+            hold.nilaiDiskon.coerceIn(0L, itemsSubtotal)
+        }
+    }
+    val setelahDiskon = (itemsSubtotal - diskonRupiah).coerceAtLeast(0L)
+    val computedService = ((setelahDiskon * serviceChargePersen.coerceIn(0.0, 100.0)) / 100.0).roundToLong()
+    val computedPajak = (((setelahDiskon + computedService) * pajakPersen.coerceIn(0.0, 100.0)) / 100.0).roundToLong()
+    val totalTagihan = if (hold.totalEstimasi > 0L || parsedItems.isEmpty()) {
+        hold.totalEstimasi
+    } else {
+        (setelahDiskon + computedService + computedPajak).coerceAtLeast(0L)
+    }
+    val extraChargesDiff = (totalTagihan - setelahDiskon).coerceAtLeast(0L)
+    val matchesCurrentRates = extraChargesDiff == (computedService + computedPajak)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = QiloDialogProperties
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            val maxDialogHeight = (maxHeight * 0.90f).coerceIn(360.dp, 640.dp)
+            Surface(
+                modifier = Modifier
+                    .qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth)
+                    .heightIn(max = maxDialogHeight)
+                    .testTag("hold_order_detail_dialog"),
+                shape = RoundedCornerShape(22.dp),
+                color = CanvasWhite,
+                tonalElevation = 6.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Header
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MintContainer),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.ReceiptLong,
+                                        contentDescription = null,
+                                        tint = EmeraldDeep,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "Detail Pesanan Di-Hold",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "No. Order: $orderNumber",
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = InkMuted
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = MintContainer,
+                                shape = RoundedCornerShape(8.dp),
+                                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f))
+                            ) {
+                                Text(
+                                    text = "#$queueNumber",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = EmeraldDeep,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = SubtleGrayBg,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, BorderLight),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = hold.namaPelangganAtauMeja,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkDark,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    val orderLabel = buildString {
+                                        append(hold.tipePesanan.ifBlank { "Dine-In" })
+                                        if (hold.nomorMeja.isNotBlank()) {
+                                            append(" • Meja ${hold.nomorMeja}")
+                                        }
+                                    }
+                                    Surface(
+                                        color = NeutralChipSurface,
+                                        shape = RoundedCornerShape(50)
+                                    ) {
+                                        Text(
+                                            text = orderLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = InkDark,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "Waktu Hold: ${CurrencyFormatter.formatDateTime(hold.waktuHold)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkMuted
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = BorderLight)
+
+                    // Scrollable items + total summary
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Daftar Item (${parsedItems.sumOf { it.qty }} item)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark
+                        )
+
+                        if (parsedItems.isEmpty()) {
+                            Surface(
+                                color = SubtleGrayBg,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, BorderLight),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Rincian item pesanan tidak tersedia.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = InkMuted,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                parsedItems.forEach { item ->
+                                    val unitPrice = item.hargaMenu + item.hargaTambahanAddOn
+                                    val lineSubtotal = unitPrice * item.qty
+                                    Surface(
+                                        color = SubtleGrayBg,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, BorderLight),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.weight(1f),
+                                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Text(
+                                                    text = item.namaMenu,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = InkDark
+                                                )
+                                                Text(
+                                                    text = "${item.qty} x ${CurrencyFormatter.formatRupiah(unitPrice)}",
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 11.sp,
+                                                    color = InkMuted
+                                                )
+                                                if (item.addOnsSummary.isNotBlank()) {
+                                                    Text(
+                                                        text = "Add-on: ${item.addOnsSummary}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = EmeraldDeep
+                                                    )
+                                                }
+                                                if (item.catatan.isNotBlank()) {
+                                                    Text(
+                                                        text = "Catatan: ${item.catatan}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = InkMuted
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = CurrencyFormatter.formatRupiah(lineSubtotal),
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                color = InkDark
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            color = MintContainer.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.3f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Subtotal",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = InkMuted
+                                    )
+                                    Text(
+                                        text = CurrencyFormatter.formatRupiah(itemsSubtotal),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = InkDark
+                                    )
+                                }
+
+                                if (diskonRupiah > 0L) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = if (isPercentDiscount) {
+                                                "Diskon (${hold.nilaiDiskon}%)"
+                                            } else {
+                                                "Diskon"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TerracottaRed
+                                        )
+                                        Text(
+                                            text = "-${CurrencyFormatter.formatRupiah(diskonRupiah)}",
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TerracottaRed
+                                        )
+                                    }
+                                }
+
+                                if (matchesCurrentRates) {
+                                    if (computedService > 0L) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Service (${formatHoldPercentLabel(serviceChargePersen)}%)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = InkMuted
+                                            )
+                                            Text(
+                                                text = CurrencyFormatter.formatRupiah(computedService),
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = InkDark
+                                            )
+                                        }
+                                    }
+                                    if (computedPajak > 0L) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = "Pajak (${formatHoldPercentLabel(pajakPersen)}%)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = InkMuted
+                                            )
+                                            Text(
+                                                text = CurrencyFormatter.formatRupiah(computedPajak),
+                                                fontFamily = JetBrainsMonoFamily,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = InkDark
+                                            )
+                                        }
+                                    }
+                                } else if (extraChargesDiff > 0L) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "Pajak & Service",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = InkMuted
+                                        )
+                                        Text(
+                                            text = CurrencyFormatter.formatRupiah(extraChargesDiff),
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = InkDark
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(
+                                    color = EmeraldPrimary.copy(alpha = 0.25f),
+                                    modifier = Modifier.padding(vertical = 2.dp)
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Total Tagihan",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = InkDark
+                                    )
+                                    Text(
+                                        text = CurrencyFormatter.formatRupiah(totalTagihan),
+                                        fontFamily = JetBrainsMonoFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 16.sp,
+                                        color = EmeraldPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = BorderLight)
+
+                    // Action buttons footer
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onResume,
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("detail_hold_resume_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ShoppingCartCheckout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Lanjut ke Kasir", fontWeight = FontWeight.Bold)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = onDismiss,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("detail_hold_close_button")
+                            ) {
+                                Text("Tutup", fontWeight = FontWeight.SemiBold, color = InkDark)
+                            }
+
+                            if (canDeleteHold) {
+                                OutlinedButton(
+                                    onClick = { showDeleteConfirm = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.55f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = TerracottaRed),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("detail_hold_delete_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Hapus", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            properties = QiloDialogProperties,
+            modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.PinDialogMaxWidth),
+            containerColor = CanvasWhite,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = "Hapus Pesanan Di-Hold?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+            },
+            text = {
+                Text(
+                    text = "Pesanan #$queueNumber ($orderNumber) atas nama \"${hold.namaPelangganAtauMeja}\" akan dihapus dari daftar hold.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkMuted
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Batal", color = InkDark)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("confirm_delete_hold_detail_button")
+                ) {
+                    Text("Ya, Hapus", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HoldResumeOutOfStockDialog(
+    outOfStockItems: List<String>,
+    isCartEmpty: Boolean,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = QiloDialogProperties,
+        modifier = Modifier
+            .qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth)
+            .testTag("hold_out_of_stock_dialog"),
         containerColor = CanvasWhite,
         shape = RoundedCornerShape(20.dp),
         title = {
@@ -2303,18 +3242,18 @@ private fun HoldOrderListDialog(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MintContainer),
+                        .background(AmberWarningContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Bookmarks,
+                        imageVector = Icons.Filled.WarningAmber,
                         contentDescription = null,
-                        tint = EmeraldDeep,
-                        modifier = Modifier.size(20.dp)
+                        tint = TerracottaRed,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
                 Text(
-                    text = "Daftar Pesanan Di-Hold (${holdOrders.size})",
+                    text = "Beberapa Item Stok Habis",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = InkDark
@@ -2322,81 +3261,74 @@ private fun HoldOrderListDialog(
             }
         },
         text = {
-            if (holdOrders.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    text = "Belum ada pesanan yang di-hold.",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Item berikut tidak dimasukkan ke keranjang karena stok sudah habis. Hanya item yang masih tersedia yang masuk ke keranjang:",
+                    style = MaterialTheme.typography.bodySmall,
                     color = InkMuted
                 )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+
+                Surface(
+                    color = AmberWarningContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, AmberWarning.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(holdOrders, key = { it.id }) { hold ->
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = SubtleGrayBg,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        outOfStockItems.forEach { entry ->
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = hold.namaPelangganAtauMeja,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = InkDark
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatDateTime(hold.waktuHold),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = InkMuted
-                                    )
-                                    Text(
-                                        text = CurrencyFormatter.formatRupiah(hold.totalEstimasi),
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = EmeraldPrimary
-                                    )
-                                }
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (canDeleteHold) {
-                                        IconButton(
-                                            onClick = { onDelete(hold) },
-                                            modifier = Modifier.testTag("delete_hold_button_${hold.id}")
-                                        ) {
-                                            Icon(Icons.Filled.Delete, contentDescription = "Hapus Hold", tint = TerracottaRed)
-                                        }
-                                    }
-                                    Button(
-                                        onClick = { onResume(hold) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.height(40.dp)
-                                    ) {
-                                        Text("Lanjut", fontWeight = FontWeight.Bold)
-                                    }
-                                }
+                                Text(
+                                    text = "•",
+                                    fontWeight = FontWeight.Bold,
+                                    color = TerracottaRed,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    text = entry,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium,
+                                    color = InkDark,
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
                 }
+
+                if (isCartEmpty) {
+                    Text(
+                        text = "Seluruh item pada pesanan hold tersebut stoknya habis, sehingga keranjang kasir tidak terisi item.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TerracottaRed,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Tutup") }
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("hold_out_of_stock_acknowledge_button")
+            ) {
+                Text("Mengerti", fontWeight = FontWeight.Bold)
+            }
         }
     )
 }

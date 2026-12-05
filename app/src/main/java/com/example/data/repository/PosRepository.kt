@@ -857,6 +857,18 @@ class PosRepository(
         }
     }
 
+    suspend fun refreshHoldOrdersOnly(): Result<Unit> = withContext(Dispatchers.IO) {
+        val current = getPengaturanOnce()
+        if (current.userId.isBlank() ||
+            current.userId.startsWith("local-skip") ||
+            !SupabaseManager.isConfigured() ||
+            !isDeviceOnline()
+        ) {
+            return@withContext Result.success(Unit)
+        }
+        SupabaseManager.syncHoldOrdersOnly(this@PosRepository, userIdOverride = current.userId)
+    }
+
     suspend fun syncOnAppOpenIfAuthenticated(): Result<Long>? {
         if (System.currentTimeMillis() < suppressStartupSyncUntilMs) {
             return null
@@ -3827,6 +3839,20 @@ class PosRepository(
             }
     }
 
+    suspend fun mergeHoldOrdersOnly(
+        remoteHoldOrders: List<HoldOrderSyncDto>,
+        pruneMissingSyncedHoldOrders: Boolean,
+        tombstones: List<SyncDeleteTombstone>
+    ) {
+        val lastSyncTime = getPengaturanOnce().lastSyncTime
+        mergeRemoteHoldOrders(
+            remoteHoldOrders = remoteHoldOrders,
+            pruneMissingSyncedHoldOrders = pruneMissingSyncedHoldOrders,
+            lastSyncTime = lastSyncTime,
+            tombstones = tombstones
+        )
+    }
+
     private suspend fun mergeRemoteHoldOrders(
         remoteHoldOrders: List<HoldOrderSyncDto>,
         pruneMissingSyncedHoldOrders: Boolean,
@@ -3837,10 +3863,18 @@ class PosRepository(
             SyncDeleteTombstoneStore.matchesHoldOrder(tombstones, remote)
         }
 
+        val activeUserId = getPengaturanOnce().userId.trim()
         if (pruneMissingSyncedHoldOrders && lastSyncTime > 0L) {
             val currentLocalHolds = transaksiDao.getAllHoldOrdersOnce()
             for (local in currentLocalHolds) {
-                if (local.waktuHold <= lastSyncTime && local.updatedAt <= lastSyncTime) {
+                val isPendingLocal = isCloudLinkedUserId(activeUserId) &&
+                    PendingSyncStore.isPending(
+                        userId = activeUserId,
+                        table = PendingSyncStore.TABLE_HOLD_ORDERS,
+                        localId = local.id,
+                        cloudId = local.cloudId
+                    )
+                if (!isPendingLocal && local.waktuHold <= lastSyncTime && local.updatedAt <= lastSyncTime) {
                     val stillInCloud = filteredRemote.any { remote ->
                         val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
                         val rWaktu = remote.resolvedWaktuHold()
@@ -3874,6 +3908,12 @@ class PosRepository(
             if (cleanLabel.isBlank() || remote.itemsJson.isBlank()) return@forEach
             val resolvedWaktu = remote.resolvedWaktuHold().takeIf { it > 0L } ?: System.currentTimeMillis()
             val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
+            val resolvedOrderCode = remote.resolvedOrderCode.trim()
+                .ifBlank { HoldOrderItemDraft.extractOrderCodeFromItemsJson(remote.itemsJson) }
+                .ifBlank { HoldOrderItemDraft.extractWebOrderCode(remote.catatan) }
+                .ifBlank { HoldOrderItemDraft.extractWebOrderCode(remoteCloudId) }
+                .ifBlank { HoldOrderItemDraft.extractWebOrderCode(cleanLabel) }
+
             val matchedHold = localHoldsMutable.firstOrNull { local ->
                 when {
                     remoteCloudId.isNotBlank() && local.cloudId.equals(remoteCloudId, ignoreCase = true) -> true
@@ -3902,14 +3942,20 @@ class PosRepository(
                     } else {
                         draft.addOnIds.filter { it in addOnsById }
                     }
-                    draft.copy(menuId = resolvedMenuId, addOnIds = resolvedAddOnIds)
+                    draft.copy(
+                        menuId = resolvedMenuId,
+                        addOnIds = resolvedAddOnIds,
+                        noOrder = resolvedOrderCode.ifBlank { draft.noOrder }
+                    )
                 }
                 HoldOrderItemDraft.toJson(remappedDrafts)
             } else {
-                remote.itemsJson
+                HoldOrderItemDraft.attachOrderCodeToItemsJson(remote.itemsJson, resolvedOrderCode)
             }
 
             if (matchedHold != null) {
+                val existingCode = HoldOrderItemDraft.extractOrderCodeFromItemsJson(matchedHold.itemsJson)
+                val needsCodeBackfill = existingCode.isBlank() && resolvedOrderCode.isNotBlank()
                 if (remote.updatedAt > matchedHold.updatedAt) {
                     val updatedHold = matchedHold.copy(
                         namaPelangganAtauMeja = cleanLabel,
@@ -3922,6 +3968,13 @@ class PosRepository(
                         nomorMeja = remote.nomorMeja,
                         cloudId = remoteCloudId.ifBlank { matchedHold.cloudId },
                         updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                    transaksiDao.updateHoldOrder(updatedHold)
+                    val idx = localHoldsMutable.indexOfFirst { it.id == matchedHold.id }
+                    if (idx >= 0) localHoldsMutable[idx] = updatedHold
+                } else if (needsCodeBackfill) {
+                    val updatedHold = matchedHold.copy(
+                        itemsJson = HoldOrderItemDraft.attachOrderCodeToItemsJson(matchedHold.itemsJson, resolvedOrderCode)
                     )
                     transaksiDao.updateHoldOrder(updatedHold)
                     val idx = localHoldsMutable.indexOfFirst { it.id == matchedHold.id }

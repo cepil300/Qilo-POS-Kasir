@@ -18,10 +18,12 @@ import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
 import com.example.util.CurrencyFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -88,6 +90,7 @@ data class KasirUiState(
     val selectedKategori: String = "Semua",
     val categories: List<String> = listOf("Semua", "Kopi", "Non-Kopi", "Makanan"),
     val menuCards: List<MenuCardUi> = emptyList(),
+    val allMenus: List<MenuWithResep> = emptyList(),
     val allAddOns: List<AddOnWithResep> = emptyList(),
     val bahanMap: Map<Long, BahanBaku> = emptyMap(),
     val cartAllocatedBahan: Map<Long, Double> = emptyMap(),
@@ -108,6 +111,7 @@ data class KasirUiState(
     val pengaturanToko: PengaturanToko = PengaturanToko(),
     val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
     val isHoldListDialogOpen: Boolean = false,
+    val holdResumeOutOfStockItems: List<String> = emptyList(),
     val isSyncingCloud: Boolean = false,
     val feedbackMessage: String? = null
 ) {
@@ -194,6 +198,7 @@ private data class KasirDraftState(
     val isProcessingCheckout: Boolean = false,
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
     val isHoldListDialogOpen: Boolean = false,
+    val holdResumeOutOfStockItems: List<String> = emptyList(),
     val isSyncingCloud: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -208,6 +213,8 @@ private data class KasirCatalogSnapshot(
 class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
     private val draftState = MutableStateFlow(KasirDraftState())
+    private val _isRefreshingHoldOrders = MutableStateFlow(false)
+    val isRefreshingHoldOrders: StateFlow<Boolean> = _isRefreshingHoldOrders.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -220,6 +227,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     lastSeenUserId = newUserId
                     if (prev != null && !prev.equals(newUserId, ignoreCase = true)) {
                         draftState.value = KasirDraftState()
+                        _isRefreshingHoldOrders.value = false
                     }
                 }
         }
@@ -307,6 +315,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             selectedKategori = activeKategori,
             categories = if (categoriesList.size > 1) categoriesList else listOf("Semua", "Kopi", "Non-Kopi", "Makanan"),
             menuCards = menuCards,
+            allMenus = menus,
             allAddOns = addOns,
             bahanMap = bahanMap,
             cartAllocatedBahan = allocatedBahan,
@@ -327,6 +336,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             pengaturanToko = pengaturanToko,
             shiftSummary = shiftSummary,
             isHoldListDialogOpen = draft.isHoldListDialogOpen,
+            holdResumeOutOfStockItems = draft.holdResumeOutOfStockItems,
             isSyncingCloud = draft.isSyncingCloud || repoSyncing,
             feedbackMessage = draft.feedbackMessage
         )
@@ -354,10 +364,42 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun openHoldListDialog() {
         draftState.update { it.copy(isHoldListDialogOpen = true) }
+        refreshHoldOrdersOnly()
+    }
+
+    fun refreshHoldOrdersOnly() {
+        if (_isRefreshingHoldOrders.value) return
+        _isRefreshingHoldOrders.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                repository.refreshHoldOrdersOnly()
+                    .onFailure { err ->
+                        com.example.util.StartupCrashLogger.logException(
+                            null,
+                            "RefreshHoldOrdersOnly",
+                            err
+                        )
+                    }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                com.example.util.StartupCrashLogger.logException(
+                    null,
+                    "RefreshHoldOrdersOnly",
+                    e
+                )
+            } finally {
+                _isRefreshingHoldOrders.value = false
+            }
+        }
     }
 
     fun dismissHoldListDialog() {
         draftState.update { it.copy(isHoldListDialogOpen = false) }
+    }
+
+    fun dismissHoldResumeOutOfStockDialog() {
+        draftState.update { it.copy(holdResumeOutOfStockItems = emptyList()) }
     }
 
     fun syncCloudNow() {
@@ -748,18 +790,32 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun resumeHoldOrder(holdOrder: HoldOrder) {
         val currentState = uiState.value
-        val menuMap = currentState.menuCards.associate { it.menuWithResep.menu.id to it.menuWithResep }
-        val menuByName = currentState.menuCards.associate {
-            it.menuWithResep.menu.nama.trim().lowercase() to it.menuWithResep
+        val activeMenus = currentState.allMenus.ifEmpty {
+            currentState.menuCards.map { it.menuWithResep }
         }
+        val menuMap = activeMenus.associateBy { it.menu.id }
+        val menuByName = activeMenus.associateBy { it.menu.nama.trim().lowercase() }
         val addOnMap = currentState.allAddOns.associateBy { it.addOn.id }
         val addOnByName = currentState.allAddOns.associateBy { it.addOn.nama.trim().lowercase() }
         val drafts = HoldOrderItemDraft.fromJson(holdOrder.itemsJson)
 
-        val restoredCart = drafts.mapNotNull { draft ->
+        val allocatedProdukJadi = mutableMapOf<Long, Int>()
+        val allocatedBahan = mutableMapOf<Long, Double>()
+        val restoredCart = mutableListOf<CartItem>()
+        val outOfStockItems = mutableListOf<String>()
+
+        for (draft in drafts) {
+            val qtyOrdered = draft.qty.coerceAtLeast(1)
+            val addOnLabel = draft.addOnsSummary.trim()
+            val addOnSuffix = if (addOnLabel.isNotBlank()) " ($addOnLabel)" else ""
+
             val menu = menuMap[draft.menuId]
                 ?: menuByName[draft.namaMenu.trim().lowercase()]
-                ?: return@mapNotNull null
+            if (menu == null || !menu.menu.isActive) {
+                outOfStockItems += "${draft.namaMenu}$addOnSuffix (${qtyOrdered}x) - Stok habis / menu tidak tersedia"
+                continue
+            }
+
             val addOnsById = draft.addOnIds.mapNotNull { addOnMap[it] }
             val addOns = if (addOnsById.isNotEmpty() || draft.addOnsSummary.isBlank()) {
                 addOnsById
@@ -767,26 +823,92 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 draft.addOnsSummary.split(",")
                     .mapNotNull { addOnByName[it.trim().lowercase()] }
             }
-            CartItem(
+
+            val neededPerUnit = mutableMapOf<Long, Double>()
+            if (!menu.menu.isProdukJadi) {
+                menu.resepList.forEach { r ->
+                    neededPerUnit[r.bahan.id] = (neededPerUnit[r.bahan.id] ?: 0.0) + r.resep.jumlahPakai
+                }
+            }
+            addOns.forEach { ao ->
+                ao.resepList.forEach { r ->
+                    neededPerUnit[r.bahan.id] = (neededPerUnit[r.bahan.id] ?: 0.0) + r.resep.jumlahPakai
+                }
+            }
+
+            var maxAvailable = if (menu.menu.isProdukJadi) {
+                val currentStok = menu.menu.stokLangsung.coerceAtLeast(0.0)
+                val alreadyAllocated = allocatedProdukJadi[menu.menu.id] ?: 0
+                val freeStok = (currentStok - alreadyAllocated).coerceAtLeast(0.0)
+                floor(freeStok + 1e-6).toInt().coerceAtLeast(0)
+            } else {
+                Int.MAX_VALUE
+            }
+
+            for ((bahanId, perUnit) in neededPerUnit) {
+                if (perUnit <= 0.0) continue
+                val bahan = currentState.bahanMap[bahanId]
+                if (bahan == null) {
+                    maxAvailable = 0
+                    break
+                }
+                val alreadyAllocated = allocatedBahan[bahanId] ?: 0.0
+                val freeStok = (bahan.stok - alreadyAllocated).coerceAtLeast(0.0)
+                val possible = floor((freeStok + 1e-6) / perUnit).toInt().coerceAtLeast(0)
+                if (possible < maxAvailable) {
+                    maxAvailable = possible
+                }
+            }
+
+            if (maxAvailable <= 0) {
+                outOfStockItems += "${draft.namaMenu}$addOnSuffix (${qtyOrdered}x) - Stok habis"
+                continue
+            }
+
+            val acceptedQty = minOf(qtyOrdered, maxAvailable)
+            if (acceptedQty < qtyOrdered) {
+                val sisaHabis = qtyOrdered - acceptedQty
+                outOfStockItems += "${draft.namaMenu}$addOnSuffix ($acceptedQty dari $qtyOrdered porsi masuk, $sisaHabis porsi stok habis)"
+            }
+
+            if (menu.menu.isProdukJadi) {
+                allocatedProdukJadi[menu.menu.id] = (allocatedProdukJadi[menu.menu.id] ?: 0) + acceptedQty
+            }
+            for ((bahanId, perUnit) in neededPerUnit) {
+                if (perUnit > 0.0) {
+                    allocatedBahan[bahanId] = (allocatedBahan[bahanId] ?: 0.0) + (perUnit * acceptedQty)
+                }
+            }
+
+            restoredCart += CartItem(
                 menuWithResep = menu,
                 selectedAddOns = addOns,
                 catatan = draft.catatan,
-                qty = draft.qty
+                qty = acceptedQty
             )
         }
 
+        viewModelScope.launch {
+            repository.deleteHoldOrder(holdOrder)
+        }
+
         if (restoredCart.isEmpty()) {
-            draftState.update { it.copy(feedbackMessage = "Menu pada Hold Order sudah tidak tersedia.") }
+            val finalOutOfStock = outOfStockItems.ifEmpty {
+                listOf("Semua item pada pesanan '${holdOrder.namaPelangganAtauMeja}' stoknya habis.")
+            }
+            draftState.update {
+                it.copy(
+                    holdResumeOutOfStockItems = finalOutOfStock,
+                    feedbackMessage = "Semua item pada '${holdOrder.namaPelangganAtauMeja}' stoknya habis."
+                )
+            }
             return
         }
 
         val discountType = runCatching { DiscountType.valueOf(holdOrder.tipeDiskon) }
             .getOrDefault(DiscountType.NOMINAL)
         val restoredOrderType = OrderType.fromLabel(holdOrder.tipePesanan)
-
-        viewModelScope.launch {
-            repository.deleteHoldOrder(holdOrder)
-        }
+        val displayOrderNumber = HoldOrderItemDraft.resolveDisplayOrderNumber(holdOrder)
 
         draftState.update {
             it.copy(
@@ -798,10 +920,18 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 tipeDiskon = discountType,
                 nilaiDiskonInput = if (holdOrder.nilaiDiskon > 0L) holdOrder.nilaiDiskon.toString() else "",
                 isPaymentScreenOpen = false,
-                feedbackMessage = "Melanjutkan pesanan '${holdOrder.namaPelangganAtauMeja}'."
+                holdResumeOutOfStockItems = outOfStockItems,
+                feedbackMessage = if (outOfStockItems.isEmpty()) {
+                    "Melanjutkan pesanan '${holdOrder.namaPelangganAtauMeja}' ($displayOrderNumber)."
+                } else {
+                    "Sebagian item stoknya habis ($displayOrderNumber). Item yang tersedia sudah masuk ke keranjang."
+                }
             )
         }
     }
+
+    fun resolveHoldOrderNumber(holdOrder: HoldOrder): String =
+        HoldOrderItemDraft.resolveDisplayOrderNumber(holdOrder)
 
     fun deleteHoldOrder(holdOrder: HoldOrder) {
         if (uiState.value.isKaryawanMode) {

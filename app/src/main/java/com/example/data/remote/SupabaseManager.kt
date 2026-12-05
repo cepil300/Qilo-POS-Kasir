@@ -1011,7 +1011,9 @@ data class HoldOrderSyncDto(
     @Serializable(with = FlexibleStringSerializer::class)
     val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
-    @SerialName("updated_at") val updatedAt: Long = 0L
+    @SerialName("updated_at") val updatedAt: Long = 0L,
+    @kotlinx.serialization.Transient
+    val resolvedOrderCode: String = ""
 ) {
     fun resolvedLabel(): String = namaPelangganAtauMeja.trim().ifBlank { namaPelanggan.trim() }
     fun resolvedWaktuHold(): Long = if (waktuHold > 0L) waktuHold else waktuSimpan
@@ -4735,7 +4737,55 @@ object SupabaseManager {
                 }
             }
         }
+        deleteOptionalWebOrderBestEffort(
+            supabase = supabase,
+            userId = cleanUserId,
+            cloudId = cleanCloudId,
+            remoteId = cleanRemoteId,
+            matchedRemoteIds = matchedRemoteIds
+        )
         evictRemoteId("hold_orders", cleanUserId, localId = localId, remoteId = cleanRemoteId)
+    }
+
+    private suspend fun deleteOptionalWebOrderBestEffort(
+        supabase: SupabaseClient,
+        userId: String,
+        cloudId: String,
+        remoteId: String,
+        matchedRemoteIds: Set<String>
+    ) {
+        val candidateIds = buildSet {
+            if (cloudId.isNotBlank()) {
+                add(cloudId)
+                if (cloudId.startsWith("web_", ignoreCase = true)) {
+                    add(cloudId.removePrefix("web_"))
+                }
+            }
+            if (remoteId.isNotBlank()) {
+                add(remoteId)
+                if (remoteId.startsWith("web_", ignoreCase = true)) {
+                    add(remoteId.removePrefix("web_"))
+                }
+            }
+            matchedRemoteIds.forEach { id ->
+                add(id)
+                if (id.startsWith("web_", ignoreCase = true)) {
+                    add(id.removePrefix("web_"))
+                }
+            }
+        }.filter { it.isNotBlank() }
+        if (candidateIds.isEmpty()) return
+
+        for (candidateId in candidateIds) {
+            runCatchingCancellable {
+                supabase.postgrest.from("web_orders").delete {
+                    filter {
+                        eq("user_id", userId)
+                        eq("id", candidateId)
+                    }
+                }
+            }
+        }
     }
 
     suspend fun deleteRemoteHoldOrder(userId: String, holdOrder: HoldOrder): Result<Unit> {
@@ -5177,7 +5227,7 @@ object SupabaseManager {
         val wasteLogsOut = fetchTableRowsResilient(supabase, userId, "waste_log", deserializer = WasteLogSyncDto.serializer())
         val logStokOut = fetchTableRowsResilient(supabase, userId, "log_stok", deserializer = LogStokSyncDto.serializer())
         val shiftsOut = fetchTableRowsResilient(supabase, userId, "shift_kasir", deserializer = ShiftKasirSyncDto.serializer())
-        val holdOrdersOut = fetchTableRowsResilient(supabase, userId, "hold_orders", deserializer = HoldOrderSyncDto.serializer())
+        val holdOrdersOut = fetchHoldOrdersAndWebOrdersResilient(supabase, userId)
         val pengeluaranKasOut = fetchTableRowsResilient(supabase, userId, "pengeluaran_kas", deserializer = PengeluaranKasSyncDto.serializer())
         val transaksiOut = fetchTableRowsResilient(supabase, userId, "transaksi", deserializer = TransaksiSyncDto.serializer())
 
@@ -6158,6 +6208,95 @@ object SupabaseManager {
         return didPushAny
     }
 
+    suspend fun syncHoldOrdersOnly(
+        repository: PosRepository,
+        userIdOverride: String? = null
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val pengaturan = repository.getPengaturanOnce()
+        val userId = (userIdOverride ?: pengaturan.userId).trim()
+        if (!isConfigured() || userId.isBlank() || userId.startsWith("local-skip")) {
+            return@withContext Result.success(Unit)
+        }
+        syncMutex.withLock {
+            runCatchingCancellable {
+                val supabase = requireClient()
+                ensureActiveSessionForSync(supabase, userId)
+
+                // 1. UPLOAD FIRST: flush pending hold_orders tombstones and pending local hold orders
+                val holdTombstones = SyncDeleteTombstoneStore.getTombstones(userId)
+                    .filter { it.table == "hold_orders" }
+                for (tombstone in holdTombstones) {
+                    deleteRemoteHoldOrderInternal(
+                        supabase = supabase,
+                        userId = userId,
+                        localId = tombstone.localId,
+                        cloudId = tombstone.cloudId,
+                        remoteId = tombstone.remoteId,
+                        waktuHold = tombstone.timestampKey,
+                        label = tombstone.nameKey
+                    )
+                    SyncDeleteTombstoneStore.removeTombstone(userId, tombstone.id)
+                }
+
+                val now = System.currentTimeMillis()
+                val pendingHoldItems = repository.getAllHoldOrdersOnce().mapNotNull { local ->
+                    val isPending = PendingSyncStore.isPending(
+                        userId = userId,
+                        table = PendingSyncStore.TABLE_HOLD_ORDERS,
+                        localId = local.id,
+                        cloudId = local.cloudId
+                    )
+                    if (!isPending) {
+                        null
+                    } else {
+                        val resolvedRemoteId = local.cloudId.trim()
+                            .ifBlank { deterministicRemoteId("hold_orders", userId, local.id) }
+                        cacheRemoteId("hold_orders", userId, local.id, "", resolvedRemoteId)
+                        local to local.toSyncDto(
+                            userId = userId,
+                            remoteId = resolvedRemoteId,
+                            updatedAt = local.updatedAt.takeIf { it > 0L } ?: now
+                        )
+                    }
+                }
+                if (pendingHoldItems.isNotEmpty()) {
+                    val res = upsertSchemaResilientIsolated(
+                        supabase = supabase,
+                        table = "hold_orders",
+                        items = pendingHoldItems.map { it.second },
+                        onConflict = "user_id,cloud_id"
+                    )
+                    res.succeededIndices.forEach { idx ->
+                        val pushed = pendingHoldItems.getOrNull(idx)?.first ?: return@forEach
+                        PendingSyncStore.clearPendingIfNotNewer(
+                            userId = userId,
+                            table = PendingSyncStore.TABLE_HOLD_ORDERS,
+                            localId = pushed.id,
+                            cloudId = pushed.cloudId,
+                            pushedUpdatedAt = pushed.updatedAt.takeIf { it > 0L } ?: now
+                        )
+                    }
+                    if (res.errors.isNotEmpty()) {
+                        throw IllegalStateException(formatAggregatedSyncError(res.errors))
+                    }
+                }
+
+                // 2. PULL LATER: fetch ONLY hold_orders & web_orders, ignore tombstones, merge into Room
+                val holdOrdersOut = fetchHoldOrdersAndWebOrdersResilient(supabase, userId)
+                if (holdOrdersOut.errorReason != null) {
+                    throw IllegalStateException(holdOrdersOut.errorReason)
+                }
+                val remainingTombstones = SyncDeleteTombstoneStore.getTombstones(userId)
+                repository.mergeHoldOrdersOnly(
+                    remoteHoldOrders = holdOrdersOut.rows,
+                    pruneMissingSyncedHoldOrders = holdOrdersOut.succeeded,
+                    tombstones = remainingTombstones
+                )
+                Unit
+            }.mapFailureFriendly("Gagal menyegarkan Hold Order")
+        }
+    }
+
     suspend fun syncAllData(
         repository: PosRepository,
         userIdOverride: String? = null
@@ -6994,12 +7133,20 @@ object SupabaseManager {
         remoteId: String,
         updatedAt: Long
     ): HoldOrderSyncDto {
-        val notesSummary = HoldOrderItemDraft.fromJson(itemsJson)
+        val parsedDrafts = HoldOrderItemDraft.fromJson(itemsJson)
+        val notesSummary = parsedDrafts
             .mapNotNull { draft ->
                 val cleanNote = draft.catatan.trim()
                 if (cleanNote.isNotBlank()) "${draft.namaMenu}: $cleanNote" else null
             }
             .joinToString("; ")
+        val webCode = HoldOrderItemDraft.extractOrderCodeFromItemsJson(itemsJson)
+        val finalCatatan = when {
+            webCode.isBlank() -> notesSummary
+            notesSummary.contains(webCode, ignoreCase = true) -> notesSummary
+            notesSummary.isBlank() -> webCode
+            else -> "$webCode • $notesSummary"
+        }
         return HoldOrderSyncDto(
             id = remoteId,
             userId = userId,
@@ -7015,9 +7162,340 @@ object SupabaseManager {
             totalEstimasi = totalEstimasi,
             tipePesanan = tipePesanan,
             nomorMeja = nomorMeja,
-            catatan = notesSummary,
-            updatedAt = updatedAt
+            catatan = finalCatatan,
+            updatedAt = updatedAt,
+            resolvedOrderCode = webCode
         )
+    }
+
+    private suspend fun fetchHoldOrdersAndWebOrdersResilient(
+        supabase: SupabaseClient,
+        userId: String
+    ): TableFetchOutcome<HoldOrderSyncDto> {
+        val rawHoldResult = runCatchingCancellable {
+            withAuthSessionRetry(supabase, userId) {
+                supabase.postgrest.from("hold_orders")
+                    .select { filter { eq("user_id", userId) } }
+                    .decodeList<JsonObject>()
+            }
+        }
+        val holdOutcome = rawHoldResult.fold(
+            onSuccess = { rawRows ->
+                val decoded = rawRows.mapIndexedNotNull { index, rawObj ->
+                    val sanitized = stripJsonNulls(rawObj)
+                    val base = try {
+                        jsonFormat.decodeFromJsonElement(HoldOrderSyncDto.serializer(), sanitized)
+                    } catch (t: Throwable) {
+                        com.example.util.StartupCrashLogger.logException(
+                            null,
+                            "DecodeRowFailed:hold_orders#$index",
+                            t
+                        )
+                        null
+                    } ?: return@mapIndexedNotNull null
+                    enrichHoldOrderDtoFromRaw(base, sanitized, fromWebOrdersTable = false)
+                }
+                TableFetchOutcome(rows = decoded, succeeded = true, errorReason = null)
+            },
+            onFailure = { err ->
+                if (isMissingTableError(err)) {
+                    com.example.util.StartupCrashLogger.logException(
+                        null,
+                        "OptionalTableMissing:hold_orders",
+                        err
+                    )
+                    TableFetchOutcome(rows = emptyList(), succeeded = false, errorReason = null)
+                } else {
+                    com.example.util.StartupCrashLogger.logException(
+                        null,
+                        "FetchTableFailed:hold_orders",
+                        err
+                    )
+                    TableFetchOutcome(rows = emptyList(), succeeded = false, errorReason = conciseSyncError(err))
+                }
+            }
+        )
+
+        val webRows = fetchOptionalWebOrdersAsHoldDtos(supabase, userId)
+        if (webRows.isEmpty()) return holdOutcome
+
+        val merged = holdOutcome.rows.toMutableList()
+        for (webDto in webRows) {
+            val webCloud = webDto.cloudId.trim().ifBlank { webDto.id.trim() }
+            val webRawId = webDto.id.trim()
+            val webCode = webDto.resolvedOrderCode.trim()
+            val matchIdx = merged.indexOfFirst { existing ->
+                val existingCloud = existing.cloudId.trim().ifBlank { existing.id.trim() }
+                (webCloud.isNotBlank() && existingCloud.equals(webCloud, ignoreCase = true)) ||
+                    (webRawId.isNotBlank() && (existing.id.equals(webRawId, ignoreCase = true) || existingCloud.equals(webRawId, ignoreCase = true))) ||
+                    (webCode.isNotBlank() && existing.resolvedOrderCode.equals(webCode, ignoreCase = true))
+            }
+            if (matchIdx >= 0) {
+                val existing = merged[matchIdx]
+                if (existing.resolvedOrderCode.isBlank() && webCode.isNotBlank()) {
+                    merged[matchIdx] = existing.copy(
+                        itemsJson = HoldOrderItemDraft.attachOrderCodeToItemsJson(existing.itemsJson, webCode),
+                        resolvedOrderCode = webCode
+                    )
+                }
+            } else {
+                merged.add(webDto)
+            }
+        }
+        return holdOutcome.copy(
+            rows = merged,
+            succeeded = holdOutcome.succeeded || webRows.isNotEmpty()
+        )
+    }
+
+    private suspend fun fetchOptionalWebOrdersAsHoldDtos(
+        supabase: SupabaseClient,
+        userId: String
+    ): List<HoldOrderSyncDto> {
+        val candidateUserColumns = listOf("user_id", "toko_id", "merchant_id", "owner_id")
+        var rawRows: List<JsonObject>? = null
+        for (col in candidateUserColumns) {
+            val attempt = runCatchingCancellable {
+                withAuthSessionRetry(supabase, userId) {
+                    supabase.postgrest.from("web_orders")
+                        .select { filter { eq(col, userId) } }
+                        .decodeList<JsonObject>()
+                }
+            }
+            if (attempt.isSuccess) {
+                rawRows = attempt.getOrDefault(emptyList())
+                break
+            }
+            val err = attempt.exceptionOrNull() ?: break
+            if (isMissingTableError(err)) return emptyList()
+            val msg = err.message.orEmpty()
+            val isMissingCol = msg.contains("42703", ignoreCase = true) ||
+                msg.contains("does not exist", ignoreCase = true) ||
+                msg.contains("Could not find the", ignoreCase = true)
+            if (!isMissingCol) {
+                return emptyList()
+            }
+        }
+        val rows = rawRows ?: return emptyList()
+        if (rows.isEmpty()) return emptyList()
+
+        val inactiveStatuses = setOf(
+            "SELESAI", "COMPLETED", "DONE", "PAID", "LUNAS",
+            "BATAL", "CANCELLED", "CANCELED", "VOID", "REJECTED",
+            "DITOLAK", "ARCHIVED", "PROCESSED", "CHECKED_OUT", "MASUK_HOLD"
+        )
+
+        return rows.mapNotNull { raw ->
+            val sanitized = stripJsonNulls(raw)
+            val status = rawOptString(sanitized, "status", "order_status", "state")
+                .trim()
+                .uppercase()
+            if (status in inactiveStatuses) return@mapNotNull null
+
+            val rawId = rawOptString(sanitized, "id", "order_id", "uuid")
+            val rawCloudId = rawOptString(sanitized, "cloud_id", "cloudId").ifBlank { rawId }
+            val customerName = rawOptString(
+                sanitized,
+                "nama_pelanggan_atau_meja",
+                "nama_pelanggan",
+                "customer_name",
+                "nama_pemesan",
+                "nama"
+            ).ifBlank { "Pelanggan QR" }
+            val tipePesanan = rawOptString(sanitized, "tipe_pesanan", "order_type", "tipe")
+                .ifBlank { "Dine-In" }
+            val nomorMeja = rawOptString(sanitized, "nomor_meja", "table_number", "meja")
+            val waktu = rawOptEpochMillis(sanitized, "waktu_hold", "waktu_simpan", "created_at", "updated_at")
+                .takeIf { it > 0L } ?: System.currentTimeMillis()
+            val updatedAt = rawOptEpochMillis(sanitized, "updated_at", "created_at", "waktu_hold")
+                .takeIf { it > 0L } ?: waktu
+            val normalizedItemsJson = extractNormalizedWebOrderItemsJson(sanitized)
+            if (normalizedItemsJson.isBlank() || normalizedItemsJson == "[]") return@mapNotNull null
+
+            val drafts = HoldOrderItemDraft.fromJson(normalizedItemsJson)
+            val fallbackTotal = drafts.sumOf { (it.hargaMenu + it.hargaTambahanAddOn) * it.qty }
+            val totalEstimasi = rawOptLong(
+                sanitized,
+                "total_estimasi",
+                "total_bayar",
+                "total_amount",
+                "total",
+                "grand_total",
+                "subtotal"
+            ).takeIf { it > 0L } ?: fallbackTotal
+            val tipeDiskon = rawOptString(sanitized, "tipe_diskon", "discount_type").ifBlank { "NOMINAL" }
+            val nilaiDiskon = rawOptLong(sanitized, "nilai_diskon", "discount_value", "diskon")
+            val catatan = rawOptString(sanitized, "catatan", "notes", "note", "keterangan")
+
+            val baseDto = HoldOrderSyncDto(
+                id = rawId,
+                userId = userId,
+                localId = 0L,
+                cloudId = rawCloudId.ifBlank { rawId },
+                namaPelangganAtauMeja = customerName,
+                namaPelanggan = customerName,
+                waktuHold = waktu,
+                waktuSimpan = waktu,
+                itemsJson = normalizedItemsJson,
+                tipeDiskon = tipeDiskon,
+                nilaiDiskon = nilaiDiskon,
+                totalEstimasi = totalEstimasi,
+                tipePesanan = tipePesanan,
+                nomorMeja = nomorMeja,
+                catatan = catatan,
+                updatedAt = updatedAt
+            )
+            enrichHoldOrderDtoFromRaw(baseDto, sanitized, fromWebOrdersTable = true)
+        }
+    }
+
+    private fun enrichHoldOrderDtoFromRaw(
+        base: HoldOrderSyncDto,
+        raw: JsonObject,
+        fromWebOrdersTable: Boolean
+    ): HoldOrderSyncDto {
+        val explicitCodeRaw = rawOptString(
+            raw,
+            "kode_antrean",
+            "kodeAntrean",
+            "no_order",
+            "noOrder",
+            "order_number",
+            "orderNumber",
+            "kode_order",
+            "kodeOrder",
+            "nomor_order",
+            "nomorOrder",
+            "queue_code",
+            "queueCode",
+            "queue_number",
+            "queueNumber",
+            "nomor_antrean"
+        )
+        val sourceRaw = rawOptString(
+            raw,
+            "sumber",
+            "source",
+            "origin",
+            "channel",
+            "order_source",
+            "tipe_sumber"
+        )
+        val isWebFlag = raw["is_web_order"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true ||
+            raw["from_web"]?.jsonPrimitive?.contentOrNull?.equals("true", ignoreCase = true) == true
+        val extraCatatan = rawOptString(raw, "catatan", "notes", "note", "keterangan")
+        val rawCreatedAt = rawOptEpochMillis(raw, "created_at", "waktu_hold", "waktu_simpan")
+
+        val regexFound = listOf(
+            explicitCodeRaw,
+            extraCatatan,
+            base.catatan,
+            base.cloudId,
+            base.id,
+            base.namaPelangganAtauMeja,
+            base.namaPelanggan,
+            HoldOrderItemDraft.extractOrderCodeFromItemsJson(base.itemsJson)
+        ).firstNotNullOfOrNull { candidate ->
+            HoldOrderItemDraft.extractWebOrderCode(candidate).takeIf { it.isNotBlank() }
+        }.orEmpty()
+
+        val isWebOrigin = fromWebOrdersTable ||
+            isWebFlag ||
+            sourceRaw.contains("web", ignoreCase = true) ||
+            sourceRaw.contains("qr", ignoreCase = true) ||
+            sourceRaw.contains("online", ignoreCase = true) ||
+            base.tipePesanan.contains("qr", ignoreCase = true) ||
+            base.tipePesanan.contains("web", ignoreCase = true) ||
+            (base.localId <= 0L && (
+                extraCatatan.contains("qr", ignoreCase = true) ||
+                    extraCatatan.contains("web", ignoreCase = true)
+                ))
+
+        val resolvedCode = when {
+            regexFound.isNotBlank() -> regexFound
+            explicitCodeRaw.isNotBlank() &&
+                !explicitCodeRaw.startsWith("#ORD-", ignoreCase = true) &&
+                !explicitCodeRaw.startsWith("ORD-", ignoreCase = true) -> {
+                if (isWebOrigin && !explicitCodeRaw.startsWith("WEB-", ignoreCase = true)) {
+                    "WEB-${explicitCodeRaw.trim().uppercase()}"
+                } else {
+                    explicitCodeRaw.trim()
+                }
+            }
+            isWebOrigin -> {
+                val effectiveTs = base.resolvedWaktuHold().takeIf { it > 0L } ?: rawCreatedAt
+                HoldOrderItemDraft.deriveWebOrderCodeFromIdOrTime(
+                    id = base.id,
+                    cloudId = base.cloudId,
+                    timestampMillis = effectiveTs
+                )
+            }
+            else -> ""
+        }
+
+        return if (resolvedCode.isNotBlank()) {
+            base.copy(
+                itemsJson = HoldOrderItemDraft.attachOrderCodeToItemsJson(base.itemsJson, resolvedCode),
+                resolvedOrderCode = resolvedCode
+            )
+        } else {
+            base
+        }
+    }
+
+    private fun extractNormalizedWebOrderItemsJson(raw: JsonObject): String {
+        val candidateKeys = listOf("items_json", "itemsJson", "items", "cart_items", "order_items")
+        for (key in candidateKeys) {
+            val element = raw[key] ?: continue
+            val rawArrayString = when (element) {
+                is JsonArray -> element.toString()
+                is JsonPrimitive -> element.contentOrNull?.trim().orEmpty()
+                else -> ""
+            }
+            if (rawArrayString.isBlank() || rawArrayString == "[]") continue
+            val parsed = HoldOrderItemDraft.fromJson(rawArrayString)
+            if (parsed.isNotEmpty()) {
+                return HoldOrderItemDraft.toJson(parsed)
+            }
+        }
+        return "[]"
+    }
+
+    private fun rawOptString(obj: JsonObject, vararg keys: String): String {
+        for (key in keys) {
+            val el = obj[key] ?: continue
+            if (el is JsonNull) continue
+            val value = (el as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (value.isNotBlank()) return value
+        }
+        return ""
+    }
+
+    private fun rawOptLong(obj: JsonObject, vararg keys: String): Long {
+        for (key in keys) {
+            val el = obj[key] ?: continue
+            if (el is JsonNull) continue
+            val raw = (el as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (raw.isBlank()) continue
+            val parsed = raw.toLongOrNull() ?: raw.toDoubleOrNull()?.roundToLong()
+            if (parsed != null) return parsed
+        }
+        return 0L
+    }
+
+    private fun rawOptEpochMillis(obj: JsonObject, vararg keys: String): Long {
+        for (key in keys) {
+            val el = obj[key] ?: continue
+            if (el is JsonNull) continue
+            val prim = el as? JsonPrimitive ?: continue
+            val raw = prim.contentOrNull?.trim().orEmpty()
+            if (raw.isBlank()) continue
+            raw.toLongOrNull()?.let { if (it > 0L) return it }
+            raw.toDoubleOrNull()?.toLong()?.let { if (it > 0L) return it }
+            val iso = SupabaseTimestampHelper.parseIsoToMillis(raw)
+            if (iso > 0L) return iso
+        }
+        return 0L
     }
 
     private fun Karyawan.toSyncDto(
