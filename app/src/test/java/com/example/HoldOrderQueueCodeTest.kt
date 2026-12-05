@@ -141,4 +141,49 @@ class HoldOrderQueueCodeTest {
         assertTrue(SyncDeleteTombstoneStore.matchesHoldOrder(tombstones, deletedDto))
         assertFalse(SyncDeleteTombstoneStore.matchesHoldOrder(tombstones, activeDto))
     }
+
+    @Test
+    fun `holdOrder toSyncDto populates explicit order code columns for manual and QR holds`() {
+        val manualHold = HoldOrder(
+            id = 5L,
+            namaPelangganAtauMeja = "Meja 2",
+            itemsJson = """[{"menuId":1,"namaMenu":"Americano","hargaMenu":18000,"qty":1}]""",
+            totalEstimasi = 18000L,
+            cloudId = "hold-manual-5"
+        )
+        val manualDto = with(SupabaseManager) {
+            manualHold.toSyncDto(userId = "u-1", remoteId = "hold-manual-5", updatedAt = 1000L)
+        }
+        assertEquals("#ORD-0005", manualDto.noOrder)
+        assertEquals("#ORD-0005", manualDto.nomorOrder)
+        assertEquals("#ORD-0005", manualDto.orderNumber)
+        assertEquals("#ORD-0005", manualDto.kodeAntrean)
+        assertEquals("#ORD-0005", manualDto.resolvedOrderCode)
+        assertTrue(manualDto.catatan.contains("#ORD-0005"))
+
+        val qrHold = HoldOrder(
+            id = 8L,
+            namaPelangganAtauMeja = "Sari",
+            itemsJson = """[{"menuId":1,"namaMenu":"Americano","hargaMenu":18000,"qty":1,"noOrder":"QL-7A4K"}]""",
+            totalEstimasi = 18000L,
+            tipePesanan = "QR Menu",
+            cloudId = "hold-qr-8"
+        )
+        val qrDto = with(SupabaseManager) {
+            qrHold.toSyncDto(userId = "u-1", remoteId = "hold-qr-8", updatedAt = 2000L)
+        }
+        assertEquals("QL-7A4K", qrDto.noOrder)
+        assertEquals("QL-7A4K", qrDto.nomorOrder)
+        assertEquals("QL-7A4K", qrDto.orderNumber)
+        assertEquals("QL-7A4K", qrDto.kodeAntrean)
+        assertEquals("QL-7A4K", qrDto.resolvedOrderCode)
+
+        val rawManualHold = json.parseToJsonElement("""{"no_order":"#ORD-0005"}""").jsonObject
+        val enrichedManual = SupabaseManager.enrichHoldOrderDtoFromRaw(
+            manualDto.copy(resolvedOrderCode = ""),
+            rawManualHold,
+            fromWebOrdersTable = false
+        )
+        assertEquals("#ORD-0005", enrichedManual.resolvedOrderCode)
+    }
 }

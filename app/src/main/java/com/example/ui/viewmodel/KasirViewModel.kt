@@ -186,6 +186,7 @@ private data class KasirDraftState(
     val selectedKategori: String = "Semua",
     val cartItems: List<CartItem> = emptyList(),
     val activeHoldOrderId: Long? = null,
+    val activeOrderCode: String = "",
     val namaPelangganAktif: String = "",
     val tipePesanan: OrderType = OrderType.DINE_IN,
     val nomorMejaInput: String = "",
@@ -724,6 +725,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             it.copy(
                 cartItems = emptyList(),
                 activeHoldOrderId = null,
+                activeOrderCode = "",
                 namaPelangganAktif = "",
                 tipePesanan = OrderType.DINE_IN,
                 nomorMejaInput = "",
@@ -740,6 +742,11 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         if (state.cartItems.isEmpty()) return
         val label = namaPelangganAtauMeja.trim().ifBlank { "Meja / Pelanggan" }
 
+        val preservedQueueCode = draftState.value.activeOrderCode
+            .trim()
+            .takeIf { HoldOrderItemDraft.isOnlineQueueOrderCode(it) }
+            .orEmpty()
+
         val drafts = state.cartItems.map { item ->
             HoldOrderItemDraft(
                 menuId = item.menuWithResep.menu.id,
@@ -749,7 +756,8 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 addOnsSummary = item.addOnsSummary,
                 hargaTambahanAddOn = item.addOnTotalPerUnit,
                 catatan = item.catatan,
-                qty = item.qty
+                qty = item.qty,
+                noOrder = preservedQueueCode
             )
         }
         val holdOrder = HoldOrder(
@@ -774,6 +782,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 it.copy(
                     cartItems = emptyList(),
                     activeHoldOrderId = null,
+                    activeOrderCode = "",
                     namaPelangganAktif = "",
                     tipePesanan = OrderType.DINE_IN,
                     nomorMejaInput = "",
@@ -913,6 +922,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             it.copy(
                 cartItems = restoredCart,
                 activeHoldOrderId = null,
+                activeOrderCode = displayOrderNumber,
                 namaPelangganAktif = holdOrder.namaPelangganAtauMeja,
                 tipePesanan = restoredOrderType,
                 nomorMejaInput = if (restoredOrderType == OrderType.DINE_IN) holdOrder.nomorMeja else "",
@@ -971,6 +981,11 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             state.pengaturanToko.resolvedNamaPemilik()
         }
 
+        val activeOrderCode = draftState.value.activeOrderCode.trim()
+        val nomorStrukOverride = activeOrderCode
+            .takeIf { HoldOrderItemDraft.isOnlineQueueOrderCode(it) }
+            ?.uppercase()
+
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -987,13 +1002,15 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                         nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else "",
                         pajakPersen = state.pajakPersen,
                         serviceChargePersen = state.serviceChargePersen,
-                        nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L
+                        nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L,
+                        nomorStrukOverride = nomorStrukOverride
                     )
                 }
                 draftState.update {
                     it.copy(
                         cartItems = emptyList(),
                         activeHoldOrderId = null,
+                        activeOrderCode = "",
                         namaPelangganAktif = "",
                         tipePesanan = OrderType.DINE_IN,
                         nomorMejaInput = "",

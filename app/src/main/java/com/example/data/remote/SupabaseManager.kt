@@ -703,6 +703,14 @@ data class TransaksiSyncDto(
     @SerialName("cloud_id") val cloudId: String = "",
     @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nomor_struk") val nomorStruk: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("no_order") val noOrder: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("nomor_order") val nomorOrder: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("order_number") val orderNumber: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("kode_antrean") val kodeAntrean: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     val tanggal: Long = 0L,
     @Serializable(with = FlexibleEpochMillisSerializer::class)
@@ -759,7 +767,20 @@ data class TransaksiSyncDto(
     @SerialName("items_json") val itemsJson: String = "[]",
     @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("items_summary") val itemsSummary: String = ""
-)
+) {
+    fun resolvedNomorStruk(): String {
+        val candidates = listOf(kodeAntrean, noOrder, nomorOrder, orderNumber, nomorStruk)
+        val queueCode = candidates.firstNotNullOfOrNull { candidate ->
+            HoldOrderItemDraft.extractWebOrderCode(candidate).takeIf { it.isNotBlank() }
+        }
+        if (!queueCode.isNullOrBlank()) return queueCode
+        return nomorStruk.trim()
+            .ifBlank { noOrder.trim() }
+            .ifBlank { nomorOrder.trim() }
+            .ifBlank { orderNumber.trim() }
+            .ifBlank { kodeAntrean.trim() }
+    }
+}
 
 @Serializable
 data class WasteLogSyncDto(
@@ -1008,6 +1029,14 @@ data class HoldOrderSyncDto(
     @SerialName("tipe_pesanan") val tipePesanan: String = "Dine-In",
     @Serializable(with = FlexibleStringSerializer::class)
     @SerialName("nomor_meja") val nomorMeja: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("no_order") val noOrder: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("nomor_order") val nomorOrder: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("order_number") val orderNumber: String = "",
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("kode_antrean") val kodeAntrean: String = "",
     @Serializable(with = FlexibleStringSerializer::class)
     val catatan: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
@@ -1554,7 +1583,9 @@ object SupabaseManager {
             val idVal = rawRow["id"]?.jsonPrimitive?.contentOrNull?.trim()
             val cloudIdVal = rawRow["cloud_id"]?.jsonPrimitive?.contentOrNull?.trim()
             val localIdVal = rawRow["local_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-            val nomorStrukVal = rawRow["nomor_struk"]?.jsonPrimitive?.contentOrNull?.trim()
+            val nomorStrukVal = rawRow["nomor_struk"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                ?: rawRow["no_order"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                ?: rawRow["order_number"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
             val namaVal = rawRow["nama"]?.jsonPrimitive?.contentOrNull?.trim()
             val menuIdVal = rawRow["menu_id"]?.jsonPrimitive?.contentOrNull?.trim()
             val addOnIdVal = rawRow["add_on_id"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -1564,7 +1595,9 @@ object SupabaseManager {
                 val remoteId = remote["id"]?.jsonPrimitive?.contentOrNull?.trim()
                 val remoteCloudId = remote["cloud_id"]?.jsonPrimitive?.contentOrNull?.trim()
                 val remoteLocalId = remote["local_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                val remoteNomorStruk = remote["nomor_struk"]?.jsonPrimitive?.contentOrNull?.trim()
+                val remoteNomorStruk = remote["nomor_struk"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                    ?: remote["no_order"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
+                    ?: remote["order_number"]?.jsonPrimitive?.contentOrNull?.trim()?.ifBlank { null }
                 val remoteNama = remote["nama"]?.jsonPrimitive?.contentOrNull?.trim()
                 val remoteMenuId = remote["menu_id"]?.jsonPrimitive?.contentOrNull?.trim()
                 val remoteAddOnId = remote["add_on_id"]?.jsonPrimitive?.contentOrNull?.trim()
@@ -3295,7 +3328,7 @@ object SupabaseManager {
             .mapNotNull { dto -> dto.cloudId.trim().ifBlank { dto.id.trim() }.takeIf { it.isNotBlank() }?.lowercase() }
             .toSet()
         val remoteNomorStrukKeys = remoteTransaksi
-            .mapNotNull { dto -> dto.nomorStruk.trim().takeIf { it.isNotBlank() }?.lowercase() }
+            .mapNotNull { dto -> dto.resolvedNomorStruk().takeIf { it.isNotBlank() }?.lowercase() }
             .toSet()
 
         val bahanDeltas = linkedMapOf<Long, Double>()
@@ -5278,7 +5311,7 @@ object SupabaseManager {
         remotePengeluaranKas
             .filterNot { dto -> SyncDeleteTombstoneStore.matchesPengeluaranKas(pendingTombstones, dto) }
             .forEach { cacheRemoteId("pengeluaran_kas", userId, it.localId, it.keterangan, it.id) }
-        remoteTransaksi.forEach { cacheRemoteId("transaksi", userId, it.localId, it.nomorStruk, it.id) }
+        remoteTransaksi.forEach { cacheRemoteId("transaksi", userId, it.localId, it.resolvedNomorStruk(), it.id) }
 
         return CloudSyncSnapshot(
             remoteKategori = remoteKategori,
@@ -5481,8 +5514,10 @@ object SupabaseManager {
             }
             .toMap()
         val remoteTrxByNomorStruk = remoteTransaksi
-            .filter { it.nomorStruk.isNotBlank() }
-            .associateBy { it.nomorStruk.trim().lowercase() }
+            .mapNotNull { dto ->
+                dto.resolvedNomorStruk().takeIf { it.isNotBlank() }?.lowercase()?.let { it to dto }
+            }
+            .toMap()
 
         val transaksiDtos = unsyncedTransaksi.map { twd ->
             val localCloudKey = twd.transaksi.cloudId.trim().lowercase()
@@ -7131,7 +7166,7 @@ object SupabaseManager {
         )
     }
 
-    private fun HoldOrder.toSyncDto(
+    internal fun HoldOrder.toSyncDto(
         userId: String,
         remoteId: String,
         updatedAt: Long
@@ -7143,12 +7178,18 @@ object SupabaseManager {
                 if (cleanNote.isNotBlank()) "${draft.namaMenu}: $cleanNote" else null
             }
             .joinToString("; ")
-        val webCode = HoldOrderItemDraft.extractOrderCodeFromItemsJson(itemsJson)
+        val extractedCode = HoldOrderItemDraft.extractOrderCodeFromItemsJson(itemsJson)
+        val displayCode = extractedCode.ifBlank { HoldOrderItemDraft.resolveDisplayOrderNumber(this) }
+        val normalizedItemsJson = if (extractedCode.isBlank() && displayCode.isNotBlank()) {
+            HoldOrderItemDraft.attachOrderCodeToItemsJson(itemsJson, displayCode)
+        } else {
+            itemsJson
+        }
         val finalCatatan = when {
-            webCode.isBlank() -> notesSummary
-            notesSummary.contains(webCode, ignoreCase = true) -> notesSummary
-            notesSummary.isBlank() -> webCode
-            else -> "$webCode • $notesSummary"
+            displayCode.isBlank() -> notesSummary
+            notesSummary.contains(displayCode, ignoreCase = true) -> notesSummary
+            notesSummary.isBlank() -> displayCode
+            else -> "$displayCode • $notesSummary"
         }
         return HoldOrderSyncDto(
             id = remoteId,
@@ -7159,15 +7200,19 @@ object SupabaseManager {
             namaPelanggan = namaPelangganAtauMeja,
             waktuHold = waktuHold,
             waktuSimpan = waktuHold,
-            itemsJson = itemsJson,
+            itemsJson = normalizedItemsJson,
             tipeDiskon = tipeDiskon,
             nilaiDiskon = nilaiDiskon,
             totalEstimasi = totalEstimasi,
             tipePesanan = tipePesanan,
             nomorMeja = nomorMeja,
+            noOrder = displayCode,
+            nomorOrder = displayCode,
+            orderNumber = displayCode,
+            kodeAntrean = displayCode,
             catatan = finalCatatan,
             updatedAt = updatedAt,
-            resolvedOrderCode = webCode
+            resolvedOrderCode = displayCode
         )
     }
 
@@ -7430,8 +7475,10 @@ object SupabaseManager {
         val resolvedCode = when {
             regexFound.isNotBlank() -> regexFound
             effectiveExplicitCode.isNotBlank() &&
-                !effectiveExplicitCode.startsWith("#ORD-", ignoreCase = true) &&
-                !effectiveExplicitCode.startsWith("ORD-", ignoreCase = true) -> {
+                (!isWebOrigin || (
+                    !effectiveExplicitCode.startsWith("#ORD-", ignoreCase = true) &&
+                        !effectiveExplicitCode.startsWith("ORD-", ignoreCase = true)
+                    )) -> {
                 val cleanExplicit = effectiveExplicitCode.trim()
                 val upperExplicit = cleanExplicit.uppercase()
                 when {
@@ -7701,46 +7748,53 @@ object SupabaseManager {
         updatedAt = updatedAt
     )
 
-    private fun Transaksi.toSyncDto(
+    internal fun Transaksi.toSyncDto(
         userId: String,
         remoteId: String,
         itemsSummary: String,
         itemsJson: String
-    ): TransaksiSyncDto = TransaksiSyncDto(
-        id = remoteId,
-        userId = userId,
-        localId = id,
-        cloudId = cloudId.trim().ifBlank { remoteId },
-        nomorStruk = nomorStruk,
-        tanggal = waktuTransaksi,
-        waktuTransaksi = waktuTransaksi,
-        subtotal = subtotal,
-        tipeDiskon = tipeDiskon,
-        nilaiDiskon = nilaiDiskon,
-        diskonRupiah = diskonRupiah,
-        totalBayar = totalBayar,
-        totalHpp = totalHpp,
-        metodeBayar = metodePembayaran,
-        metodePembayaran = metodePembayaran,
-        uangDiterima = uangDiterima,
-        kembalian = kembalian,
-        namaPelanggan = namaPelanggan,
-        namaKasir = namaKasir,
-        tipePesanan = tipePesanan,
-        nomorMeja = nomorMeja,
-        pajakPersen = pajakPersen,
-        pajakRupiah = pajakRupiah,
-        serviceChargePersen = serviceChargePersen,
-        serviceChargeRupiah = serviceChargeRupiah,
-        nominalTunai = nominalTunai,
-        nominalQris = nominalQris,
-        isVoid = isVoid,
-        alasanVoid = alasanVoid,
-        waktuVoid = waktuVoid,
-        voidOleh = voidOleh,
-        itemsJson = itemsJson,
-        itemsSummary = itemsSummary
-    )
+    ): TransaksiSyncDto {
+        val cleanNomor = nomorStruk.trim()
+        return TransaksiSyncDto(
+            id = remoteId,
+            userId = userId,
+            localId = id,
+            cloudId = cloudId.trim().ifBlank { remoteId },
+            nomorStruk = cleanNomor,
+            noOrder = cleanNomor,
+            nomorOrder = cleanNomor,
+            orderNumber = cleanNomor,
+            kodeAntrean = cleanNomor,
+            tanggal = waktuTransaksi,
+            waktuTransaksi = waktuTransaksi,
+            subtotal = subtotal,
+            tipeDiskon = tipeDiskon,
+            nilaiDiskon = nilaiDiskon,
+            diskonRupiah = diskonRupiah,
+            totalBayar = totalBayar,
+            totalHpp = totalHpp,
+            metodeBayar = metodePembayaran,
+            metodePembayaran = metodePembayaran,
+            uangDiterima = uangDiterima,
+            kembalian = kembalian,
+            namaPelanggan = namaPelanggan,
+            namaKasir = namaKasir,
+            tipePesanan = tipePesanan,
+            nomorMeja = nomorMeja,
+            pajakPersen = pajakPersen,
+            pajakRupiah = pajakRupiah,
+            serviceChargePersen = serviceChargePersen,
+            serviceChargeRupiah = serviceChargeRupiah,
+            nominalTunai = nominalTunai,
+            nominalQris = nominalQris,
+            isVoid = isVoid,
+            alasanVoid = alasanVoid,
+            waktuVoid = waktuVoid,
+            voidOleh = voidOleh,
+            itemsJson = itemsJson,
+            itemsSummary = itemsSummary
+        )
+    }
 
     private fun <T> Result<T>.mapFailureFriendly(prefix: String): Result<T> {
         val err = exceptionOrNull() ?: return this

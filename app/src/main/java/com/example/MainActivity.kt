@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.outlined.Coffee
@@ -141,7 +140,7 @@ import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.BorderLight
-import com.example.ui.components.NetworkStatusBadge
+import com.example.ui.components.NetworkCloudSyncButton
 import com.example.ui.theme.CanvasWhite
 import com.example.ui.theme.EmeraldDeep
 import com.example.ui.theme.EmeraldPrimary
@@ -1392,30 +1391,18 @@ private fun PortraitRoleStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(
+                Text(
+                    text = storeName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(
-                        text = storeName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("topbar_fixed_brand_title")
-                    )
-                    NetworkStatusBadge(
-                        isOnline = isOnline,
-                        isSyncingCloud = isSyncingCloud,
-                        isCloudAccountLinked = isCloudLinked,
-                        isOnDarkHero = false,
-                        showDetailedLabel = false,
-                        modifier = Modifier.testTag("kasir_network_status_badge")
-                    )
-                }
+                        .padding(end = 8.dp)
+                        .testTag("topbar_fixed_brand_title")
+                )
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1455,36 +1442,16 @@ private fun PortraitRoleStatusBar(
                         }
                     }
 
-                    Surface(
+                    NetworkCloudSyncButton(
+                        isOnline = isOnline,
+                        isSyncingCloud = isSyncingCloud,
+                        isCloudAccountLinked = isCloudLinked,
                         onClick = onSyncClick,
-                        enabled = !isSyncingCloud,
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isSyncingCloud) MintContainer else CanvasWhite,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isSyncingCloud) EmeraldPrimary.copy(alpha = 0.45f) else BorderLight
-                        ),
-                        modifier = Modifier
-                            .size(40.dp)
-                            .testTag("kasir_sync_button")
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (isSyncingCloud) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = EmeraldDeep
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = "Sinkronkan Data Cloud",
-                                    tint = InkDark,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
-                    }
+                        buttonSize = 40.dp,
+                        cornerRadius = 12.dp,
+                        iconSize = 20.dp,
+                        modifier = Modifier.testTag("kasir_sync_button")
+                    )
 
                     Surface(
                         onClick = onHoldClick,

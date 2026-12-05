@@ -11,6 +11,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.dao.CheckoutLineRequest
 import com.example.data.local.database.AppDatabase
 import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.HoldOrder
+import com.example.data.local.entity.HoldOrderItemDraft
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.remote.PendingSyncStore
@@ -385,5 +387,108 @@ class InstantCheckoutSyncTest {
         assertTrue(
             repository.lastBackgroundCheckoutWarningForTest?.contains("Koneksi internet lambat") == true
         )
+    }
+
+    @Test
+    fun `resumed QR hold order preserves QL-XXXX order number on checkout and manual hold persists #ORD-XXXX`() = runBlocking {
+        val now = 1_799_500_000_000L
+        repository.savePengaturan(
+            PengaturanToko(id = 1, userId = "user-qr-order-test", autoSyncEnabled = false)
+        )
+        val menuId = db.menuDao().insertMenu(
+            Menu(
+                nama = "Matcha Bottle",
+                kategori = "Minuman",
+                hargaJual = 25_000L,
+                isActive = true,
+                isProdukJadi = true,
+                stokLangsung = 10.0,
+                stokMinimumLangsung = 1.0,
+                hppLangsung = 10_000L,
+                updatedAt = now
+            )
+        )
+
+        val manualDrafts = listOf(
+            HoldOrderItemDraft(
+                menuId = menuId,
+                namaMenu = "Matcha Bottle",
+                hargaMenu = 25_000L,
+                addOnIds = emptyList(),
+                addOnsSummary = "",
+                hargaTambahanAddOn = 0L,
+                catatan = "",
+                qty = 1
+            )
+        )
+        val manualId = repository.insertHoldOrder(
+            HoldOrder(
+                namaPelangganAtauMeja = "Meja 7",
+                itemsJson = HoldOrderItemDraft.toJson(manualDrafts),
+                totalEstimasi = 25_000L
+            )
+        )
+        val savedManual = db.transaksiDao().getHoldOrderById(manualId)!!
+        val expectedManualCode = "#ORD-${manualId.toString().padStart(4, '0')}"
+        assertEquals(expectedManualCode, HoldOrderItemDraft.extractOrderCodeFromItemsJson(savedManual.itemsJson))
+
+        val qrDrafts = listOf(
+            HoldOrderItemDraft(
+                menuId = menuId,
+                namaMenu = "Matcha Bottle",
+                hargaMenu = 25_000L,
+                addOnIds = emptyList(),
+                addOnsSummary = "",
+                hargaTambahanAddOn = 0L,
+                catatan = "",
+                qty = 2,
+                noOrder = "QL-7A4K"
+            )
+        )
+        val qrId = repository.insertHoldOrder(
+            HoldOrder(
+                namaPelangganAtauMeja = "Rina",
+                itemsJson = HoldOrderItemDraft.toJson(qrDrafts),
+                totalEstimasi = 50_000L,
+                tipePesanan = "QR Menu"
+            )
+        )
+        val savedQr = db.transaksiDao().getHoldOrderById(qrId)!!
+        assertEquals("QL-7A4K", HoldOrderItemDraft.resolveDisplayOrderNumber(savedQr))
+
+        val viewModel = KasirViewModel(repository)
+        composeRule.setContent {
+            KopiKasirTheme {
+                KasirScreen(viewModel = viewModel)
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.uiState.value.menuCards.isNotEmpty()
+        }
+
+        composeRule.runOnIdle {
+            viewModel.resumeHoldOrder(savedQr)
+        }
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            viewModel.uiState.value.cartItems.isNotEmpty()
+        }
+
+        composeRule.runOnIdle {
+            viewModel.openPaymentScreen()
+            viewModel.onMetodePembayaranChange(PaymentMethod.QRIS)
+        }
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            viewModel.uiState.value.canCheckout
+        }
+        composeRule.runOnIdle {
+            viewModel.checkout()
+        }
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            viewModel.uiState.value.lastCompletedTransaksi != null && !viewModel.uiState.value.isProcessingCheckout
+        }
+
+        val completed = viewModel.uiState.value.lastCompletedTransaksi!!
+        assertEquals("QL-7A4K", completed.transaksi.nomorStruk)
+        assertEquals("QL-7A4K", db.transaksiDao().getTransaksiWithDetailsById(completed.transaksi.id)!!.transaksi.nomorStruk)
     }
 }

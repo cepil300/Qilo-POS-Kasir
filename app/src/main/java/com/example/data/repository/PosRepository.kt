@@ -1609,6 +1609,7 @@ class PosRepository(
         pajakPersen: Double = 0.0,
         serviceChargePersen: Double = 0.0,
         nominalTunaiSplitInput: Long = 0L,
+        nomorStrukOverride: String? = null,
         onCloudSyncWarning: ((String) -> Unit)? = null
     ): TransaksiWithDetails {
         val holdToDelete = holdOrderId?.let { transaksiDao.getHoldOrderById(it) }
@@ -1639,7 +1640,8 @@ class PosRepository(
             pajakPersen = pajakPersen,
             serviceChargePersen = serviceChargePersen,
             nominalTunaiSplitInput = nominalTunaiSplitInput,
-            activeShiftDeviceId = deviceId
+            activeShiftDeviceId = deviceId,
+            nomorStrukOverride = nomorStrukOverride
         )
         return pushAffectedStocksAndTransaksi(
             twd = twd,
@@ -2140,7 +2142,21 @@ class PosRepository(
 
     suspend fun insertHoldOrder(holdOrder: HoldOrder): Long {
         val id = transaksiDao.insertHoldOrder(holdOrder)
-        val saved = holdOrder.copy(id = id)
+        val initialSaved = holdOrder.copy(id = id)
+        val existingOrderCode = HoldOrderItemDraft.extractOrderCodeFromItemsJson(initialSaved.itemsJson)
+        val saved = if (existingOrderCode.isBlank()) {
+            val resolvedCode = HoldOrderItemDraft.resolveDisplayOrderNumber(initialSaved)
+            val updatedItemsJson = HoldOrderItemDraft.attachOrderCodeToItemsJson(initialSaved.itemsJson, resolvedCode)
+            if (updatedItemsJson != initialSaved.itemsJson) {
+                initialSaved.copy(itemsJson = updatedItemsJson).also {
+                    transaksiDao.updateHoldOrder(it)
+                }
+            } else {
+                initialSaved
+            }
+        } else {
+            initialSaved
+        }
         val pengaturan = getPengaturanOnce()
         if (isCloudLinkedUserId(pengaturan.userId)) {
             PendingSyncStore.markPending(
@@ -4016,8 +4032,9 @@ class PosRepository(
                 if (local.isSynced && local.waktuTransaksi in 1L..lastSyncTime) {
                     val stillInCloud = remoteTransaksi.any { remote ->
                         val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
+                        val remoteStruk = remote.resolvedNomorStruk()
                         (remoteCloudId.isNotBlank() && local.cloudId.equals(remoteCloudId, ignoreCase = true)) ||
-                            (remote.nomorStruk.isNotBlank() && local.nomorStruk.equals(remote.nomorStruk.trim(), ignoreCase = true))
+                            (remoteStruk.isNotBlank() && local.nomorStruk.equals(remoteStruk, ignoreCase = true))
                     }
                     if (!stillInCloud) {
                         transaksiDao.deleteTransaksiWithDetails(local)
@@ -4031,13 +4048,14 @@ class PosRepository(
         val localTransaksiNow = transaksiDao.getAllTransaksiWithDetailsOnce().map { it.transaksi }.toMutableList()
 
         remoteTransaksi.forEach { remote ->
-            if (remote.nomorStruk.isBlank() && remote.cloudId.isBlank() && remote.id.isBlank()) return@forEach
+            val remoteStruk = remote.resolvedNomorStruk()
+            if (remoteStruk.isBlank() && remote.cloudId.isBlank() && remote.id.isBlank()) return@forEach
             val remoteCloudId = remote.cloudId.trim().ifBlank { remote.id.trim() }
             val existing = localTransaksiNow.firstOrNull { local ->
                 when {
                     remoteCloudId.isNotBlank() && local.cloudId.equals(remoteCloudId, ignoreCase = true) -> true
-                    remoteCloudId.isBlank() && remote.nomorStruk.isNotBlank() ->
-                        local.nomorStruk.equals(remote.nomorStruk.trim(), ignoreCase = true)
+                    remoteCloudId.isBlank() && remoteStruk.isNotBlank() ->
+                        local.nomorStruk.equals(remoteStruk, ignoreCase = true)
                     else -> false
                 }
             }
@@ -4045,7 +4063,7 @@ class PosRepository(
                 val resolvedWaktu = if (remote.waktuTransaksi > 0L) remote.waktuTransaksi else remote.tanggal
                 val resolvedMetode = remote.metodePembayaran.ifBlank { remote.metodeBayar }.ifBlank { "Tunai" }
                 val newTransaksi = Transaksi(
-                    nomorStruk = remote.nomorStruk.ifBlank { "TRX-${resolvedWaktu}" },
+                    nomorStruk = remoteStruk.ifBlank { "TRX-${resolvedWaktu}" },
                     waktuTransaksi = resolvedWaktu,
                     subtotal = remote.subtotal,
                     tipeDiskon = remote.tipeDiskon.ifBlank { "NOMINAL" },
@@ -4083,15 +4101,21 @@ class PosRepository(
                     transaksiDao.insertDetails(parsedDetails)
                 }
                 localTransaksiNow.add(newTransaksi.copy(id = insertedId))
-            } else if (remote.isVoid && !existing.isVoid) {
-                val updatedVoid = existing.copy(
-                    isVoid = true,
-                    alasanVoid = remote.alasanVoid.ifBlank { "Dibatalkan oleh Pemilik" },
-                    waktuVoid = remote.waktuVoid.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                    voidOleh = remote.voidOleh.ifBlank { "Pemilik" },
-                    isSynced = true
-                )
-                transaksiDao.updateTransaksi(updatedVoid)
+            } else {
+                val shouldUpdateQueueCode = HoldOrderItemDraft.isOnlineQueueOrderCode(remoteStruk) &&
+                    !existing.nomorStruk.equals(remoteStruk, ignoreCase = true)
+                val needsVoidUpdate = remote.isVoid && !existing.isVoid
+                if (needsVoidUpdate || shouldUpdateQueueCode) {
+                    val updatedExisting = existing.copy(
+                        nomorStruk = if (shouldUpdateQueueCode) remoteStruk else existing.nomorStruk,
+                        isVoid = if (needsVoidUpdate) true else existing.isVoid,
+                        alasanVoid = if (needsVoidUpdate) remote.alasanVoid.ifBlank { "Dibatalkan oleh Pemilik" } else existing.alasanVoid,
+                        waktuVoid = if (needsVoidUpdate) remote.waktuVoid.takeIf { it > 0L } ?: System.currentTimeMillis() else existing.waktuVoid,
+                        voidOleh = if (needsVoidUpdate) remote.voidOleh.ifBlank { "Pemilik" } else existing.voidOleh,
+                        isSynced = true
+                    )
+                    transaksiDao.updateTransaksi(updatedExisting)
+                }
             }
         }
     }

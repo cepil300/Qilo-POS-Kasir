@@ -169,3 +169,78 @@ fun NetworkStatusBadge(
         }
     }
 }
+
+@Composable
+fun NetworkCloudSyncButton(
+    isOnline: Boolean,
+    isSyncingCloud: Boolean = false,
+    isCloudAccountLinked: Boolean = true,
+    onClick: () -> Unit,
+    buttonSize: androidx.compose.ui.unit.Dp = 40.dp,
+    cornerRadius: androidx.compose.ui.unit.Dp = 12.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 19.dp,
+    modifier: Modifier = Modifier
+) {
+    val containerColor: Color
+    val borderColor: Color
+    val contentColor: Color
+
+    when {
+        isSyncingCloud -> {
+            containerColor = MintContainer
+            borderColor = EmeraldPrimary.copy(alpha = 0.45f)
+            contentColor = EmeraldDeep
+        }
+        !isOnline -> {
+            containerColor = TerracottaContainer
+            borderColor = TerracottaRed.copy(alpha = 0.40f)
+            contentColor = TerracottaRed
+        }
+        !isCloudAccountLinked -> {
+            containerColor = AmberWarningContainer
+            borderColor = AmberWarning.copy(alpha = 0.45f)
+            contentColor = AmberWarning
+        }
+        else -> {
+            containerColor = MintContainer
+            borderColor = EmeraldPrimary.copy(alpha = 0.35f)
+            contentColor = EmeraldDeep
+        }
+    }
+
+    val accessibilityLabel = when {
+        isSyncingCloud -> "Menyinkronkan data cloud"
+        !isOnline -> "Status koneksi: Offline, ketuk untuk sinkronisasi manual"
+        !isCloudAccountLinked -> "Akun cloud belum terhubung, ketuk untuk sinkronisasi"
+        else -> "Status koneksi: Online, ketuk untuk sinkronisasi manual"
+    }
+
+    Surface(
+        onClick = onClick,
+        enabled = !isSyncingCloud,
+        shape = RoundedCornerShape(cornerRadius),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier
+            .size(buttonSize)
+            .semantics { contentDescription = accessibilityLabel }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (isSyncingCloud) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size((iconSize - 1.dp).coerceAtLeast(14.dp)),
+                    strokeWidth = 2.dp,
+                    color = contentColor
+                )
+            } else {
+                Icon(
+                    imageVector = if (isOnline) Icons.Outlined.CloudDone else Icons.Outlined.CloudOff,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(iconSize)
+                )
+            }
+        }
+    }
+}
+

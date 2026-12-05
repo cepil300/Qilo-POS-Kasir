@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -69,6 +71,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -146,10 +151,30 @@ fun AccountSelectionScreen(
     var activeModal by remember { mutableStateOf<AccountLoginModal?>(null) }
     var isSkippingLogin by remember { mutableStateOf(false) }
 
+    val backdropGlowInner = MintContainer.copy(alpha = 0.55f)
+    val backdropGlowOuter = EmeraldPrimary.copy(alpha = 0.06f)
+    val backdropBase = SubtleGrayBg
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(backdropBase)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(backdropGlowInner, Color.Transparent),
+                        center = Offset(size.width * 0.25f, size.height * 0.2f),
+                        radius = size.maxDimension * 0.55f
+                    )
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(backdropGlowOuter, Color.Transparent),
+                        center = Offset(size.width * 0.8f, size.height * 0.85f),
+                        radius = size.maxDimension * 0.5f
+                    )
+                )
+            }
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .testTag("account_selection_screen"),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -161,96 +186,325 @@ fun AccountSelectionScreen(
             contentAlignment = Alignment.Center
         ) {
             val isTabletOrWide = maxWidth >= 560.dp
+            val isShortHeight = maxHeight < 560.dp
             val isCompactHeight = maxHeight < 640.dp || isTabletOrWide
+            val storeDisplayName = pengaturan.namaToko.ifBlank { "Qilo POS" }
 
-            Column(
-                modifier = Modifier
-                    .qiloBoundedWidth(QiloResponsiveTokens.AccountGridMaxWidth)
-                    .verticalScroll(rememberScrollState())
-                    .padding(
-                        horizontal = 20.dp,
-                        vertical = if (isCompactHeight) 10.dp else 16.dp
-                    ),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 12.dp)
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_qilo_splash),
-                    contentDescription = "Logo Qilo",
-                    contentScale = ContentScale.Fit,
+            if (isTabletOrWide) {
+                Column(
                     modifier = Modifier
-                        .widthIn(max = 180.dp)
-                        .height(if (isCompactHeight) 56.dp else 64.dp)
-                )
-
-                Column(
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            horizontal = 24.dp,
+                            vertical = if (isShortHeight) 8.dp else 16.dp
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(if (isShortHeight) 8.dp else 14.dp)
                 ) {
-                    Text(
-                        text = "Pilih Akun",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = InkDark,
-                        textAlign = TextAlign.Center
+                    Image(
+                        painter = painterResource(id = R.drawable.img_qilo_splash),
+                        contentDescription = "Logo Qilo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .widthIn(max = if (isShortHeight) 200.dp else 250.dp)
+                            .height(if (isShortHeight) 60.dp else 80.dp)
                     )
-                    Text(
-                        text = if (hasOwnerPin) {
-                            pengaturan.namaToko.ifBlank { "Qilo POS" }
-                        } else {
-                            "Buat PIN Pemilik terlebih dahulu untuk memulai"
-                        },
-                        fontSize = 13.sp,
-                        color = InkMuted,
-                        textAlign = TextAlign.Center
-                    )
-                }
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    if (hasOwnerPin && isTabletOrWide) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = CanvasWhite,
+                        border = BorderStroke(1.dp, BorderLight),
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .widthIn(max = 568.dp)
+                            .fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    horizontal = 24.dp,
+                                    vertical = if (isShortHeight) 14.dp else 20.dp
+                                ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(if (isShortHeight) 10.dp else 14.dp)
                         ) {
-                            AccountRoleOptionCard(
-                                title = pengaturan.resolvedNamaPemilik(),
-                                subtitle = if (biometricAvailability == BiometricAvailability.AVAILABLE) {
-                                    "Pemilik • Sidik jari / PIN"
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Pilih Akun",
+                                    fontSize = if (isShortHeight) 19.sp else 21.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (hasOwnerPin) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = MintContainer.copy(alpha = 0.72f),
+                                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Storefront,
+                                                contentDescription = null,
+                                                tint = EmeraldDeep,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = storeDisplayName,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = EmeraldDeep,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 } else {
-                                    "Pemilik • PIN $ownerPinLength digit"
-                                },
-                                icon = Icons.Outlined.AdminPanelSettings,
-                                iconBg = MintContainer,
-                                iconTint = EmeraldDeep,
-                                trailingIcon = if (biometricAvailability == BiometricAvailability.AVAILABLE) {
-                                    Icons.Filled.Fingerprint
-                                } else {
-                                    Icons.AutoMirrored.Filled.KeyboardArrowRight
-                                },
-                                onClick = { activeModal = AccountLoginModal.OWNER_LOGIN },
-                                testTag = "account_option_pemilik",
-                                modifier = Modifier.weight(1f)
+                                    Text(
+                                        text = "Buat PIN Pemilik terlebih dahulu untuk memulai",
+                                        fontSize = 13.sp,
+                                        color = InkMuted,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = BorderLight.copy(alpha = 0.75f),
+                                modifier = Modifier.fillMaxWidth()
                             )
-                            AccountRoleOptionCard(
-                                title = "Karyawan",
-                                subtitle = if (activeKaryawanList.isNotEmpty()) {
-                                    "${activeKaryawanList.size} kasir aktif • PIN"
-                                } else {
-                                    "Belum ada kasir aktif"
-                                },
-                                icon = Icons.Outlined.Badge,
-                                iconBg = AmberWarningContainer,
-                                iconTint = AmberWarning,
-                                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                onClick = { activeModal = AccountLoginModal.KARYAWAN_LOGIN },
-                                testTag = "account_option_karyawan",
-                                modifier = Modifier.weight(1f)
+
+                            if (hasOwnerPin) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(IntrinsicSize.Max),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    AccountRoleTabletTile(
+                                        title = pengaturan.resolvedNamaPemilik(),
+                                        subtitle = if (biometricAvailability == BiometricAvailability.AVAILABLE) {
+                                            "Pemilik • Sidik jari / PIN"
+                                        } else {
+                                            "Pemilik • PIN $ownerPinLength digit"
+                                        },
+                                        actionLabel = "Masuk Pemilik",
+                                        icon = Icons.Outlined.AdminPanelSettings,
+                                        iconBg = MintContainer,
+                                        iconTint = EmeraldDeep,
+                                        accentBorder = EmeraldPrimary.copy(alpha = 0.28f),
+                                        pillBg = MintContainer.copy(alpha = 0.65f),
+                                        pillTint = EmeraldDeep,
+                                        trailingIcon = if (biometricAvailability == BiometricAvailability.AVAILABLE) {
+                                            Icons.Filled.Fingerprint
+                                        } else {
+                                            Icons.AutoMirrored.Filled.KeyboardArrowRight
+                                        },
+                                        isCompactHeight = isShortHeight,
+                                        onClick = { activeModal = AccountLoginModal.OWNER_LOGIN },
+                                        testTag = "account_option_pemilik",
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                    AccountRoleTabletTile(
+                                        title = "Karyawan",
+                                        subtitle = if (activeKaryawanList.isNotEmpty()) {
+                                            "${activeKaryawanList.size} kasir aktif • PIN"
+                                        } else {
+                                            "Belum ada kasir aktif"
+                                        },
+                                        actionLabel = "Pilih Kasir",
+                                        icon = Icons.Outlined.Badge,
+                                        iconBg = AmberWarningContainer,
+                                        iconTint = AmberWarning,
+                                        accentBorder = AmberWarning.copy(alpha = 0.30f),
+                                        pillBg = AmberWarningContainer.copy(alpha = 0.75f),
+                                        pillTint = AmberWarning,
+                                        trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        isCompactHeight = isShortHeight,
+                                        onClick = { activeModal = AccountLoginModal.KARYAWAN_LOGIN },
+                                        testTag = "account_option_karyawan",
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                            } else {
+                                AccountRoleOptionCard(
+                                    title = pengaturan.resolvedNamaPemilik(),
+                                    subtitle = "Buat PIN Pemilik 6 digit",
+                                    icon = Icons.Outlined.AdminPanelSettings,
+                                    iconBg = MintContainer,
+                                    iconTint = EmeraldDeep,
+                                    trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    onClick = { activeModal = AccountLoginModal.CREATE_OWNER_PIN },
+                                    testTag = "account_option_pemilik"
+                                )
+                            }
+
+                            if (hasOwnerPin) {
+                                TextButton(
+                                    onClick = { activeModal = AccountLoginModal.FORGOT_OWNER_PIN },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("account_forgot_pin_link")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.HelpOutline,
+                                        contentDescription = null,
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Lupa PIN Pemilik?",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = EmeraldPrimary
+                                    )
+                                }
+                            }
+
+                            if (SHOW_SKIP_LOGIN_BUTTON) {
+                                HorizontalDivider(
+                                    color = BorderLight,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!isSkippingLogin) {
+                                            isSkippingLogin = true
+                                            scope.launch {
+                                                try {
+                                                    onSkipLogin()
+                                                } finally {
+                                                    isSkippingLogin = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSkippingLogin,
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MintContainer.copy(alpha = 0.3f),
+                                        contentColor = EmeraldDeep
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("skip_login_button")
+                                ) {
+                                    Text(
+                                        text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Skip Login (Sementara)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+
+                                Text(
+                                    text = "Masuk langsung dengan akun default admin (PIN: 000000) & kasir Test (PIN: 000000)",
+                                    fontSize = 11.sp,
+                                    color = InkMuted,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .qiloBoundedWidth(QiloResponsiveTokens.AccountGridMaxWidth)
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            horizontal = 20.dp,
+                            vertical = if (isCompactHeight) 10.dp else 16.dp
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 14.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_qilo_splash),
+                        contentDescription = "Logo Qilo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .widthIn(max = 220.dp)
+                            .height(if (isCompactHeight) 64.dp else 74.dp)
+                    )
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Pilih Akun",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = InkDark,
+                            textAlign = TextAlign.Center
+                        )
+                        if (hasOwnerPin) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MintContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Storefront,
+                                        contentDescription = null,
+                                        tint = EmeraldDeep,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = storeDisplayName,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = EmeraldDeep,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = "Buat PIN Pemilik terlebih dahulu untuk memulai",
+                                fontSize = 13.sp,
+                                color = InkMuted,
+                                textAlign = TextAlign.Center
                             )
                         }
-                    } else {
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         AccountRoleOptionCard(
                             title = pengaturan.resolvedNamaPemilik(),
                             subtitle = when {
@@ -292,89 +546,87 @@ fun AccountSelectionScreen(
                                 onClick = { activeModal = AccountLoginModal.KARYAWAN_LOGIN },
                                 testTag = "account_option_karyawan"
                             )
-                        }
-                    }
 
-                    if (hasOwnerPin) {
-                        TextButton(
-                            onClick = { activeModal = AccountLoginModal.FORGOT_OWNER_PIN },
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .heightIn(min = 48.dp)
-                                .testTag("account_forgot_pin_link")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.HelpOutline,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Lupa PIN Pemilik?",
-                                fontWeight = FontWeight.SemiBold,
-                                color = EmeraldPrimary
-                            )
-                        }
-                    }
-
-                if (SHOW_SKIP_LOGIN_BUTTON) {
-                    HorizontalDivider(
-                        color = BorderLight,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-
-                    OutlinedButton(
-                        onClick = {
-                            if (!isSkippingLogin) {
-                                isSkippingLogin = true
-                                scope.launch {
-                                    try {
-                                        onSkipLogin()
-                                    } finally {
-                                        isSkippingLogin = false
-                                    }
-                                }
+                            TextButton(
+                                onClick = { activeModal = AccountLoginModal.FORGOT_OWNER_PIN },
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("account_forgot_pin_link")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.HelpOutline,
+                                    contentDescription = null,
+                                    tint = EmeraldPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Lupa PIN Pemilik?",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = EmeraldPrimary
+                                )
                             }
-                        },
-                        enabled = !isSkippingLogin,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = MintContainer.copy(alpha = 0.3f),
-                            contentColor = EmeraldDeep
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("skip_login_button")
-                    ) {
-                        Text(
-                            text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Skip Login (Sementara)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        }
+
+                        if (SHOW_SKIP_LOGIN_BUTTON) {
+                            HorizontalDivider(
+                                color = BorderLight,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (!isSkippingLogin) {
+                                        isSkippingLogin = true
+                                        scope.launch {
+                                            try {
+                                                onSkipLogin()
+                                            } finally {
+                                                isSkippingLogin = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isSkippingLogin,
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = MintContainer.copy(alpha = 0.3f),
+                                    contentColor = EmeraldDeep
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("skip_login_button")
+                            ) {
+                                Text(
+                                    text = if (isSkippingLogin) "Memasuki Aplikasi..." else "Skip Login (Sementara)",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Text(
+                                text = "Masuk langsung dengan akun default admin (PIN: 000000) & kasir Test (PIN: 000000)",
+                                fontSize = 11.sp,
+                                color = InkMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
+                            )
+                        }
                     }
 
-                    Text(
-                        text = "Masuk langsung dengan akun default admin (PIN: 000000) & kasir Test (PIN: 000000)",
-                        fontSize = 11.sp,
-                        color = InkMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
-            }
-
-                Spacer(modifier = Modifier.height(4.dp))
             }
         }
 
@@ -388,10 +640,11 @@ fun AccountSelectionScreen(
                 }
             },
             shape = RoundedCornerShape(50),
-            color = SubtleGrayBg,
+            color = CanvasWhite,
             border = BorderStroke(1.dp, BorderLight),
+            shadowElevation = 1.dp,
             modifier = Modifier
-                .padding(top = 4.dp, bottom = 14.dp)
+                .padding(top = 4.dp, bottom = 12.dp)
                 .heightIn(min = 48.dp)
                 .testTag("account_website_link")
         ) {
@@ -480,6 +733,114 @@ fun AccountSelectionScreen(
 }
 
 @Composable
+private fun AccountRoleTabletTile(
+    title: String,
+    subtitle: String,
+    actionLabel: String,
+    icon: ImageVector,
+    iconBg: Color,
+    iconTint: Color,
+    accentBorder: Color,
+    pillBg: Color,
+    pillTint: Color,
+    trailingIcon: ImageVector,
+    isCompactHeight: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = SubtleGrayBg,
+        border = BorderStroke(1.dp, accentBorder),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    horizontal = 14.dp,
+                    vertical = if (isCompactHeight) 12.dp else 16.dp
+                ),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (isCompactHeight) 44.dp else 50.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(if (isCompactHeight) 24.dp else 26.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 10.dp))
+
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Spacer(modifier = Modifier.height(2.dp))
+
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = InkMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 12.dp))
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = pillBg
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = actionLabel,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = pillTint,
+                        maxLines = 1
+                    )
+                    Icon(
+                        imageVector = trailingIcon,
+                        contentDescription = "Pilih $title",
+                        tint = pillTint,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AccountRoleOptionCard(
     title: String,
     subtitle: String,
@@ -494,7 +855,7 @@ private fun AccountRoleOptionCard(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        color = Color.White,
+        color = CanvasWhite,
         border = BorderStroke(1.dp, BorderLight),
         shadowElevation = 1.dp,
         modifier = modifier

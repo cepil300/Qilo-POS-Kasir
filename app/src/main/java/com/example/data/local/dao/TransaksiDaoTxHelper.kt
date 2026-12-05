@@ -27,7 +27,8 @@ internal data class CheckoutParams(
     val pajakPersen: Double,
     val serviceChargePersen: Double,
     val nominalTunaiSplitInput: Long,
-    val activeShiftDeviceId: String = ""
+    val activeShiftDeviceId: String = "",
+    val nomorStrukOverride: String? = null
 )
 
 private class CheckoutStockSnapshot(
@@ -438,9 +439,14 @@ internal object TransaksiDaoTxHelper {
             nominalTunaiSplitInput = params.nominalTunaiSplitInput
         )
 
-        val datePart = SimpleDateFormat("yyMMdd", Locale.getDefault()).format(Date(now))
-        val timePart = SimpleDateFormat("HHmmss", Locale.getDefault()).format(Date(now))
-        val nomorStruk = "KK-$datePart-$timePart"
+        val explicitNomorStruk = params.nomorStrukOverride?.trim()?.takeIf { it.isNotBlank() }
+        val nomorStruk = if (explicitNomorStruk != null) {
+            explicitNomorStruk
+        } else {
+            val datePart = SimpleDateFormat("yyMMdd", Locale.getDefault()).format(Date(now))
+            val timePart = SimpleDateFormat("HHmmss", Locale.getDefault()).format(Date(now))
+            "KK-$datePart-$timePart"
+        }
 
         val cleanTipePesanan = params.tipePesanan.trim().ifBlank { "Dine-In" }
         val cleanNomorMeja = if (cleanTipePesanan == "Dine-In") params.nomorMeja.trim() else ""

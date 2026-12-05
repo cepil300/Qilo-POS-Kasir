@@ -145,7 +145,7 @@ import com.example.ui.theme.NeutralChipSurface
 import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
-import com.example.ui.components.NetworkStatusBadge
+import com.example.ui.components.NetworkCloudSyncButton
 import com.example.ui.components.QiloCompactTextField
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
@@ -700,47 +700,16 @@ private fun KasirCategoryAndViewStrip(
         }
 
         if (showLandscapeHoldButton) {
-            if (!isSearchExpanded) {
-                NetworkStatusBadge(
-                    isOnline = isOnline,
-                    isSyncingCloud = isSyncingCloud,
-                    isCloudAccountLinked = isCloudLinked,
-                    isOnDarkHero = false,
-                    showDetailedLabel = false,
-                    modifier = Modifier.testTag("kasir_network_status_badge")
-                )
-            }
-
-            Surface(
+            NetworkCloudSyncButton(
+                isOnline = isOnline,
+                isSyncingCloud = isSyncingCloud,
+                isCloudAccountLinked = isCloudLinked,
                 onClick = onSyncClick,
-                enabled = !isSyncingCloud,
-                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
-                color = if (isSyncingCloud) MintContainer else CanvasWhite,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (isSyncingCloud) EmeraldPrimary.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
-                ),
-                modifier = Modifier
-                    .size(if (isCompact) 38.dp else 46.dp)
-                    .testTag("kasir_sync_button")
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    if (isSyncingCloud) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(if (isCompact) 16.dp else 20.dp),
-                            strokeWidth = 2.dp,
-                            color = EmeraldDeep
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = "Sinkronkan Data Cloud",
-                            tint = InkDark,
-                            modifier = Modifier.size(if (isCompact) 17.dp else 20.dp)
-                        )
-                    }
-                }
-            }
+                buttonSize = if (isCompact) 38.dp else 46.dp,
+                cornerRadius = if (isCompact) 10.dp else 12.dp,
+                iconSize = if (isCompact) 18.dp else 21.dp,
+                modifier = Modifier.testTag("kasir_sync_button")
+            )
 
             Surface(
                 onClick = onOpenHoldList,

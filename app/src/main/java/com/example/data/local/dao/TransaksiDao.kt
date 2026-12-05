@@ -220,7 +220,8 @@ interface TransaksiDao {
         pajakPersen: Double = 0.0,
         serviceChargePersen: Double = 0.0,
         nominalTunaiSplitInput: Long = 0L,
-        activeShiftDeviceId: String = ""
+        activeShiftDeviceId: String = "",
+        nomorStrukOverride: String? = null
     ): TransaksiWithDetails = TransaksiDaoTxHelper.prosesCheckout(
         dao = this,
         params = CheckoutParams(
@@ -237,7 +238,8 @@ interface TransaksiDao {
             pajakPersen = pajakPersen,
             serviceChargePersen = serviceChargePersen,
             nominalTunaiSplitInput = nominalTunaiSplitInput,
-            activeShiftDeviceId = activeShiftDeviceId
+            activeShiftDeviceId = activeShiftDeviceId,
+            nomorStrukOverride = nomorStrukOverride
         )
     )
 

@@ -1151,5 +1151,76 @@ class SupabaseSyncResilienceTest {
         assertEquals(true, decodedProfiles.first().tampilkanLogo)
         assertEquals("0002010102116304ABCD", decodedProfiles.first().qrisStaticPayload)
     }
+
+    @Test
+    fun transaksiOrderNumberSync_preservesExactOrderNumbersOnPushPullAndSchemaAdapt() {
+        val posTrx = Transaksi(
+            id = 11L,
+            nomorStruk = "KK-261205-143000",
+            waktuTransaksi = 1796481000000L,
+            subtotal = 22000L,
+            tipeDiskon = "NOMINAL",
+            nilaiDiskon = 0L,
+            diskonRupiah = 0L,
+            totalBayar = 22000L,
+            totalHpp = 9000L,
+            metodePembayaran = "Tunai",
+            uangDiterima = 25000L,
+            kembalian = 3000L,
+            cloudId = "trx-cloud-11"
+        )
+        val posDto = with(SupabaseManager) {
+            posTrx.toSyncDto(
+                userId = "u-1",
+                remoteId = "trx-cloud-11",
+                itemsSummary = "1x Latte",
+                itemsJson = "[]"
+            )
+        }
+        val posJsonObj = json.encodeToJsonElement(posDto).jsonObject
+        assertEquals("KK-261205-143000", posJsonObj["nomor_struk"]?.jsonPrimitive?.content)
+        assertEquals("KK-261205-143000", posJsonObj["no_order"]?.jsonPrimitive?.content)
+        assertEquals("KK-261205-143000", posJsonObj["nomor_order"]?.jsonPrimitive?.content)
+        assertEquals("KK-261205-143000", posJsonObj["order_number"]?.jsonPrimitive?.content)
+        assertEquals("KK-261205-143000", posJsonObj["kode_antrean"]?.jsonPrimitive?.content)
+
+        // Schema-resilient adaptation drops unsupported optional order columns while preserving nomor_struk and no_order
+        val excluded = mutableSetOf<String>()
+        val isoCols = mutableSetOf<String>()
+        val intCols = mutableSetOf<String>()
+        assertTrue(
+            SupabaseManager.adaptSchemaStateFromError(
+                "transaksi",
+                posJsonObj,
+                "Could not find the 'kode_antrean' column of 'transaksi' in the schema cache",
+                excluded,
+                isoCols,
+                intCols
+            )
+        )
+        val adaptedRow = SupabaseManager.transformRowForTable("transaksi", posJsonObj, excluded, isoCols, intCols)
+        assertNull(adaptedRow["kode_antrean"])
+        assertEquals("KK-261205-143000", adaptedRow["no_order"]?.jsonPrimitive?.content)
+        assertEquals("KK-261205-143000", adaptedRow["nomor_struk"]?.jsonPrimitive?.content)
+
+        // QR Web transaction keeps QL-XXXX on upload and resolves QL-XXXX on pull even if nomor_struk is blank or outdated
+        val qrTrx = posTrx.copy(id = 12L, nomorStruk = "QL-7A4K", cloudId = "trx-cloud-12")
+        val qrDto = with(SupabaseManager) {
+            qrTrx.toSyncDto(userId = "u-1", remoteId = "trx-cloud-12", itemsSummary = "1x Latte", itemsJson = "[]")
+        }
+        assertEquals("QL-7A4K", qrDto.resolvedNomorStruk())
+        assertEquals("QL-7A4K", qrDto.noOrder)
+        assertEquals("QL-7A4K", qrDto.kodeAntrean)
+
+        val pulledFromNoOrder = json.decodeFromString<TransaksiSyncDto>(
+            """{"id":"t-web-1","user_id":"u-1","no_order":"QL-9M2K","total_bayar":18000}"""
+        )
+        assertEquals("QL-9M2K", pulledFromNoOrder.resolvedNomorStruk())
+
+        val pulledPosAlias = json.decodeFromString<TransaksiSyncDto>(
+            """{"id":"t-web-2","user_id":"u-1","order_number":"POS-0042","total_bayar":18000}"""
+        )
+        assertEquals("POS-0042", pulledPosAlias.resolvedNomorStruk())
+    }
 }
 
