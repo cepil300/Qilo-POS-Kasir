@@ -1,3 +1,7 @@
+## v1.0.31 (2026-12-05)
+
+- Fitur baru: Menambahkan manual receipt number override mendukung
+
 ## v1.0.30 (2026-12-05)
 
 - Fitur baru: Enhance order sync dan responsive tata letak
