@@ -1,3 +1,7 @@
+## v1.0.30 (2026-12-05)
+
+- Fitur baru: Enhance order sync dan responsive tata letak
+
 ## v1.0.29 (2026-12-05)
 
 - Fitur baru: Mengimplementasikan web order synchronization
