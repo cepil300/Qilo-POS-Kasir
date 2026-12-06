@@ -1,5 +1,6 @@
 package com.example.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -16,6 +17,8 @@ data class Menu(
     val kategori: String = "Kopi",
     val hargaJual: Long,
     val isActive: Boolean = true,
+    @ColumnInfo(name = "is_available", defaultValue = "1")
+    val isAvailable: Boolean = true,
     val hasAddOn: Boolean = false,
     val isProdukJadi: Boolean = false,
     val stokLangsung: Double = 0.0,

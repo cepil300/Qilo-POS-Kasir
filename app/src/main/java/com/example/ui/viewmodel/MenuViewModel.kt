@@ -137,7 +137,7 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
     ) { bahanList, menus, addOns, kategoriList ->
         MenuCatalogSnapshot(
             bahanList = bahanList,
-            menus = menus,
+            menus = menus.sortedByDescending { it.menu.isAvailable },
             addOns = addOns,
             kategoriList = kategoriList
         )
@@ -621,6 +621,16 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
             } catch (e: Exception) {
                 formDraft.update { it.copy(feedbackMessage = e.message ?: "Gagal mencatat waste produk.") }
             }
+        }
+    }
+
+    fun toggleMenuAvailability(menuWithResep: MenuWithResep) {
+        val targetAvailable = !menuWithResep.menu.isAvailable
+        viewModelScope.launch {
+            repository.toggleMenuAvailability(
+                menuId = menuWithResep.menu.id,
+                isAvailable = targetAvailable
+            )
         }
     }
 

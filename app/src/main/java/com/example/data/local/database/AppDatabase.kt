@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 27,
+    version = 29,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -645,6 +645,31 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        internal val MIGRATION_27_28 = object : Migration(27, 28) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN nomorHp TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        internal val MIGRATION_28_29 = object : Migration(28, 29) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val hasIsAvailable = db.query("PRAGMA table_info(menu)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    var found = false
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0 && cursor.getString(nameIdx).equals("is_available", ignoreCase = true)) {
+                            found = true
+                            break
+                        }
+                    }
+                    found
+                }
+                if (!hasIsAvailable) {
+                    db.execSQL("ALTER TABLE menu ADD COLUMN is_available INTEGER NOT NULL DEFAULT 1")
+                }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -678,7 +703,9 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_23_24,
                         MIGRATION_24_25,
                         MIGRATION_25_26,
-                        MIGRATION_26_27
+                        MIGRATION_26_27,
+                        MIGRATION_27_28,
+                        MIGRATION_28_29
                     )
                     .fallbackToDestructiveMigration(true)
                     .fallbackToDestructiveMigrationOnDowngrade(true)

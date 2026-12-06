@@ -278,6 +278,14 @@ class AccountSwitchIsolationTest {
             }
         }
 
+        override suspend fun updateMenuAvailability(menuId: Long, isAvailable: Boolean, updatedAt: Long) {
+            val idx = menus.indexOfFirst { it.id == menuId }
+            if (idx >= 0) {
+                menus[idx] = menus[idx].copy(isAvailable = isAvailable, updatedAt = updatedAt)
+                refreshFlows()
+            }
+        }
+
         override suspend fun insertLogWaste(logWaste: LogWaste): Long = bahanDao.insertLogWaste(logWaste)
         override suspend fun insertLogStok(logStok: LogStok): Long = bahanDao.insertLogStok(logStok)
 

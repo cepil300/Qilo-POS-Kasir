@@ -433,6 +433,7 @@ data class ProfileDto(
     val email: String = "",
     @SerialName("nama_toko") val namaToko: String = "",
     @SerialName("alamat_dan_telepon") val alamatDanTelepon: String = "",
+    @SerialName("nomor_hp") val nomorHp: String = "",
     @SerialName("nama_pemilik") val namaPemilik: String = "Pemilik",
     val username: String = "",
     @SerialName("header_tambahan") val headerTambahan: String = "",
@@ -477,6 +478,8 @@ data class ProfileReadDto(
     @SerialName("alamat_toko") val alamatToko: String? = null,
     @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("no_telepon") val noTelepon: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    @SerialName("nomor_hp") val nomorHp: String? = null,
     @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("nama_pemilik") val namaPemilik: String? = null,
     @Serializable(with = FlexibleNullableStringSerializer::class)
@@ -601,6 +604,8 @@ data class MenuSyncDto(
     @SerialName("harga_jual") val hargaJual: Long = 0L,
     @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_active") val isActive: Boolean = true,
+    @Serializable(with = FlexibleBooleanSerializer::class)
+    @SerialName("is_available") val isAvailable: Boolean = true,
     @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("has_add_on") val hasAddOn: Boolean = false,
     @Serializable(with = FlexibleBooleanSerializer::class)
@@ -5781,6 +5786,7 @@ object SupabaseManager {
                 !matchedRemote.kategori.trim().equals(local.kategori.trim(), ignoreCase = false) ||
                 matchedRemote.hargaJual != local.hargaJual ||
                 matchedRemote.isActive != local.isActive ||
+                matchedRemote.isAvailable != local.isAvailable ||
                 matchedRemote.hasAddOn != local.hasAddOn ||
                 matchedRemote.resolvedIsProdukJadi() != local.isProdukJadi ||
                 abs(matchedRemote.resolvedStokLangsung() - local.stokLangsung) > 1e-6 ||
@@ -7084,6 +7090,7 @@ object SupabaseManager {
         email = emailOverride.trim().ifBlank { userEmail },
         namaToko = namaToko,
         alamatDanTelepon = alamatDanTelepon,
+        nomorHp = nomorHp,
         namaPemilik = resolvedNamaPemilik(),
         username = username,
         headerTambahan = headerTambahan,
@@ -7661,6 +7668,7 @@ object SupabaseManager {
             kategori = kategori,
             hargaJual = hargaJual,
             isActive = isActive,
+            isAvailable = isAvailable,
             hasAddOn = hasAddOn,
             isProdukJadi = isProdukJadi,
             stokLangsung = stokLangsung,

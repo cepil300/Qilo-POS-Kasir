@@ -148,8 +148,14 @@ object BluetoothPrinterHelper {
 
         out.write(byteArrayOf(0x1D, 0x21, 0x00))
         out.write(byteArrayOf(0x1B, 0x45, 0x00))
+        if (pengaturan.headerTambahan.isNotBlank()) {
+            out.write("${pengaturan.headerTambahan}\n".toByteArray(Charsets.UTF_8))
+        }
         if (pengaturan.alamatDanTelepon.isNotBlank()) {
             out.write("${pengaturan.alamatDanTelepon}\n".toByteArray(Charsets.UTF_8))
+        }
+        if (pengaturan.nomorHp.isNotBlank()) {
+            out.write("${pengaturan.nomorHp}\n".toByteArray(Charsets.UTF_8))
         }
         out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
         out.write("TEST PRINT BERHASIL\n".toByteArray(Charsets.UTF_8))
@@ -183,11 +189,14 @@ object BluetoothPrinterHelper {
         // Normal size & bold off
         out.write(byteArrayOf(0x1D, 0x21, 0x00))
         out.write(byteArrayOf(0x1B, 0x45, 0x00))
+        if (pengaturan.headerTambahan.isNotBlank()) {
+            out.write("${pengaturan.headerTambahan}\n".toByteArray(Charsets.UTF_8))
+        }
         if (pengaturan.alamatDanTelepon.isNotBlank()) {
             out.write("${pengaturan.alamatDanTelepon}\n".toByteArray(Charsets.UTF_8))
         }
-        if (pengaturan.headerTambahan.isNotBlank()) {
-            out.write("${pengaturan.headerTambahan}\n".toByteArray(Charsets.UTF_8))
+        if (pengaturan.nomorHp.isNotBlank()) {
+            out.write("${pengaturan.nomorHp}\n".toByteArray(Charsets.UTF_8))
         }
         out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
 

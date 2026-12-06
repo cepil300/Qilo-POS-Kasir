@@ -4,7 +4,7 @@
     <string name="nav_kasir">Kasir</string>
     <string name="nav_menu">Menu</string>
     <string name="nav_stok">Stok</string>
-    <string name="nav_histori">Histori</string>
+    <string name="nav_histori">Laporan</string>
     <string name="nav_pengaturan">Pengaturan</string>
     <string name="kasir_search_hint">Cari menu kopi, minuman, atau makanan...</string>
     <string name="status_tersedia">Tersedia</string>

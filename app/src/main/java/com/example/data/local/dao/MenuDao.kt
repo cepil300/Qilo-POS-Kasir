@@ -101,6 +101,13 @@ interface MenuDao {
     @Query("UPDATE menu SET stokLangsung = :stokBaru, updatedAt = :updatedAt WHERE id = :menuId")
     suspend fun updateStokLangsung(menuId: Long, stokBaru: Double, updatedAt: Long = System.currentTimeMillis())
 
+    @Query("UPDATE menu SET is_available = :isAvailable, updatedAt = :updatedAt WHERE id = :menuId")
+    suspend fun updateMenuAvailability(
+        menuId: Long,
+        isAvailable: Boolean,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
     @Transaction
     suspend fun updateProdukJadiStok(
         menuId: Long,

@@ -159,6 +159,14 @@ fun ReceiptPreviewCard(
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
+                if (pengaturanToko.headerTambahan.isNotBlank()) {
+                    Text(
+                        text = pengaturanToko.headerTambahan,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryMocha,
+                        textAlign = TextAlign.Center
+                    )
+                }
                 if (pengaturanToko.alamatDanTelepon.isNotBlank()) {
                     Text(
                         text = pengaturanToko.alamatDanTelepon,
@@ -167,9 +175,9 @@ fun ReceiptPreviewCard(
                         textAlign = TextAlign.Center
                     )
                 }
-                if (pengaturanToko.headerTambahan.isNotBlank()) {
+                if (pengaturanToko.nomorHp.isNotBlank()) {
                     Text(
-                        text = pengaturanToko.headerTambahan,
+                        text = pengaturanToko.nomorHp,
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondaryMocha,
                         textAlign = TextAlign.Center

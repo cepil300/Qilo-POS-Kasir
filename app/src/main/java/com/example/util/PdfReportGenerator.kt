@@ -221,8 +221,11 @@ object PdfReportGenerator {
             val storeName = pengaturan.namaToko.ifBlank { "QILO" }
             canvas.drawText(storeName, MARGIN_X, y + 14f, titlePaint)
             y += 20f
-            if (pengaturan.alamatDanTelepon.isNotBlank()) {
-                canvas.drawText(pengaturan.alamatDanTelepon, MARGIN_X, y + 9f, subtitlePaint)
+            val addressAndPhone = listOf(pengaturan.alamatDanTelepon.trim(), pengaturan.nomorHp.trim())
+                .filter { it.isNotBlank() }
+                .joinToString(" • ")
+            if (addressAndPhone.isNotBlank()) {
+                canvas.drawText(addressAndPhone, MARGIN_X, y + 9f, subtitlePaint)
                 y += 14f
             }
             canvas.drawText("Laporan Keuangan • Periode: $periodLabel", MARGIN_X, y + 10f, sectionPaint)

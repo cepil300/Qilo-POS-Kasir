@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,8 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -92,16 +89,15 @@ fun NegativeStockWarningCard(
 ) {
     if (items.isEmpty()) return
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = TerracottaContainer),
-        border = BorderStroke(1.5.dp, TerracottaRed),
-        shape = RoundedCornerShape(16.dp),
+    Surface(
+        color = TerracottaContainer.copy(alpha = 0.72f),
+        shape = RoundedCornerShape(14.dp),
         modifier = modifier
             .fillMaxWidth()
             .then(
                 if (onActionClick != null) {
                     Modifier
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(14.dp))
                         .clickable(onClick = onActionClick)
                 } else {
                     Modifier
@@ -194,9 +190,8 @@ fun NegativeStockWarningCard(
             ) {
                 items.forEach { warningItem ->
                     Surface(
-                        color = CanvasWhite.copy(alpha = 0.85f),
+                        color = CanvasWhite.copy(alpha = 0.78f),
                         shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(

@@ -7,7 +7,8 @@ import androidx.room.PrimaryKey
 data class PengaturanToko(
     @PrimaryKey val id: Int = 1,
     val namaToko: String = "Qilo",
-    val alamatDanTelepon: String = "Jl. Kopi Nusantara No. 12 • 0812-3456-7890",
+    val alamatDanTelepon: String = "Jl. Kopi Nusantara No. 12",
+    val nomorHp: String = "0812-3456-7890",
     val headerTambahan: String = "Specialty Coffee & Eatery",
     val footerStruk: String = "Terima kasih atas kunjungan Anda!\nWiFi: Qilo_Guest / qilo1234",
     val logoPath: String = "",

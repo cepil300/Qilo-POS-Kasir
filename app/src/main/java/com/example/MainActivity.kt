@@ -179,7 +179,7 @@ enum class PosNavTab(
     val unselectedIcon: ImageVector
 ) {
     BERANDA("Beranda", Icons.Filled.Home, Icons.Outlined.Home),
-    HISTORI("Histori", Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong),
+    HISTORI("Laporan", Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong),
     KASIR("Kasir", Icons.Filled.ShoppingCart, Icons.Outlined.ShoppingCart),
     MENU("Menu", Icons.Filled.Coffee, Icons.Outlined.Coffee),
     STOK("Stok", Icons.Filled.Inventory2, Icons.Outlined.Inventory2)

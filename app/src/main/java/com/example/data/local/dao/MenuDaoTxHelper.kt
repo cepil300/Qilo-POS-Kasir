@@ -263,6 +263,7 @@ internal object MenuDaoTxHelper {
         kategori = params.kategori,
         hargaJual = params.hargaJual,
         isActive = previousMenu?.isActive ?: true,
+        isAvailable = previousMenu?.isAvailable ?: true,
         hasAddOn = params.hasAddOn,
         isProdukJadi = params.isProdukJadi,
         stokLangsung = params.cleanStok,

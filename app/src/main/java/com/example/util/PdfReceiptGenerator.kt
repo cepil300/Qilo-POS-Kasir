@@ -105,11 +105,14 @@ object PdfReceiptGenerator {
             y += scaledH + 8f
         }
         y += layoutHeight(pengaturan.namaToko.ifBlank { "Qilo" }, titlePaint(), CONTENT_WIDTH) + 3f
+        if (pengaturan.headerTambahan.isNotBlank()) {
+            y += layoutHeight(pengaturan.headerTambahan, subCenterPaint(), CONTENT_WIDTH) + 2f
+        }
         if (pengaturan.alamatDanTelepon.isNotBlank()) {
             y += layoutHeight(pengaturan.alamatDanTelepon, subCenterPaint(), CONTENT_WIDTH) + 2f
         }
-        if (pengaturan.headerTambahan.isNotBlank()) {
-            y += layoutHeight(pengaturan.headerTambahan, subCenterPaint(), CONTENT_WIDTH) + 2f
+        if (pengaturan.nomorHp.isNotBlank()) {
+            y += layoutHeight(pengaturan.nomorHp, subCenterPaint(), CONTENT_WIDTH) + 2f
         }
         y += 14f // divider
 
@@ -193,6 +196,18 @@ object PdfReceiptGenerator {
             Layout.Alignment.ALIGN_CENTER
         ) + 3f
 
+        if (pengaturan.headerTambahan.isNotBlank()) {
+            y += drawWrappedText(
+                canvas,
+                pengaturan.headerTambahan,
+                subCenterPaint(),
+                MARGIN_X,
+                y,
+                CONTENT_WIDTH,
+                Layout.Alignment.ALIGN_CENTER
+            ) + 2f
+        }
+
         if (pengaturan.alamatDanTelepon.isNotBlank()) {
             y += drawWrappedText(
                 canvas,
@@ -205,10 +220,10 @@ object PdfReceiptGenerator {
             ) + 2f
         }
 
-        if (pengaturan.headerTambahan.isNotBlank()) {
+        if (pengaturan.nomorHp.isNotBlank()) {
             y += drawWrappedText(
                 canvas,
-                pengaturan.headerTambahan,
+                pengaturan.nomorHp,
                 subCenterPaint(),
                 MARGIN_X,
                 y,

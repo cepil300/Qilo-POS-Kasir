@@ -252,6 +252,11 @@ class PaymentDiscountFeatureTest {
         assertTrue(escPosText.contains("Diskon (25%)"))
         assertTrue(escPosText.contains("-Rp 10.000"))
         assertTrue(escPosText.contains("Ket: Promo Jumat"))
+        val headerIdx = escPosText.indexOf("Specialty Coffee & Eatery")
+        val addressIdx = escPosText.indexOf("Jl. Kopi Nusantara No. 12")
+        val phoneIdx = escPosText.indexOf("0812-3456-7890")
+        assertTrue(headerIdx in 0 until addressIdx)
+        assertTrue(addressIdx in 0 until phoneIdx)
 
         try {
             val pdfFile = PdfReceiptGenerator.generateReceiptPdfFile(
@@ -463,7 +468,12 @@ class PaymentDiscountFeatureTest {
             }
         }
 
-        composeRule.onNodeWithTag("discount_mode_PERSEN").performScrollTo().performClick()
+        composeRule.onNodeWithTag("discount_toggle_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("discount_value_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("discount_toggle_button").performClick()
+        composeRule.waitForIdle()
+
+        // Default mode harus langsung Persen (%) sehingga chip persen cepat langsung tampil
         composeRule.onNodeWithTag("discount_quick_10").performScrollTo().performClick()
         composeRule.onNodeWithTag("discount_note_input").performScrollTo().performTextReplacement("Member 10%")
         composeRule.waitForIdle()
@@ -479,6 +489,12 @@ class PaymentDiscountFeatureTest {
 
         composeRule.onNodeWithTag("discount_error_text").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("confirm_payment_button").assertIsNotEnabled()
+
+        composeRule.onNodeWithTag("discount_clear_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val clearedState = viewModel.uiState.first { it.nilaiDiskonInput.isEmpty() }
+        assertEquals(50000L, clearedState.totalBayar)
+        composeRule.onNodeWithTag("confirm_payment_button").assertIsEnabled()
 
         collectJob.cancel()
     }

@@ -3577,11 +3577,23 @@ private fun ProfilTokoPanel(
                 value = p.alamatDanTelepon,
                 onValueChange = viewModel::onAlamatChange,
                 isCompact = isCompact,
-                label = { Text("Alamat & Nomor Telepon") },
+                label = { Text("Alamat Toko") },
                 singleLine = false,
                 minLines = 2,
                 maxLines = 3,
                 modifier = Modifier.fillMaxWidth()
+            )
+
+            QiloSettingsTextField(
+                value = p.nomorHp,
+                onValueChange = viewModel::onNomorHpChange,
+                isCompact = isCompact,
+                label = { Text("Nomor HP") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("profil_store_phone_input")
             )
 
             QiloSettingsSaveButton(
@@ -5125,13 +5137,26 @@ private fun StrukFormContent(
             value = p.alamatDanTelepon,
             onValueChange = viewModel::onAlamatChange,
             isCompact = isCompact,
-            label = { Text("Alamat / Nomor Telepon") },
+            label = { Text("Alamat Toko") },
             singleLine = false,
             minLines = 2,
             maxLines = 3,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("settings_store_address_input")
+        )
+
+        QiloSettingsTextField(
+            value = p.nomorHp,
+            onValueChange = viewModel::onNomorHpChange,
+            isCompact = isCompact,
+            label = { Text("Nomor HP") },
+            placeholder = { Text("Contoh: 0812-3456-7890") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_store_phone_input")
         )
 
         QiloSettingsTextField(

@@ -906,6 +906,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
         })
     }
     fun onAlamatChange(value: String) = updatePengaturanField({ it.copy(alamatDanTelepon = value) })
+    fun onNomorHpChange(value: String) = updatePengaturanField({ it.copy(nomorHp = value) })
     fun onHeaderTambahanChange(value: String) = updatePengaturanField({ it.copy(headerTambahan = value) })
     fun onFooterStrukChange(value: String) = updatePengaturanField({ it.copy(footerStruk = value) })
     fun onTampilkanLogoChange(show: Boolean) = updatePengaturanField({ it.copy(tampilkanLogo = show) }, saveImmediately = true)

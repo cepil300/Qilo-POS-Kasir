@@ -1379,6 +1379,45 @@ class PosRepository(
         return savedMenuId
     }
 
+    suspend fun toggleMenuAvailability(
+        menuId: Long,
+        isAvailable: Boolean
+    ): Menu? {
+        val existing = menuDao.getMenuById(menuId) ?: return null
+        if (existing.isAvailable == isAvailable) return existing
+        val now = System.currentTimeMillis()
+        menuDao.updateMenuAvailability(
+            menuId = menuId,
+            isAvailable = isAvailable,
+            updatedAt = now
+        )
+        val updatedMenu = menuDao.getMenuById(menuId) ?: existing.copy(
+            isAvailable = isAvailable,
+            updatedAt = now
+        )
+        val pengaturan = getPengaturanOnce()
+        if (isCloudLinkedUserId(pengaturan.userId)) {
+            markMenuPendingPush(
+                menuId = updatedMenu.id,
+                updatedAt = updatedMenu.updatedAt,
+                unconfirmedOnServer = false,
+                userId = pengaturan.userId,
+                cloudId = updatedMenu.cloudId,
+                needsFullRowUpsert = true
+            )
+        }
+        if (isAutoSyncEligible(pengaturan)) {
+            syncScope.launch {
+                SupabaseManager.pushMenuStock(
+                    userId = pengaturan.userId,
+                    menuList = listOf(updatedMenu),
+                    repository = this@PosRepository
+                )
+            }
+        }
+        return updatedMenu
+    }
+
     suspend fun restockProdukJadi(
         menuId: Long,
         jumlahTambah: Double,
@@ -2641,16 +2680,9 @@ class PosRepository(
             ?.trim()
             ?.takeIf { it.isNotBlank() && (isRemoteNewer || initialPengaturan.securityAnswer.isBlank()) }
             ?: initialPengaturan.securityAnswer
-        val combinedAlamat = buildString {
-            val addr = remoteProfile.alamatToko?.trim().orEmpty()
-            val telp = remoteProfile.noTelepon?.trim().orEmpty()
-            if (addr.isNotBlank()) append(addr)
-            if (telp.isNotBlank()) {
-                if (isNotEmpty()) append(" • ")
-                append(telp)
-            }
-        }
-        val resolvedRemoteAlamat = remoteProfile.alamatDanTelepon.ifBlank { combinedAlamat }
+        val resolvedRemoteNomorHp = (remoteProfile.nomorHp ?: remoteProfile.noTelepon)?.trim()
+        val resolvedRemoteAlamat = remoteProfile.alamatDanTelepon.trim()
+            .ifBlank { remoteProfile.alamatToko?.trim().orEmpty() }
         val resolvedRemoteFooter = remoteProfile.footerStruk ?: remoteProfile.catatanStruk
 
         // Isolasi peran aktif: activeRole & activeKaryawanNama TIDAK pernah ditimpa dari cloud
@@ -2660,6 +2692,9 @@ class PosRepository(
                 alamatDanTelepon = if (isRemoteNewer || isDefaultStoreName) {
                     resolvedRemoteAlamat.ifBlank { initialPengaturan.alamatDanTelepon }
                 } else initialPengaturan.alamatDanTelepon,
+                nomorHp = if (isRemoteNewer || isDefaultStoreName) {
+                    resolvedRemoteNomorHp ?: initialPengaturan.nomorHp
+                } else initialPengaturan.nomorHp,
                 namaPemilik = resolvedNamaPemilik,
                 activeRole = initialPengaturan.activeRole,
                 activeKaryawanNama = initialPengaturan.activeKaryawanNama,
@@ -3080,6 +3115,7 @@ class PosRepository(
                     !matched.kategori.trim().equals(cleanKategori, ignoreCase = false) ||
                     matched.hargaJual != remote.hargaJual ||
                     matched.isActive != remote.isActive ||
+                    matched.isAvailable != remote.isAvailable ||
                     matched.hasAddOn != remote.hasAddOn ||
                     matched.isProdukJadi != effectiveIsProdukJadi ||
                     abs(matched.stokLangsung - remoteStokLangsung) > 1e-6 ||
@@ -3094,6 +3130,7 @@ class PosRepository(
                         kategori = cleanKategori,
                         hargaJual = remote.hargaJual,
                         isActive = remote.isActive,
+                        isAvailable = remote.isAvailable,
                         hasAddOn = remote.hasAddOn,
                         isProdukJadi = effectiveIsProdukJadi,
                         stokLangsung = remoteStokLangsung,
@@ -3121,6 +3158,7 @@ class PosRepository(
                     kategori = cleanKategori,
                     hargaJual = remote.hargaJual,
                     isActive = remote.isActive,
+                    isAvailable = remote.isAvailable,
                     hasAddOn = remote.hasAddOn,
                     isProdukJadi = effectiveIsProdukJadi,
                     stokLangsung = remoteStokLangsung,
@@ -4253,16 +4291,9 @@ class PosRepository(
                     ?.trim()
                     ?.takeIf { it.length in 5..6 && it.all { ch -> ch.isDigit() } }
                     ?: current.ownerPin
-                val combinedAlamat = buildString {
-                    val addr = remoteProfile.alamatToko?.trim().orEmpty()
-                    val telp = remoteProfile.noTelepon?.trim().orEmpty()
-                    if (addr.isNotBlank()) append(addr)
-                    if (telp.isNotBlank()) {
-                        if (isNotEmpty()) append(" • ")
-                        append(telp)
-                    }
-                }
-                val resolvedRemoteAlamat = remoteProfile.alamatDanTelepon.ifBlank { combinedAlamat }
+                val resolvedRemoteNomorHp = (remoteProfile.nomorHp ?: remoteProfile.noTelepon)?.trim()
+                val resolvedRemoteAlamat = remoteProfile.alamatDanTelepon.trim()
+                    .ifBlank { remoteProfile.alamatToko?.trim().orEmpty() }
                 val resolvedRemoteFooter = remoteProfile.footerStruk ?: remoteProfile.catatanStruk
                 val resolvedQrisPayload = remoteProfile.qrisStaticPayload
                     ?.trim()
@@ -4273,6 +4304,7 @@ class PosRepository(
                     current.copy(
                         namaToko = resolvedStoreName,
                         alamatDanTelepon = resolvedRemoteAlamat.ifBlank { current.alamatDanTelepon },
+                        nomorHp = resolvedRemoteNomorHp ?: current.nomorHp,
                         namaPemilik = resolvedNamaPemilik,
                         activeRole = current.activeRole,
                         activeKaryawanNama = current.activeKaryawanNama,

@@ -100,7 +100,7 @@ data class KasirUiState(
     val namaPelangganAktif: String = "",
     val tipePesanan: OrderType = OrderType.DINE_IN,
     val nomorMejaInput: String = "",
-    val tipeDiskon: DiscountType = DiscountType.NOMINAL,
+    val tipeDiskon: DiscountType = DiscountType.PERSEN,
     val nilaiDiskonInput: String = "",
     val keteranganDiskonInput: String = "",
     val metodePembayaran: PaymentMethod = PaymentMethod.TUNAI,
@@ -206,7 +206,7 @@ private data class KasirDraftState(
     val namaPelangganAktif: String = "",
     val tipePesanan: OrderType = OrderType.DINE_IN,
     val nomorMejaInput: String = "",
-    val tipeDiskon: DiscountType = DiscountType.NOMINAL,
+    val tipeDiskon: DiscountType = DiscountType.PERSEN,
     val nilaiDiskonInput: String = "",
     val keteranganDiskonInput: String = "",
     val metodePembayaran: PaymentMethod = PaymentMethod.TUNAI,
@@ -295,8 +295,9 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         val allocatedBahan = computeAllocatedBahan(draft.cartItems)
         val allocatedProdukJadi = computeAllocatedProdukJadi(draft.cartItems)
 
+        val availableMenus = menus.filter { it.menu.isAvailable }
         val orderedCategoryNames = catalog.kategoriList.map { it.nama }
-        val extraMenuCats = menus.map { it.menu.kategori }
+        val extraMenuCats = availableMenus.map { it.menu.kategori }
             .filter { menuCat -> orderedCategoryNames.none { it.equals(menuCat, ignoreCase = true) } }
             .distinct()
         val categoriesList = listOf("Semua") + (orderedCategoryNames + extraMenuCats).distinct()
@@ -306,7 +307,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             "Semua"
         }
 
-        val filteredMenus = menus.filter { m ->
+        val filteredMenus = availableMenus.filter { m ->
             val matchQuery = draft.searchQuery.isBlank() ||
                 m.menu.nama.contains(draft.searchQuery, ignoreCase = true)
             val matchKat = activeKategori == "Semua" ||
@@ -452,7 +453,13 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun openPaymentScreen() {
         if (uiState.value.cartItems.isNotEmpty()) {
-            draftState.update { it.copy(isPaymentScreenOpen = true) }
+            draftState.update { current ->
+                val hasDiscount = current.nilaiDiskonInput.isNotBlank() || current.keteranganDiskonInput.isNotBlank()
+                current.copy(
+                    isPaymentScreenOpen = true,
+                    tipeDiskon = if (hasDiscount) current.tipeDiskon else DiscountType.PERSEN
+                )
+            }
         }
     }
 
@@ -494,7 +501,13 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun clearDiskon() {
-        draftState.update { it.copy(nilaiDiskonInput = "", keteranganDiskonInput = "") }
+        draftState.update {
+            it.copy(
+                tipeDiskon = DiscountType.PERSEN,
+                nilaiDiskonInput = "",
+                keteranganDiskonInput = ""
+            )
+        }
     }
 
     fun onMetodePembayaranChange(method: PaymentMethod) {
@@ -559,6 +572,9 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         addOns: List<AddOnWithResep>,
         extraQty: Int = 1
     ): Pair<Boolean, String?> {
+        if (!menuWithResep.menu.isActive || !menuWithResep.menu.isAvailable) {
+            return false to "Menu ${menuWithResep.menu.nama} sedang tidak dijual."
+        }
         val currentState = uiState.value
 
         if (menuWithResep.menu.isProdukJadi) {
@@ -758,6 +774,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 namaPelangganAktif = "",
                 tipePesanan = OrderType.DINE_IN,
                 nomorMejaInput = "",
+                tipeDiskon = DiscountType.PERSEN,
                 nilaiDiskonInput = "",
                 keteranganDiskonInput = "",
                 uangDiterimaInput = "",
@@ -817,6 +834,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     namaPelangganAktif = "",
                     tipePesanan = OrderType.DINE_IN,
                     nomorMejaInput = "",
+                    tipeDiskon = DiscountType.PERSEN,
                     nilaiDiskonInput = "",
                     keteranganDiskonInput = "",
                     uangDiterimaInput = "",
@@ -851,7 +869,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
 
             val menu = menuMap[draft.menuId]
                 ?: menuByName[draft.namaMenu.trim().lowercase()]
-            if (menu == null || !menu.menu.isActive) {
+            if (menu == null || !menu.menu.isActive || !menu.menu.isAvailable) {
                 outOfStockItems += "${draft.namaMenu}$addOnSuffix (${qtyOrdered}x) - Stok habis / menu tidak tersedia"
                 continue
             }
@@ -945,8 +963,12 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             return
         }
 
-        val discountType = runCatching { DiscountType.valueOf(holdOrder.tipeDiskon) }
-            .getOrDefault(DiscountType.NOMINAL)
+        val discountType = if (holdOrder.nilaiDiskon > 0L) {
+            runCatching { DiscountType.valueOf(holdOrder.tipeDiskon) }
+                .getOrDefault(DiscountType.PERSEN)
+        } else {
+            DiscountType.PERSEN
+        }
         val restoredOrderType = OrderType.fromLabel(holdOrder.tipePesanan)
         val displayOrderNumber = HoldOrderItemDraft.resolveDisplayOrderNumber(holdOrder)
 
@@ -1048,6 +1070,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                         namaPelangganAktif = "",
                         tipePesanan = OrderType.DINE_IN,
                         nomorMejaInput = "",
+                        tipeDiskon = DiscountType.PERSEN,
                         nilaiDiskonInput = "",
                         keteranganDiskonInput = "",
                         uangDiterimaInput = "",
