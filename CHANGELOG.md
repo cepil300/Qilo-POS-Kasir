@@ -1,3 +1,7 @@
+## v1.0.35 (2026-12-06)
+
+- Fitur baru: Disable interactions during pembayaran
+
 ## v1.0.34 (2026-12-06)
 
 - Fitur baru: Add menu availability and store phone number fields
