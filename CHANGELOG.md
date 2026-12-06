@@ -1,3 +1,7 @@
+## v1.0.32 (2026-12-06)
+
+- Penyempurnaan: Meningkatkan responsive handling dan stability
+
 ## v1.0.31 (2026-12-05)
 
 - Fitur baru: Menambahkan manual receipt number override mendukung
