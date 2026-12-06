@@ -1,3 +1,7 @@
+## v1.0.33 (2026-12-06)
+
+- Fitur baru: Menambahkan discount description ke transactions
+
 ## v1.0.32 (2026-12-06)
 
 - Penyempurnaan: Meningkatkan responsive handling dan stability
