@@ -1610,6 +1610,7 @@ class PosRepository(
         serviceChargePersen: Double = 0.0,
         nominalTunaiSplitInput: Long = 0L,
         nomorStrukOverride: String? = null,
+        keteranganDiskon: String = "",
         onCloudSyncWarning: ((String) -> Unit)? = null
     ): TransaksiWithDetails {
         val holdToDelete = holdOrderId?.let { transaksiDao.getHoldOrderById(it) }
@@ -1641,7 +1642,8 @@ class PosRepository(
             serviceChargePersen = serviceChargePersen,
             nominalTunaiSplitInput = nominalTunaiSplitInput,
             activeShiftDeviceId = deviceId,
-            nomorStrukOverride = nomorStrukOverride
+            nomorStrukOverride = nomorStrukOverride,
+            keteranganDiskon = keteranganDiskon
         )
         return pushAffectedStocksAndTransaksi(
             twd = twd,
@@ -1753,13 +1755,18 @@ class PosRepository(
         val backgroundJob = syncScope.launch(Dispatchers.IO) {
             withSyncTracking {
                 checkoutSyncMutex.withLock {
-                    val completedOutcome = withTimeoutOrNull(7_000L) {
-                        var warning: String? = null
-                        var pushTrxSucceeded = true
-                        var fullUpsertedBahanIds = emptySet<Long>()
-                        var fullUpsertedMenuIds = emptySet<Long>()
+                    val overridePush = checkoutPushOverrideForTest
+                    val primaryTimeoutMs = when {
+                        overridePush != null -> 7_000L
+                        awaitCloudSync -> 15_000L
+                        else -> 25_000L
+                    }
+                    var pushTrxSucceeded = true
+                    var fullUpsertedBahanIds = emptySet<Long>()
+                    var fullUpsertedMenuIds = emptySet<Long>()
 
-                        val overridePush = checkoutPushOverrideForTest
+                    val completedOutcome = withTimeoutOrNull(primaryTimeoutMs) {
+                        var warning: String? = null
                         if (overridePush != null) {
                             val freshBahan = bahanDeltas.keys.mapNotNull { bahanBakuDao.getBahanById(it) }
                             val freshMenus = menuDeltas.keys.mapNotNull { menuDao.getMenuById(it) }
@@ -1801,37 +1808,6 @@ class PosRepository(
                                 }
                             }
                         }
-
-                        if (deletedHoldOrder != null) {
-                            val holdRes = holdDeleteOverrideForTest?.invoke(pengaturan.userId, deletedHoldOrder)
-                                ?: SupabaseManager.deleteRemoteHoldOrder(pengaturan.userId, deletedHoldOrder)
-                            holdRes.onFailure { err ->
-                                StartupCrashLogger.logException(null, "DeleteRemoteHoldOrderCheckout", err)
-                            }
-                        }
-                        if (updatedShift != null) {
-                            val latestShift = shiftDao.getActiveShiftOnce(deviceId) ?: updatedShift
-                            val shiftRes = shiftPushOverrideForTest?.invoke(pengaturan.userId, latestShift)
-                                ?: SupabaseManager.pushShiftKasir(pengaturan.userId, latestShift)
-                            shiftRes.onFailure { err ->
-                                StartupCrashLogger.logException(null, "PushShiftCheckout", err)
-                            }
-                        }
-
-                        val remainingUnsynced = transaksiDao.getUnsyncedTransaksiOnce()
-                            .filter { it.id != twd.transaksi.id }
-                        if (remainingUnsynced.isNotEmpty() && pushTrxSucceeded) {
-                            val flushRes = pendingFlushOverrideForTest?.invoke(pengaturan.userId)
-                                ?: SupabaseManager.pushPendingUnsyncedTransaksi(
-                                    repository = this@PosRepository,
-                                    userId = pengaturan.userId,
-                                    skipDeltaForBahanIds = fullUpsertedBahanIds,
-                                    skipDeltaForMenuIds = fullUpsertedMenuIds
-                                )
-                            flushRes.onFailure { err ->
-                                StartupCrashLogger.logException(null, "PushPendingOfflineOnCheckout", err)
-                            }
-                        }
                         warning to true
                     }
 
@@ -1844,6 +1820,42 @@ class PosRepository(
                         val timeoutMsg = "Koneksi internet lambat, transaksi disimpan lokal & disinkronkan di latar belakang."
                         lastBackgroundCheckoutWarningForTest = timeoutMsg
                         onCloudSyncWarning?.invoke(timeoutMsg)
+                    }
+
+                    if (!timedOut) {
+                        val secondaryTimeoutMs = if (overridePush != null) 7_000L else 20_000L
+                        withTimeoutOrNull(secondaryTimeoutMs) {
+                            if (deletedHoldOrder != null) {
+                                val holdRes = holdDeleteOverrideForTest?.invoke(pengaturan.userId, deletedHoldOrder)
+                                    ?: SupabaseManager.deleteRemoteHoldOrder(pengaturan.userId, deletedHoldOrder)
+                                holdRes.onFailure { err ->
+                                    StartupCrashLogger.logException(null, "DeleteRemoteHoldOrderCheckout", err)
+                                }
+                            }
+                            if (updatedShift != null) {
+                                val latestShift = shiftDao.getActiveShiftOnce(deviceId) ?: updatedShift
+                                val shiftRes = shiftPushOverrideForTest?.invoke(pengaturan.userId, latestShift)
+                                    ?: SupabaseManager.pushShiftKasir(pengaturan.userId, latestShift)
+                                shiftRes.onFailure { err ->
+                                    StartupCrashLogger.logException(null, "PushShiftCheckout", err)
+                                }
+                            }
+
+                            val remainingUnsynced = transaksiDao.getUnsyncedTransaksiOnce()
+                                .filter { it.id != twd.transaksi.id }
+                            if (remainingUnsynced.isNotEmpty() && pushTrxSucceeded) {
+                                val flushRes = pendingFlushOverrideForTest?.invoke(pengaturan.userId)
+                                    ?: SupabaseManager.pushPendingUnsyncedTransaksi(
+                                        repository = this@PosRepository,
+                                        userId = pengaturan.userId,
+                                        skipDeltaForBahanIds = fullUpsertedBahanIds,
+                                        skipDeltaForMenuIds = fullUpsertedMenuIds
+                                    )
+                                flushRes.onFailure { err ->
+                                    StartupCrashLogger.logException(null, "PushPendingOfflineOnCheckout", err)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -4068,7 +4080,7 @@ class PosRepository(
                     subtotal = remote.subtotal,
                     tipeDiskon = remote.tipeDiskon.ifBlank { "NOMINAL" },
                     nilaiDiskon = remote.nilaiDiskon,
-                    diskonRupiah = remote.diskonRupiah,
+                    diskonRupiah = remote.resolvedDiskonRupiah(),
                     totalBayar = remote.totalBayar,
                     totalHpp = remote.totalHpp,
                     metodePembayaran = resolvedMetode,
@@ -4089,7 +4101,8 @@ class PosRepository(
                     waktuVoid = remote.waktuVoid,
                     voidOleh = remote.voidOleh,
                     isSynced = true,
-                    cloudId = remoteCloudId.ifBlank { UUID.randomUUID().toString() }
+                    cloudId = remoteCloudId.ifBlank { UUID.randomUUID().toString() },
+                    keteranganDiskon = remote.keteranganDiskon
                 )
                 val insertedId = transaksiDao.insertTransaksi(newTransaksi)
                 val parsedDetails = parseDetailTransaksiFromItemsJson(

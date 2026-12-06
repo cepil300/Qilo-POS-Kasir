@@ -102,6 +102,7 @@ data class KasirUiState(
     val nomorMejaInput: String = "",
     val tipeDiskon: DiscountType = DiscountType.NOMINAL,
     val nilaiDiskonInput: String = "",
+    val keteranganDiskonInput: String = "",
     val metodePembayaran: PaymentMethod = PaymentMethod.TUNAI,
     val uangDiterimaInput: String = "",
     val nominalTunaiSplitInput: String = "",
@@ -174,8 +175,23 @@ data class KasirUiState(
     val isCashSufficient: Boolean
         get() = isPaymentValid
 
+    val isDiskonValid: Boolean
+        get() = when (tipeDiskon) {
+            DiscountType.NOMINAL -> nilaiDiskonParsed <= subtotal
+            DiscountType.PERSEN -> nilaiDiskonParsed <= 100L
+        }
+
+    val diskonErrorMessage: String?
+        get() = when {
+            tipeDiskon == DiscountType.NOMINAL && nilaiDiskonParsed > subtotal ->
+                "Diskon tidak boleh melebihi subtotal (${CurrencyFormatter.formatRupiah(subtotal)})"
+            tipeDiskon == DiscountType.PERSEN && nilaiDiskonParsed > 100L ->
+                "Diskon persen maksimal 100%"
+            else -> null
+        }
+
     val canCheckout: Boolean
-        get() = cartItems.isNotEmpty() && !isProcessingCheckout && isPaymentValid
+        get() = cartItems.isNotEmpty() && !isProcessingCheckout && isDiskonValid && isPaymentValid
 
     val isKaryawanMode: Boolean
         get() = pengaturanToko.activeRole == "KARYAWAN" && pengaturanToko.hasOwnerPin()
@@ -192,6 +208,7 @@ private data class KasirDraftState(
     val nomorMejaInput: String = "",
     val tipeDiskon: DiscountType = DiscountType.NOMINAL,
     val nilaiDiskonInput: String = "",
+    val keteranganDiskonInput: String = "",
     val metodePembayaran: PaymentMethod = PaymentMethod.TUNAI,
     val uangDiterimaInput: String = "",
     val nominalTunaiSplitInput: String = "",
@@ -328,6 +345,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             nomorMejaInput = draft.nomorMejaInput,
             tipeDiskon = draft.tipeDiskon,
             nilaiDiskonInput = draft.nilaiDiskonInput,
+            keteranganDiskonInput = draft.keteranganDiskonInput,
             metodePembayaran = draft.metodePembayaran,
             uangDiterimaInput = draft.uangDiterimaInput,
             nominalTunaiSplitInput = draft.nominalTunaiSplitInput,
@@ -460,12 +478,23 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onTipeDiskonChange(type: DiscountType) {
-        draftState.update { it.copy(tipeDiskon = type, nilaiDiskonInput = "") }
+        draftState.update {
+            if (it.tipeDiskon == type) it else it.copy(tipeDiskon = type, nilaiDiskonInput = "")
+        }
     }
 
     fun onNilaiDiskonChange(value: String) {
-        val clean = value.filter { it.isDigit() }
+        val clean = value.filter { it.isDigit() }.take(12)
         draftState.update { it.copy(nilaiDiskonInput = clean) }
+    }
+
+    fun onKeteranganDiskonChange(value: String) {
+        val clean = value.replace("\n", " ").take(60)
+        draftState.update { it.copy(keteranganDiskonInput = clean) }
+    }
+
+    fun clearDiskon() {
+        draftState.update { it.copy(nilaiDiskonInput = "", keteranganDiskonInput = "") }
     }
 
     fun onMetodePembayaranChange(method: PaymentMethod) {
@@ -730,6 +759,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 tipePesanan = OrderType.DINE_IN,
                 nomorMejaInput = "",
                 nilaiDiskonInput = "",
+                keteranganDiskonInput = "",
                 uangDiterimaInput = "",
                 nominalTunaiSplitInput = "",
                 isPaymentScreenOpen = false
@@ -765,6 +795,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             itemsJson = HoldOrderItemDraft.toJson(drafts),
             tipeDiskon = state.tipeDiskon.name,
             nilaiDiskon = state.nilaiDiskonParsed,
+            keteranganDiskon = if (state.diskonRupiah > 0L) state.keteranganDiskonInput.trim() else "",
             totalEstimasi = state.totalBayar,
             tipePesanan = state.tipePesanan.label,
             nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else ""
@@ -787,6 +818,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     tipePesanan = OrderType.DINE_IN,
                     nomorMejaInput = "",
                     nilaiDiskonInput = "",
+                    keteranganDiskonInput = "",
                     uangDiterimaInput = "",
                     nominalTunaiSplitInput = "",
                     isPaymentScreenOpen = false,
@@ -928,6 +960,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                 nomorMejaInput = if (restoredOrderType == OrderType.DINE_IN) holdOrder.nomorMeja else "",
                 tipeDiskon = discountType,
                 nilaiDiskonInput = if (holdOrder.nilaiDiskon > 0L) holdOrder.nilaiDiskon.toString() else "",
+                keteranganDiskonInput = holdOrder.keteranganDiskon,
                 isPaymentScreenOpen = false,
                 holdResumeOutOfStockItems = outOfStockItems,
                 feedbackMessage = if (outOfStockItems.isEmpty()) {
@@ -993,6 +1026,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                         items = lineRequests,
                         tipeDiskon = state.tipeDiskon.name,
                         nilaiDiskon = state.nilaiDiskonParsed,
+                        keteranganDiskon = state.keteranganDiskonInput.trim(),
                         metodePembayaran = state.metodePembayaran.label,
                         uangDiterimaInput = state.uangDiterimaParsed,
                         namaPelanggan = state.namaPelangganAktif,
@@ -1015,6 +1049,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                         tipePesanan = OrderType.DINE_IN,
                         nomorMejaInput = "",
                         nilaiDiskonInput = "",
+                        keteranganDiskonInput = "",
                         uangDiterimaInput = "",
                         nominalTunaiSplitInput = "",
                         metodePembayaran = PaymentMethod.TUNAI,

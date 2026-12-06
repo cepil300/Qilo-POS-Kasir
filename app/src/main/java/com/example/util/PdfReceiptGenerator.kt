@@ -143,7 +143,12 @@ object PdfReceiptGenerator {
 
         y += 14f // divider
         y += 15f // subtotal
-        if (t.diskonRupiah > 0L) y += 15f
+        if (t.diskonRupiah > 0L) {
+            y += 15f
+            if (t.keteranganDiskon.isNotBlank()) {
+                y += layoutHeight("Ket: ${t.keteranganDiskon}", smallGrayPaint(), CONTENT_WIDTH - 10f) + 2f
+            }
+        }
         if (t.serviceChargeRupiah > 0L) y += 15f
         if (t.pajakRupiah > 0L) y += 15f
         y += 20f // TOTAL
@@ -319,7 +324,23 @@ object PdfReceiptGenerator {
 
         y += drawKeyValueRow(canvas, "Subtotal", CurrencyFormatter.formatRupiah(t.subtotal), y)
         if (t.diskonRupiah > 0L) {
-            y += drawKeyValueRow(canvas, "Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", y)
+            val diskonLabel = if (t.tipeDiskon.equals("PERSEN", ignoreCase = true) && t.nilaiDiskon > 0L) {
+                "Diskon (${t.nilaiDiskon}%)"
+            } else {
+                "Diskon"
+            }
+            y += drawKeyValueRow(canvas, diskonLabel, "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", y)
+            if (t.keteranganDiskon.isNotBlank()) {
+                y += drawWrappedText(
+                    canvas,
+                    "Ket: ${t.keteranganDiskon}",
+                    smallGrayPaint(),
+                    MARGIN_X + 8f,
+                    y,
+                    CONTENT_WIDTH - 10f,
+                    Layout.Alignment.ALIGN_NORMAL
+                ) + 2f
+            }
         }
         if (t.serviceChargeRupiah > 0L) {
             y += drawKeyValueRow(

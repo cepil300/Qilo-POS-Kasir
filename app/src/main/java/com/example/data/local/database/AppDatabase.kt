@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 26,
+    version = 27,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -638,6 +638,13 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        internal val MIGRATION_26_27 = object : Migration(26, 27) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE transaksi ADD COLUMN keteranganDiskon TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE hold_order ADD COLUMN keteranganDiskon TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -670,7 +677,8 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_22_23,
                         MIGRATION_23_24,
                         MIGRATION_24_25,
-                        MIGRATION_25_26
+                        MIGRATION_25_26,
+                        MIGRATION_26_27
                     )
                     .fallbackToDestructiveMigration(true)
                     .fallbackToDestructiveMigrationOnDowngrade(true)

@@ -232,7 +232,15 @@ object BluetoothPrinterHelper {
         out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
         out.write("${formatColumns("Subtotal", CurrencyFormatter.formatRupiah(t.subtotal))}\n".toByteArray(Charsets.UTF_8))
         if (t.diskonRupiah > 0L) {
-            out.write("${formatColumns("Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}")}\n".toByteArray(Charsets.UTF_8))
+            val diskonLabel = if (t.tipeDiskon.equals("PERSEN", ignoreCase = true) && t.nilaiDiskon > 0L) {
+                "Diskon (${t.nilaiDiskon}%)"
+            } else {
+                "Diskon"
+            }
+            out.write("${formatColumns(diskonLabel, "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}")}\n".toByteArray(Charsets.UTF_8))
+            if (t.keteranganDiskon.isNotBlank()) {
+                out.write("  Ket: ${t.keteranganDiskon}\n".toByteArray(Charsets.UTF_8))
+            }
         }
         if (t.serviceChargeRupiah > 0L) {
             out.write("${formatColumns("Service", CurrencyFormatter.formatRupiah(t.serviceChargeRupiah))}\n".toByteArray(Charsets.UTF_8))

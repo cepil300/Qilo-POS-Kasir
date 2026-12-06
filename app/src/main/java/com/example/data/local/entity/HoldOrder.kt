@@ -18,7 +18,8 @@ data class HoldOrder(
     val tipePesanan: String = "Dine-In",
     val nomorMeja: String = "",
     val cloudId: String = UUID.randomUUID().toString(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    val keteranganDiskon: String = ""
 )
 
 data class HoldOrderItemDraft(

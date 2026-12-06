@@ -28,7 +28,8 @@ internal data class CheckoutParams(
     val serviceChargePersen: Double,
     val nominalTunaiSplitInput: Long,
     val activeShiftDeviceId: String = "",
-    val nomorStrukOverride: String? = null
+    val nomorStrukOverride: String? = null,
+    val keteranganDiskon: String = ""
 )
 
 private class CheckoutStockSnapshot(
@@ -424,7 +425,8 @@ internal object TransaksiDaoTxHelper {
         val diskonRupiah = when (params.tipeDiskon) {
             "PERSEN" -> ((subtotal * params.nilaiDiskon.coerceIn(0L, 100L)) / 100.0).roundToLong()
             else -> params.nilaiDiskon.coerceIn(0L, subtotal)
-        }
+        }.coerceIn(0L, subtotal)
+        val cleanKeteranganDiskon = if (diskonRupiah > 0L) params.keteranganDiskon.trim() else ""
         val setelahDiskon = (subtotal - diskonRupiah).coerceAtLeast(0L)
         val cleanServicePersen = params.serviceChargePersen.coerceIn(0.0, 100.0)
         val cleanPajakPersen = params.pajakPersen.coerceIn(0.0, 100.0)
@@ -472,7 +474,8 @@ internal object TransaksiDaoTxHelper {
             serviceChargePersen = cleanServicePersen,
             serviceChargeRupiah = serviceChargeRupiah,
             nominalTunai = payment.nominalTunai,
-            nominalQris = payment.nominalQris
+            nominalQris = payment.nominalQris,
+            keteranganDiskon = cleanKeteranganDiskon
         )
 
         return PreparedCheckoutData(

@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.effectiveProfit
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
@@ -289,7 +290,20 @@ fun ReceiptPreviewCard(
 
             ReceiptMoneyRow("Subtotal", CurrencyFormatter.formatRupiah(t.subtotal), false)
             if (t.diskonRupiah > 0L) {
-                ReceiptMoneyRow("Diskon", "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", false, valueColor = TerracottaRed)
+                val diskonLabel = if (t.tipeDiskon.equals("PERSEN", ignoreCase = true) && t.nilaiDiskon > 0L) {
+                    "Diskon (${t.nilaiDiskon}%)"
+                } else {
+                    "Diskon"
+                }
+                ReceiptMoneyRow(diskonLabel, "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", false, valueColor = TerracottaRed)
+                if (t.keteranganDiskon.isNotBlank()) {
+                    Text(
+                        text = "  Ket: ${t.keteranganDiskon}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondaryMocha,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
             }
             if (t.serviceChargeRupiah > 0L) {
                 ReceiptMoneyRow(
@@ -416,7 +430,7 @@ fun ReceiptPreviewCard(
                                     color = if (t.isVoid) TerracottaRed else SageGreen
                                 )
                                 Text(
-                                    text = if (t.isVoid) "Rp 0" else CurrencyFormatter.formatRupiah(t.totalBayar - t.totalHpp),
+                                    text = if (t.isVoid) "Rp 0" else CurrencyFormatter.formatRupiah(t.effectiveProfit()),
                                     fontFamily = JetBrainsMonoFamily,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp,

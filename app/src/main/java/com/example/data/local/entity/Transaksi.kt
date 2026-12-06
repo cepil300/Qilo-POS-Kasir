@@ -40,8 +40,18 @@ data class Transaksi(
     val waktuVoid: Long = 0L,
     val voidOleh: String = "",
     val isSynced: Boolean = false,
-    val cloudId: String = UUID.randomUUID().toString()
-)
+    val cloudId: String = UUID.randomUUID().toString(),
+    val keteranganDiskon: String = ""
+) {
+    val diskon: Long
+        get() = diskonRupiah
+
+    val profit: Long
+        get() = effectiveProfit()
+}
+
+fun Transaksi.effectiveProfit(): Long =
+    if (isVoid) 0L else (subtotal - diskonRupiah) - totalHpp
 
 fun Transaksi.effectiveTunai(): Long = when {
     isVoid -> 0L

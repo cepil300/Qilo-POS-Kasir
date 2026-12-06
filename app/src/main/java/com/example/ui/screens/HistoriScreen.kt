@@ -92,6 +92,7 @@ import com.example.data.local.entity.LogStok
 import com.example.data.local.entity.LogWaste
 import com.example.data.local.entity.PengeluaranKas
 import com.example.data.local.entity.TransaksiWithDetails
+import com.example.data.local.entity.effectiveProfit
 import com.example.ui.components.CenteredMaxWidthContainer
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
@@ -1126,7 +1127,7 @@ private fun TransaksiHistoryRowCard(
 ) {
     val t = twd.transaksi
     val isVoid = t.isVoid
-    val laba = if (isVoid) 0L else (t.totalBayar - t.totalHpp)
+    val laba = t.effectiveProfit()
     val accentBar = when {
         isVoid -> TerracottaRed
         isSelected -> EmeraldDeep

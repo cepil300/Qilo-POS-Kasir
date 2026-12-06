@@ -724,6 +724,10 @@ data class TransaksiSyncDto(
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("diskon_rupiah") val diskonRupiah: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
+    val diskon: Long = 0L,
+    @Serializable(with = FlexibleStringSerializer::class)
+    @SerialName("keterangan_diskon") val keteranganDiskon: String = "",
+    @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_bayar") val totalBayar: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("total_hpp") val totalHpp: Long = 0L,
@@ -780,6 +784,9 @@ data class TransaksiSyncDto(
             .ifBlank { orderNumber.trim() }
             .ifBlank { kodeAntrean.trim() }
     }
+
+    fun resolvedDiskonRupiah(): Long =
+        if (diskonRupiah > 0L) diskonRupiah else diskon.coerceAtLeast(0L)
 }
 
 @Serializable
@@ -1107,7 +1114,7 @@ object SupabaseManager {
                     supabaseUrl = normalizedSupabaseUrl(),
                     supabaseKey = BuildConfig.SUPABASE_ANON_KEY.trim()
                 ) {
-                    requestTimeout = 7.seconds
+                    requestTimeout = 20.seconds
                     defaultSerializer = KotlinXSerializer(jsonFormat)
                     install(Auth) {
                         scheme = "qilopos"
@@ -1235,6 +1242,7 @@ object SupabaseManager {
     private val unsupportedColumnsByTable = mutableMapOf<String, MutableSet<String>>()
     private val isoTimestampColumnsByTable = mutableMapOf<String, MutableSet<String>>()
     private val integerColumnsByTable = mutableMapOf<String, MutableSet<String>>()
+    private val unsupportedOnConflictByTable = mutableMapOf<String, MutableSet<String>>()
     private val remoteIdCache = ConcurrentHashMap<String, String>()
     private val remoteIdReverseCache = ConcurrentHashMap<String, RemoteIdReverseRef>()
     private val confirmedRemoteRowsCache = ConcurrentHashMap.newKeySet<String>()
@@ -1521,6 +1529,7 @@ object SupabaseManager {
             unsupportedColumnsByTable.clear()
             isoTimestampColumnsByTable.clear()
             integerColumnsByTable.clear()
+            unsupportedOnConflictByTable.clear()
         }
         remoteIdCache.clear()
         remoteIdReverseCache.clear()
@@ -1799,7 +1808,10 @@ object SupabaseManager {
             attempts++
             if (activeOnConflict != null) {
                 val conflictCols = activeOnConflict.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                if (conflictCols.any { it in excluded }) {
+                val isKnownUnsupported = synchronized(unsupportedColumnsByTable) {
+                    activeOnConflict in unsupportedOnConflictByTable[table].orEmpty()
+                }
+                if (conflictCols.any { it in excluded } || isKnownUnsupported) {
                     activeOnConflict = null
                 }
             }
@@ -1846,10 +1858,19 @@ object SupabaseManager {
             if (activeOnConflict != null &&
                 (msg.contains("unique or exclusion constraint", ignoreCase = true) ||
                     msg.contains("ON CONFLICT", ignoreCase = true) ||
+                    msg.contains("42P10", ignoreCase = true) ||
                     msg.contains("duplicate key", ignoreCase = true) ||
                     msg.contains("23505", ignoreCase = true) ||
                     msg.contains("already exists", ignoreCase = true))
             ) {
+                if (msg.contains("unique or exclusion constraint", ignoreCase = true) ||
+                    msg.contains("ON CONFLICT", ignoreCase = true) ||
+                    msg.contains("42P10", ignoreCase = true)
+                ) {
+                    synchronized(unsupportedColumnsByTable) {
+                        unsupportedOnConflictByTable.getOrPut(table) { mutableSetOf() }.add(activeOnConflict)
+                    }
+                }
                 upsertRowByRowFallback(supabase, table, rawObjects, excluded, isoCols, intCols)
                 saveTableSchemaSets(table, excluded, isoCols, intCols)
                 return
@@ -7771,6 +7792,8 @@ object SupabaseManager {
             tipeDiskon = tipeDiskon,
             nilaiDiskon = nilaiDiskon,
             diskonRupiah = diskonRupiah,
+            diskon = diskonRupiah,
+            keteranganDiskon = keteranganDiskon,
             totalBayar = totalBayar,
             totalHpp = totalHpp,
             metodeBayar = metodePembayaran,

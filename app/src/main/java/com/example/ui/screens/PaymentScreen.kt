@@ -48,6 +48,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LocalOffer
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.QrCode2
@@ -116,6 +118,7 @@ import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
 import com.example.ui.viewmodel.CartItem
+import com.example.ui.viewmodel.DiscountType
 import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.OrderType
@@ -181,7 +184,14 @@ fun PaymentScreen(
     val breakdownParts = buildList {
         add("Subtotal ${CurrencyFormatter.formatRupiah(uiState.subtotal)}")
         if (uiState.diskonRupiah > 0L) {
-            add("Diskon -${CurrencyFormatter.formatRupiah(uiState.diskonRupiah)}")
+            val diskonLabel = buildString {
+                append("Diskon")
+                if (uiState.tipeDiskon == DiscountType.PERSEN && uiState.nilaiDiskonParsed in 1L..100L) {
+                    append(" ${uiState.nilaiDiskonParsed}%")
+                }
+                append(" -${CurrencyFormatter.formatRupiah(uiState.diskonRupiah)}")
+            }
+            add(diskonLabel)
         }
         if (uiState.serviceChargeRupiah > 0L) {
             add("Service ${CurrencyFormatter.formatRupiah(uiState.serviceChargeRupiah)}")
@@ -295,6 +305,27 @@ fun PaymentScreen(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                    Surface(
+                        color = CanvasWhite,
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(
+                            width = if (!uiState.isDiskonValid) 1.5.dp else 1.dp,
+                            color = if (!uiState.isDiskonValid) TerracottaRed else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            PaymentDiscountSection(
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                isCompact = false
+                            )
+                        }
+                    }
+
                     Surface(
                         color = CanvasWhite,
                         shape = RoundedCornerShape(18.dp),
@@ -594,6 +625,12 @@ fun PaymentScreen(
                                     .padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                PaymentDiscountSection(
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    isCompact = true
+                                )
+                                HorizontalDivider(color = BorderLight)
                                 PaymentMethodAndCashControls(
                                     uiState = uiState,
                                     viewModel = viewModel,
@@ -988,6 +1025,310 @@ private fun PaymentOrderSummaryRow(
             )
         }
     }
+}
+
+@Composable
+private fun PaymentDiscountSection(
+    uiState: KasirUiState,
+    viewModel: KasirViewModel,
+    isCompact: Boolean = false
+) {
+    val focusManager = LocalFocusManager.current
+    val hasAnyDiscountInput = uiState.nilaiDiskonInput.isNotBlank() || uiState.keteranganDiskonInput.isNotBlank()
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (isCompact) 30.dp else 36.dp)
+                    .clip(RoundedCornerShape(if (isCompact) 8.dp else 10.dp))
+                    .background(MintContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LocalOffer,
+                    contentDescription = null,
+                    tint = EmeraldDeep,
+                    modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
+                )
+            }
+            Column {
+                Text(
+                    text = "Diskon Pembayaran",
+                    fontSize = if (isCompact) 14.sp else 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = InkDark
+                )
+                Text(
+                    text = "Opsional • Nominal Rp atau Persen %",
+                    fontSize = if (isCompact) 10.5.sp else 11.5.sp,
+                    color = InkMuted
+                )
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (uiState.diskonRupiah > 0L && uiState.isDiskonValid) {
+                Surface(
+                    color = TerracottaContainer,
+                    shape = RoundedCornerShape(50),
+                    modifier = Modifier.testTag("discount_applied_badge")
+                ) {
+                    Text(
+                        text = "-${CurrencyFormatter.formatRupiah(uiState.diskonRupiah)}",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TerracottaRed,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
+            if (hasAnyDiscountInput) {
+                Surface(
+                    onClick = viewModel::clearDiskon,
+                    color = NeutralChipSurface,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .heightIn(min = if (isCompact) 32.dp else 36.dp)
+                        .testTag("discount_clear_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Hapus Diskon",
+                            tint = InkMuted,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Reset",
+                            fontSize = if (isCompact) 11.sp else 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = InkDark
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
+    ) {
+        DiscountType.entries.forEach { type ->
+            val selected = uiState.tipeDiskon == type
+            val label = when (type) {
+                DiscountType.NOMINAL -> "Nominal (Rp)"
+                DiscountType.PERSEN -> "Persen (%)"
+            }
+            val bgColor by animateColorAsState(
+                targetValue = if (selected) MintContainer else SubtleGrayBg,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "disc_type_bg"
+            )
+            Surface(
+                onClick = { viewModel.onTipeDiskonChange(type) },
+                color = bgColor,
+                shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
+                border = BorderStroke(
+                    width = if (selected) 1.5.dp else 1.dp,
+                    color = if (selected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = if (isCompact) 40.dp else 48.dp)
+                    .testTag("discount_mode_${type.name}")
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = if (isCompact) 12.sp else 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) EmeraldDeep else InkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+
+    QiloCompactTextField(
+        value = uiState.nilaiDiskonInput,
+        onValueChange = viewModel::onNilaiDiskonChange,
+        isCompact = isCompact,
+        label = {
+            Text(
+                if (uiState.tipeDiskon == DiscountType.NOMINAL) {
+                    "Nominal Diskon (Rp)"
+                } else {
+                    "Persentase Diskon (%)"
+                }
+            )
+        },
+        placeholder = { Text("0") },
+        prefix = if (uiState.tipeDiskon == DiscountType.NOMINAL) {
+            {
+                Text(
+                    text = "Rp ",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (isCompact) 13.sp else 15.sp,
+                    color = EmeraldPrimary
+                )
+            }
+        } else null,
+        suffix = if (uiState.tipeDiskon == DiscountType.PERSEN) {
+            {
+                Text(
+                    text = "%",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (isCompact) 13.sp else 15.sp,
+                    color = EmeraldPrimary
+                )
+            }
+        } else null,
+        textStyle = TextStyle(
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = if (isCompact) 15.sp else 17.sp,
+            color = InkDark
+        ),
+        singleLine = true,
+        isError = !uiState.isDiskonValid,
+        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = SubtleGrayBg,
+            unfocusedContainerColor = SubtleGrayBg,
+            errorContainerColor = TerracottaContainer.copy(alpha = 0.35f),
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedBorderColor = EmeraldPrimary,
+            errorBorderColor = TerracottaRed
+        ),
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Next
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("discount_value_input")
+    )
+
+    if (uiState.tipeDiskon == DiscountType.PERSEN) {
+        val quickPercents = listOf(5L, 10L, 15L, 20L)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)
+        ) {
+            quickPercents.forEach { pct ->
+                val isSelected = uiState.nilaiDiskonParsed == pct
+                Surface(
+                    onClick = { viewModel.onNilaiDiskonChange(pct.toString()) },
+                    shape = RoundedCornerShape(if (isCompact) 9.dp else 11.dp),
+                    color = if (isSelected) MintContainer else NeutralChipSurface,
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = if (isCompact) 36.dp else 44.dp)
+                        .testTag("discount_quick_$pct")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "$pct%",
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = if (isCompact) 11.5.sp else 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) EmeraldDeep else InkDark
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val discountError = uiState.diskonErrorMessage
+    if (discountError != null) {
+        Surface(
+            color = TerracottaContainer,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.WarningAmber,
+                    contentDescription = null,
+                    tint = TerracottaRed,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = discountError,
+                    fontSize = if (isCompact) 11.sp else 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TerracottaRed,
+                    modifier = Modifier.testTag("discount_error_text")
+                )
+            }
+        }
+    } else if (uiState.diskonRupiah > 0L) {
+        Text(
+            text = "Potongan -${CurrencyFormatter.formatRupiah(uiState.diskonRupiah)} • Setelah diskon: ${CurrencyFormatter.formatRupiah(uiState.setelahDiskon)}",
+            fontSize = if (isCompact) 11.sp else 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = EmeraldDeep,
+            modifier = Modifier.testTag("discount_summary_text")
+        )
+    }
+
+    QiloCompactTextField(
+        value = uiState.keteranganDiskonInput,
+        onValueChange = viewModel::onKeteranganDiskonChange,
+        isCompact = isCompact,
+        label = { Text("Keterangan Diskon (Opsional)") },
+        placeholder = { Text("Misal: Promo Member, Komplain") },
+        singleLine = true,
+        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = SubtleGrayBg,
+            unfocusedContainerColor = SubtleGrayBg,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedBorderColor = EmeraldPrimary
+        ),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(
+            onDone = { focusManager.clearFocus() }
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("discount_note_input")
+    )
 }
 
 @Composable
