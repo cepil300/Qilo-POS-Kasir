@@ -1,3 +1,7 @@
+## v1.0.36 (2026-12-06)
+
+- Fitur baru: Enhance profit statistics dan report generation
+
 ## v1.0.35 (2026-12-06)
 
 - Fitur baru: Disable interactions during pembayaran
