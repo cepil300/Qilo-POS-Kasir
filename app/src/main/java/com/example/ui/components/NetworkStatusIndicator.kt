@@ -175,6 +175,7 @@ fun NetworkCloudSyncButton(
     isOnline: Boolean,
     isSyncingCloud: Boolean = false,
     isCloudAccountLinked: Boolean = true,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     buttonSize: androidx.compose.ui.unit.Dp = 40.dp,
     cornerRadius: androidx.compose.ui.unit.Dp = 12.dp,
@@ -217,7 +218,7 @@ fun NetworkCloudSyncButton(
 
     Surface(
         onClick = onClick,
-        enabled = !isSyncingCloud,
+        enabled = enabled && !isSyncingCloud,
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),

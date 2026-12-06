@@ -11,6 +11,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -85,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -201,12 +204,19 @@ fun PaymentScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(CanvasWhite)
-        ) {
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .blockAllPointerEvents()
+            .testTag("payment_screen_root"),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
         val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
         val safeMaxHeight = maxHeight.coerceAtLeast(1.dp)
         val isPortrait = qiloIsPortraitLayout(safeMaxWidth, safeMaxHeight)
@@ -220,12 +230,13 @@ fun PaymentScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CanvasWhite)
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
                     CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
                         Column(
@@ -298,7 +309,7 @@ fun PaymentScreen(
                 CenteredMaxWidthContainer(
                     modifier = Modifier
                         .weight(1f)
-                        .background(CanvasWhite),
+                        .background(MaterialTheme.colorScheme.background),
                     maxWidth = QiloResponsiveTokens.MainContentMaxWidth
                 ) {
                     Column(
@@ -373,7 +384,7 @@ fun PaymentScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(CanvasWhite)
+                            .background(MaterialTheme.colorScheme.background)
                     ) {
                         HorizontalDivider(color = subtleDivider)
                         CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
@@ -389,13 +400,13 @@ fun PaymentScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .background(CanvasWhite)
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(CanvasWhite)
+                        .background(MaterialTheme.colorScheme.background)
                 ) {
                     CenteredMaxWidthContainer(maxWidth = QiloResponsiveTokens.MainContentMaxWidth) {
                         Row(
@@ -585,7 +596,7 @@ fun PaymentScreen(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(CanvasWhite)
+                                        .background(MaterialTheme.colorScheme.background)
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
                                     ConfirmPaymentButton(
@@ -769,6 +780,17 @@ fun PaymentScreen(
                 )
             }
         }
+        }
+    }
+}
+
+private fun Modifier.blockAllPointerEvents(): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false)
+        do {
+            val event = awaitPointerEvent()
+            event.changes.forEach { it.consume() }
+        } while (event.changes.any { it.pressed })
     }
 }
 
@@ -1944,11 +1966,7 @@ private fun QrisFullscreenOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(backgroundBrush)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
+            .blockAllPointerEvents()
             .testTag("qris_fullscreen_popup")
     ) {
         Column(

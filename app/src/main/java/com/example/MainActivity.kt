@@ -19,6 +19,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +98,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -923,6 +926,7 @@ fun KopiKasirPosApp(
     }
 
     fun onTabClick(tab: PosNavTab) {
+        if (kasirState.isPaymentScreenOpen) return
         when {
             isPinLocked(tab) -> {
                 pendingUnlockedTab = tab
@@ -940,6 +944,7 @@ fun KopiKasirPosApp(
     }
 
     fun onSettingsClick() {
+        if (kasirState.isPaymentScreenOpen) return
         if (isKaryawanMode) {
             pendingUnlockedTab = null
             pendingOpenSettings = true
@@ -950,6 +955,7 @@ fun KopiKasirPosApp(
     }
 
     fun onOpenModeBadge() {
+        if (kasirState.isPaymentScreenOpen) return
         pendingUnlockedTab = null
         pendingOpenSettings = false
         showSwitchModeDialog = true
@@ -1041,6 +1047,12 @@ fun KopiKasirPosApp(
             availableHeight = maxHeight.coerceAtLeast(1.dp)
         )
 
+        val isMainUiInteractive = !kasirState.isPaymentScreenOpen
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .blockPointerEventsWhen(kasirState.isPaymentScreenOpen)
+        ) {
         if (isPortrait) {
             if (showSettingsScreen && !isKaryawanMode) {
                 Box(
@@ -1069,9 +1081,10 @@ fun KopiKasirPosApp(
                                 isOnline = isOnline,
                                 isCloudLinked = isCloudLinked,
                                 isSyncingCloud = kasirState.isSyncingCloud,
+                                actionsEnabled = isMainUiInteractive,
                                 onModeClick = ::onOpenModeBadge,
-                                onSyncClick = kasirViewModel::syncCloudNow,
-                                onHoldClick = kasirViewModel::openHoldListDialog
+                                onSyncClick = { if (isMainUiInteractive) kasirViewModel.syncCloudNow() },
+                                onHoldClick = { if (isMainUiInteractive) kasirViewModel.openHoldListDialog() }
                             )
                         }
                     },
@@ -1081,6 +1094,7 @@ fun KopiKasirPosApp(
                             totalCartQty = totalCartQty,
                             isTabLocked = ::isTabLocked,
                             isPinLocked = ::isPinLocked,
+                            enabled = isMainUiInteractive,
                             onSelectTab = ::onTabClick
                         )
                     }
@@ -1127,6 +1141,7 @@ fun KopiKasirPosApp(
 
                         Surface(
                             onClick = ::onOpenModeBadge,
+                            enabled = isMainUiInteractive,
                             shape = RoundedCornerShape(9.dp),
                             color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
                             border = BorderStroke(
@@ -1179,6 +1194,7 @@ fun KopiKasirPosApp(
                             CompactTabletRailItem(
                                 selected = isSelected,
                                 onClick = { onTabClick(tab) },
+                                enabled = isMainUiInteractive,
                                 label = tab.label,
                                 isLocked = isLocked,
                                 badgeCount = if (tab == PosNavTab.KASIR) totalCartQty else 0,
@@ -1207,6 +1223,7 @@ fun KopiKasirPosApp(
                             CompactTabletRailItem(
                                 selected = showSettingsScreen,
                                 onClick = ::onSettingsClick,
+                                enabled = isMainUiInteractive,
                                 label = "Setelan",
                                 isLocked = false,
                                 badgeCount = 0,
@@ -1253,12 +1270,16 @@ fun KopiKasirPosApp(
                 }
             }
         }
+        }
 
         // Jendela Pembayaran Full Screen (menutupi seluruh layar termasuk navigasi)
         AnimatedVisibility(
             visible = kasirState.isPaymentScreenOpen,
             enter = fadeIn(),
-            exit = fadeOut()
+            exit = fadeOut(),
+            modifier = Modifier
+                .fillMaxSize()
+                .blockPointerEventsWhen(kasirState.isPaymentScreenOpen)
         ) {
             PaymentScreen(
                 uiState = kasirState,
@@ -1405,6 +1426,7 @@ private fun PortraitRoleStatusBar(
     isOnline: Boolean,
     isCloudLinked: Boolean,
     isSyncingCloud: Boolean,
+    actionsEnabled: Boolean = true,
     onModeClick: () -> Unit,
     onSyncClick: () -> Unit,
     onHoldClick: () -> Unit
@@ -1446,6 +1468,7 @@ private fun PortraitRoleStatusBar(
                 ) {
                     Surface(
                         onClick = onModeClick,
+                        enabled = actionsEnabled,
                         shape = RoundedCornerShape(50),
                         color = if (isKaryawanMode) AmberWarningContainer else MintContainer,
                         border = BorderStroke(
@@ -1482,6 +1505,7 @@ private fun PortraitRoleStatusBar(
                         isOnline = isOnline,
                         isSyncingCloud = isSyncingCloud,
                         isCloudAccountLinked = isCloudLinked,
+                        enabled = actionsEnabled,
                         onClick = onSyncClick,
                         buttonSize = 40.dp,
                         cornerRadius = 12.dp,
@@ -1491,6 +1515,7 @@ private fun PortraitRoleStatusBar(
 
                     Surface(
                         onClick = onHoldClick,
+                        enabled = actionsEnabled,
                         shape = RoundedCornerShape(12.dp),
                         color = if (holdCount > 0) MintContainer else CanvasWhite,
                         border = BorderStroke(
@@ -1540,6 +1565,7 @@ private fun QiloBottomBar(
     totalCartQty: Int,
     isTabLocked: (PosNavTab) -> Boolean,
     isPinLocked: (PosNavTab) -> Boolean,
+    enabled: Boolean = true,
     onSelectTab: (PosNavTab) -> Unit
 ) {
     Column(
@@ -1568,6 +1594,7 @@ private fun QiloBottomBar(
                         else -> tab.label
                     },
                     badgeCount = if (tab == PosNavTab.KASIR) totalCartQty else 0,
+                    enabled = enabled,
                     onClick = { onSelectTab(tab) },
                     modifier = Modifier.weight(1f)
                 )
@@ -1583,6 +1610,7 @@ private fun QiloSideNavItem(
     isLocked: Boolean = false,
     lockedDescription: String = tab.label,
     badgeCount: Int = 0,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1600,7 +1628,7 @@ private fun QiloSideNavItem(
             .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(if (isSelected) MintContainer else Color.Transparent)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 7.dp)
             .testTag("nav_${tab.name}")
     ) {
@@ -1664,6 +1692,7 @@ private fun QiloSideNavItem(
 private fun CompactTabletRailItem(
     selected: Boolean,
     onClick: () -> Unit,
+    enabled: Boolean = true,
     label: String,
     isLocked: Boolean,
     badgeCount: Int,
@@ -1675,7 +1704,7 @@ private fun CompactTabletRailItem(
             .fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -1752,3 +1781,18 @@ private fun SettingsFullPage(
         modifier = modifier
     )
 }
+
+private fun Modifier.blockPointerEventsWhen(active: Boolean): Modifier =
+    if (!active) {
+        this
+    } else {
+        pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+            }
+        }
+    }

@@ -15,6 +15,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -112,6 +114,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -203,22 +206,35 @@ fun KasirScreen(
         }
     }
 
+    val isKasirInteractive = !uiState.isPaymentScreenOpen
+
     LaunchedEffect(uiState.cartItems.isEmpty()) {
         if (uiState.cartItems.isEmpty()) {
             showCartSheet = false
         }
     }
 
+    LaunchedEffect(uiState.isPaymentScreenOpen) {
+        if (uiState.isPaymentScreenOpen) {
+            showCartSheet = false
+            showHoldInputDialog = false
+            selectedMenuIdForAddOn = null
+            editingCartLineId = null
+        }
+    }
+
     val onMenuCardClick: (MenuCardUi) -> Unit = { card ->
-        val menu = card.menuWithResep
-        val allowedIds = menu.allowedAddOns.map { it.id }.toSet()
-        val menuSpecificAddOns = uiState.allAddOns.filter { it.addOn.id in allowedIds }
-        if (!card.isTersedia) {
-            viewModel.addItemToCart(menu, emptyList(), "")
-        } else if (menu.menu.hasAddOn && menuSpecificAddOns.isNotEmpty()) {
-            selectedMenuIdForAddOn = menu.menu.id
-        } else {
-            viewModel.addItemToCart(menu, emptyList(), "")
+        if (isKasirInteractive) {
+            val menu = card.menuWithResep
+            val allowedIds = menu.allowedAddOns.map { it.id }.toSet()
+            val menuSpecificAddOns = uiState.allAddOns.filter { it.addOn.id in allowedIds }
+            if (!card.isTersedia) {
+                viewModel.addItemToCart(menu, emptyList(), "")
+            } else if (menu.menu.hasAddOn && menuSpecificAddOns.isNotEmpty()) {
+                selectedMenuIdForAddOn = menu.menu.id
+            } else {
+                viewModel.addItemToCart(menu, emptyList(), "")
+            }
         }
     }
 
@@ -226,6 +242,21 @@ fun KasirScreen(
         modifier = modifier
             .fillMaxSize()
             .background(SubtleGrayBg)
+            .then(
+                if (uiState.isPaymentScreenOpen) {
+                    Modifier.pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { it.consume() }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
     ) {
         val safeWidth = maxWidth.coerceAtLeast(1.dp)
         val safeHeight = maxHeight.coerceAtLeast(1.dp)
@@ -253,7 +284,8 @@ fun KasirScreen(
                         showCountBadge = false,
                         holdCount = uiState.holdOrders.size,
                         onOpenHoldList = viewModel::openHoldListDialog,
-                        showLandscapeHoldButton = false
+                        showLandscapeHoldButton = false,
+                        interactionsEnabled = isKasirInteractive
                     )
 
                     MenuBrowserContent(
@@ -261,6 +293,7 @@ fun KasirScreen(
                         isGridView = isGridView,
                         isLandscape = false,
                         qtyByMenuId = qtyByMenuId,
+                        interactionsEnabled = isKasirInteractive,
                         onMenuClick = onMenuCardClick,
                         modifier = Modifier.weight(1f)
                     )
@@ -268,8 +301,9 @@ fun KasirScreen(
 
                 PortraitStickyCartBar(
                     uiState = uiState,
-                    onOpenCartSheet = { showCartSheet = true },
-                    onOrderClick = { showCartSheet = true }
+                    interactionsEnabled = isKasirInteractive,
+                    onOpenCartSheet = { if (isKasirInteractive) showCartSheet = true },
+                    onOrderClick = { if (isKasirInteractive) showCartSheet = true }
                 )
             }
         } else {
@@ -307,6 +341,7 @@ fun KasirScreen(
                         isCloudLinked = isCloudLinked,
                         isSyncingCloud = uiState.isSyncingCloud,
                         onSyncClick = viewModel::syncCloudNow,
+                        interactionsEnabled = isKasirInteractive,
                         isCompact = true
                     )
 
@@ -315,6 +350,7 @@ fun KasirScreen(
                         isGridView = isGridView,
                         isLandscape = true,
                         qtyByMenuId = qtyByMenuId,
+                        interactionsEnabled = isKasirInteractive,
                         onMenuClick = onMenuCardClick,
                         modifier = Modifier.weight(1f)
                     )
@@ -323,8 +359,9 @@ fun KasirScreen(
                 CartAndPaymentPanel(
                     uiState = uiState,
                     viewModel = viewModel,
-                    onOpenHoldInput = { showHoldInputDialog = true },
-                    onEditCartItem = { item -> editingCartLineId = item.lineId },
+                    interactionsEnabled = isKasirInteractive,
+                    onOpenHoldInput = { if (isKasirInteractive) showHoldInputDialog = true },
+                    onEditCartItem = { item -> if (isKasirInteractive) editingCartLineId = item.lineId },
                     isCompact = true,
                     modifier = Modifier
                         .width(cartWidth)
@@ -467,6 +504,7 @@ private fun KasirCategoryAndViewStrip(
     isCloudLinked: Boolean = true,
     isSyncingCloud: Boolean = false,
     onSyncClick: () -> Unit = {},
+    interactionsEnabled: Boolean = true,
     isCompact: Boolean = false
 ) {
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -485,7 +523,7 @@ private fun KasirCategoryAndViewStrip(
         }
     }
 
-    BackHandler(enabled = isSearchExpanded) {
+    BackHandler(enabled = isSearchExpanded && interactionsEnabled) {
         onSearchQueryChange("")
         focusManager.clearFocus()
         isSearchExpanded = false
@@ -543,6 +581,7 @@ private fun KasirCategoryAndViewStrip(
                             BasicTextField(
                                 value = searchQuery,
                                 onValueChange = onSearchQueryChange,
+                                enabled = interactionsEnabled,
                                 singleLine = true,
                                 textStyle = (if (isCompact) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium).copy(
                                     color = InkDark,
@@ -559,7 +598,8 @@ private fun KasirCategoryAndViewStrip(
                         }
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
-                                onClick = { onSearchQueryChange("") },
+                                onClick = { if (interactionsEnabled) onSearchQueryChange("") },
+                                enabled = interactionsEnabled,
                                 modifier = Modifier.size(if (isCompact) 30.dp else 36.dp)
                             ) {
                                 Icon(
@@ -572,10 +612,13 @@ private fun KasirCategoryAndViewStrip(
                         }
                         IconButton(
                             onClick = {
-                                onSearchQueryChange("")
-                                focusManager.clearFocus()
-                                isSearchExpanded = false
+                                if (interactionsEnabled) {
+                                    onSearchQueryChange("")
+                                    focusManager.clearFocus()
+                                    isSearchExpanded = false
+                                }
                             },
+                            enabled = interactionsEnabled,
                             modifier = Modifier
                                 .size(if (isCompact) 30.dp else 36.dp)
                                 .testTag("close_search_button")
@@ -607,7 +650,8 @@ private fun KasirCategoryAndViewStrip(
                             label = "cat_text"
                         )
                         Surface(
-                            onClick = { onSelectKategori(kat) },
+                            onClick = { if (interactionsEnabled) onSelectKategori(kat) },
+                            enabled = interactionsEnabled,
                             shape = RoundedCornerShape(50),
                             color = bgColor,
                             border = BorderStroke(
@@ -672,7 +716,7 @@ private fun KasirCategoryAndViewStrip(
                     modifier = Modifier
                         .size(if (isCompact) 32.dp else 40.dp)
                         .clip(RoundedCornerShape(if (isCompact) 8.dp else 9.dp))
-                        .clickable {
+                        .clickable(enabled = interactionsEnabled) {
                             if (isSearchExpanded) {
                                 onSearchQueryChange("")
                                 focusManager.clearFocus()
@@ -699,7 +743,7 @@ private fun KasirCategoryAndViewStrip(
                     modifier = Modifier
                         .size(if (isCompact) 32.dp else 40.dp)
                         .clip(RoundedCornerShape(if (isCompact) 8.dp else 9.dp))
-                        .clickable { onToggleView(!isGridView) }
+                        .clickable(enabled = interactionsEnabled) { onToggleView(!isGridView) }
                         .testTag(if (isGridView) "toggle_list_view" else "toggle_grid_view")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -719,7 +763,8 @@ private fun KasirCategoryAndViewStrip(
                 isOnline = isOnline,
                 isSyncingCloud = isSyncingCloud,
                 isCloudAccountLinked = isCloudLinked,
-                onClick = onSyncClick,
+                enabled = interactionsEnabled,
+                onClick = { if (interactionsEnabled) onSyncClick() },
                 buttonSize = if (isCompact) 38.dp else 46.dp,
                 cornerRadius = if (isCompact) 10.dp else 12.dp,
                 iconSize = if (isCompact) 18.dp else 21.dp,
@@ -727,7 +772,8 @@ private fun KasirCategoryAndViewStrip(
             )
 
             Surface(
-                onClick = onOpenHoldList,
+                onClick = { if (interactionsEnabled) onOpenHoldList() },
+                enabled = interactionsEnabled,
                 shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                 color = if (holdCount > 0) MintContainer else CanvasWhite,
                 border = BorderStroke(
@@ -774,6 +820,7 @@ private fun MenuBrowserContent(
     isGridView: Boolean,
     isLandscape: Boolean,
     qtyByMenuId: Map<Long, Int>,
+    interactionsEnabled: Boolean = true,
     onMenuClick: (MenuCardUi) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -847,6 +894,7 @@ private fun MenuBrowserContent(
                         card = card,
                         qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
                         isCompact = isLandscape,
+                        enabled = interactionsEnabled,
                         onClick = { onMenuClick(card) }
                     )
                 }
@@ -871,6 +919,7 @@ private fun MenuBrowserContent(
                         card = card,
                         qtyInCart = qtyByMenuId[card.menuWithResep.menu.id] ?: 0,
                         isCompact = isLandscape,
+                        enabled = interactionsEnabled,
                         onClick = { onMenuClick(card) }
                     )
                     if (index < uiState.menuCards.lastIndex) {
@@ -888,6 +937,7 @@ private fun MenuBrowserContent(
 @Composable
 private fun PortraitStickyCartBar(
     uiState: KasirUiState,
+    interactionsEnabled: Boolean = true,
     onOpenCartSheet: () -> Unit,
     onOrderClick: () -> Unit
 ) {
@@ -914,7 +964,7 @@ private fun PortraitStickyCartBar(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = hasItems, onClick = onOpenCartSheet)
+                    .clickable(enabled = hasItems && interactionsEnabled, onClick = onOpenCartSheet)
                     .padding(horizontal = 6.dp, vertical = 6.dp)
                     .testTag("open_cart_sheet_button"),
                 verticalAlignment = Alignment.CenterVertically,
@@ -996,7 +1046,7 @@ private fun PortraitStickyCartBar(
 
             Button(
                 onClick = onOrderClick,
-                enabled = hasItems,
+                enabled = hasItems && interactionsEnabled,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EmeraldPrimary,
                     contentColor = Color.White,
@@ -1088,6 +1138,7 @@ private fun MenuGridCard(
     card: MenuCardUi,
     qtyInCart: Int = 0,
     isCompact: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val menu = card.menuWithResep.menu
@@ -1105,7 +1156,7 @@ private fun MenuGridCard(
             .fillMaxWidth()
             .heightIn(min = if (isCompact) 104.dp else 156.dp)
             .alpha(if (isAvailable) 1f else 0.62f)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .testTag("menu_card_${menu.id}"),
         colors = CardDefaults.cardColors(containerColor = containerColor),
         border = BorderStroke(
@@ -1288,6 +1339,7 @@ private fun MenuListRow(
     card: MenuCardUi,
     qtyInCart: Int = 0,
     isCompact: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val menu = card.menuWithResep.menu
@@ -1301,7 +1353,7 @@ private fun MenuListRow(
             .fillMaxWidth()
             .heightIn(min = if (isCompact) 46.dp else 58.dp)
             .background(if (inCart) MintContainer.copy(alpha = 0.45f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .alpha(if (isAvailable) 1f else 0.56f)
             .padding(
                 horizontal = if (isCompact) 11.dp else 14.dp,
@@ -1434,6 +1486,7 @@ private fun MenuListRow(
 private fun CartAndPaymentPanel(
     uiState: KasirUiState,
     viewModel: KasirViewModel,
+    interactionsEnabled: Boolean = true,
     onOpenHoldInput: () -> Unit,
     onEditCartItem: (CartItem) -> Unit,
     modifier: Modifier = Modifier,
@@ -1449,9 +1502,10 @@ private fun CartAndPaymentPanel(
         CartPanelContent(
             uiState = uiState,
             viewModel = viewModel,
+            interactionsEnabled = interactionsEnabled,
             onOpenHoldInput = onOpenHoldInput,
             onEditCartItem = onEditCartItem,
-            onOrderClick = viewModel::openPaymentScreen,
+            onOrderClick = { if (interactionsEnabled) viewModel.openPaymentScreen() },
             isCompact = isCompact,
             modifier = Modifier.fillMaxSize()
         )
@@ -1462,6 +1516,7 @@ private fun CartAndPaymentPanel(
 private fun CartPanelContent(
     uiState: KasirUiState,
     viewModel: KasirViewModel,
+    interactionsEnabled: Boolean = true,
     onOpenHoldInput: () -> Unit,
     onEditCartItem: (CartItem) -> Unit,
     onOrderClick: () -> Unit,
@@ -1581,8 +1636,8 @@ private fun CartPanelContent(
                             .testTag("hold_order_button")
                     ) {
                         IconButton(
-                            onClick = onOpenHoldInput,
-                            enabled = hasItems,
+                            onClick = { if (interactionsEnabled) onOpenHoldInput() },
+                            enabled = hasItems && interactionsEnabled,
                             modifier = Modifier.size(if (isCompact) 34.dp else 40.dp)
                         ) {
                             Icon(
@@ -1602,8 +1657,8 @@ private fun CartPanelContent(
                             .testTag("clear_cart_button")
                     ) {
                         IconButton(
-                            onClick = viewModel::clearCart,
-                            enabled = hasItems,
+                            onClick = { if (interactionsEnabled) viewModel.clearCart() },
+                            enabled = hasItems && interactionsEnabled,
                             modifier = Modifier.size(if (isCompact) 34.dp else 40.dp)
                         ) {
                             Icon(
@@ -1686,10 +1741,11 @@ private fun CartPanelContent(
                         CartItemRow(
                             item = item,
                             isCompact = isCompact,
-                            onEdit = { onEditCartItem(item) },
-                            onIncrement = { viewModel.incrementCartItem(item.lineId) },
-                            onDecrement = { viewModel.decrementCartItem(item.lineId) },
-                            onRemove = { viewModel.removeCartItem(item.lineId) }
+                            enabled = interactionsEnabled,
+                            onEdit = { if (interactionsEnabled) onEditCartItem(item) },
+                            onIncrement = { if (interactionsEnabled) viewModel.incrementCartItem(item.lineId) },
+                            onDecrement = { if (interactionsEnabled) viewModel.decrementCartItem(item.lineId) },
+                            onRemove = { if (interactionsEnabled) viewModel.removeCartItem(item.lineId) }
                         )
                     }
                 }
@@ -1728,7 +1784,8 @@ private fun CartPanelContent(
                             OrderType.DELIVERY -> Icons.Filled.DeliveryDining
                         }
                         Surface(
-                            onClick = { viewModel.onTipePesananChange(orderType) },
+                            onClick = { if (interactionsEnabled) viewModel.onTipePesananChange(orderType) },
+                            enabled = interactionsEnabled,
                             shape = RoundedCornerShape(if (isCompact) 8.dp else 9.dp),
                             color = if (selected) EmeraldPrimary else Color.Transparent,
                             modifier = Modifier
@@ -1767,6 +1824,7 @@ private fun CartPanelContent(
                 QiloCompactTextField(
                     value = uiState.nomorMejaInput,
                     onValueChange = viewModel::onNomorMejaChange,
+                    enabled = interactionsEnabled,
                     isCompact = isCompact,
                     placeholder = {
                         Text(
@@ -1909,7 +1967,7 @@ private fun CartPanelContent(
 
             Button(
                 onClick = onOrderClick,
-                enabled = hasItems,
+                enabled = hasItems && interactionsEnabled,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = EmeraldPrimary,
                     contentColor = Color.White,
@@ -1946,6 +2004,7 @@ private fun CartPanelContent(
 private fun CartItemRow(
     item: CartItem,
     isCompact: Boolean = false,
+    enabled: Boolean = true,
     onEdit: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
@@ -2014,7 +2073,7 @@ private fun CartItemRow(
                     modifier = Modifier
                         .size(if (isCompact) 24.dp else 32.dp)
                         .clip(RoundedCornerShape(if (isCompact) 6.dp else 8.dp))
-                        .clickable(onClick = onEdit)
+                        .clickable(enabled = enabled, onClick = onEdit)
                         .testTag("edit_cart_item_${item.lineId}"),
                     shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp),
                     color = CaramelContainer,
@@ -2034,7 +2093,7 @@ private fun CartItemRow(
                     modifier = Modifier
                         .size(if (isCompact) 24.dp else 32.dp)
                         .clip(RoundedCornerShape(if (isCompact) 6.dp else 8.dp))
-                        .clickable(onClick = onDecrement),
+                        .clickable(enabled = enabled, onClick = onDecrement),
                     shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp),
                     color = NeutralChipSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -2063,7 +2122,7 @@ private fun CartItemRow(
                     modifier = Modifier
                         .size(if (isCompact) 24.dp else 32.dp)
                         .clip(RoundedCornerShape(if (isCompact) 6.dp else 8.dp))
-                        .clickable(onClick = onIncrement),
+                        .clickable(enabled = enabled, onClick = onIncrement),
                     shape = RoundedCornerShape(if (isCompact) 6.dp else 8.dp),
                     color = EmeraldPrimary
                 ) {
@@ -2080,6 +2139,7 @@ private fun CartItemRow(
 
             IconButton(
                 onClick = onRemove,
+                enabled = enabled,
                 modifier = Modifier.size(if (isCompact) 24.dp else 34.dp)
             ) {
                 Icon(
