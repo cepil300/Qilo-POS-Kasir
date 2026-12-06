@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -195,12 +197,16 @@ fun SalesTrendCard(
                         Canvas(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(if (isCompact) 116.dp else 154.dp)
+                                .widthIn(min = 1.dp)
+                                .height((if (isCompact) 116.dp else 154.dp).coerceAtLeast(1.dp))
+                                .heightIn(min = 1.dp)
                         ) {
                             val w = size.width
                             val h = size.height
-                            val topPad = 12.dp.toPx()
-                            val bottomPad = 6.dp.toPx()
+                            if (w <= 0f || h <= 0f || points.isEmpty()) return@Canvas
+
+                            val topPad = 12.dp.toPx().coerceAtMost(h * 0.25f)
+                            val bottomPad = 6.dp.toPx().coerceAtMost(h * 0.25f)
                             val chartH = (h - topPad - bottomPad).coerceAtLeast(1f)
                             val baseY = topPad + chartH
 
@@ -216,9 +222,11 @@ fun SalesTrendCard(
                                 )
                             }
 
-                            val n = points.size
-                            val stepX = if (n > 1) w / n else w
-                            val barW = (stepX * 0.44f).coerceIn(4.dp.toPx(), 18.dp.toPx())
+                            val n = points.size.coerceAtLeast(1)
+                            val stepX = (if (n > 1) w / n else w).coerceAtLeast(1f)
+                            val minBarW = 4.dp.toPx().coerceAtMost(stepX)
+                            val maxBarW = 18.dp.toPx().coerceAtLeast(minBarW)
+                            val barW = (stepX * 0.44f).coerceIn(minBarW, maxBarW)
                             val linePath = Path()
                             val areaPath = Path()
                             val nodePoints = mutableListOf<Pair<Offset, Boolean>>()
@@ -257,7 +265,7 @@ fun SalesTrendCard(
                                 nodePoints += nodePos to isPeak
                             }
 
-                            if (points.size > 1) {
+                            if (points.size > 1 && baseY > topPad) {
                                 drawPath(
                                     path = areaPath,
                                     brush = Brush.verticalGradient(

@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,8 +89,8 @@ fun StockOpnameDialog(
     onDismiss: () -> Unit,
     onConfirm: (bahanEntries: Map<Long, Double>, produkEntries: Map<Long, Double>) -> Unit
 ) {
-    var activeTab by remember { mutableStateOf(OpnameTab.BAHAN) }
-    var searchQuery by remember { mutableStateOf("") }
+    var activeTab by rememberSaveable { mutableStateOf(OpnameTab.BAHAN) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val bahanInputs = remember(allBahan) { mutableStateMapOf<Long, String>() }
     val produkInputs = remember(allProdukJadi) { mutableStateMapOf<Long, String>() }
@@ -140,7 +141,11 @@ fun StockOpnameDialog(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            val maxDialogHeight = (maxHeight * 0.90f).coerceIn(360.dp, 680.dp)
+            val safeHeight = maxHeight.coerceAtLeast(1.dp)
+            val maxDialogHeight = (safeHeight * 0.90f).coerceIn(
+                360.dp.coerceAtMost(safeHeight),
+                680.dp.coerceAtLeast(360.dp.coerceAtMost(safeHeight))
+            )
             val minDialogHeight = maxDialogHeight.coerceAtMost(400.dp)
             Surface(
                 modifier = Modifier

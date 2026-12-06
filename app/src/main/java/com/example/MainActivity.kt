@@ -1,6 +1,8 @@
 package com.example
 
+import android.content.ComponentCallbacks2
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.widget.Toast
@@ -80,12 +82,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -94,26 +97,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -163,7 +166,10 @@ import com.example.ui.viewmodel.PeriodeFilter
 import com.example.ui.viewmodel.PosViewModelFactory
 import com.example.util.AppUpdateCoordinator
 import com.example.util.DeviceIdentityManager
+import com.example.util.NetworkConnectivityObserver
+import com.example.util.QiloImageCache
 import com.example.util.StartupCrashLogger
+import com.example.util.rememberCachedResourcePainter
 import com.example.util.rememberIsOnline
 import java.util.UUID
 
@@ -182,6 +188,12 @@ enum class PosNavTab(
 class MainActivity : FragmentActivity() {
 
     private var wasInBackground = false
+    private lateinit var repository: PosRepository
+    private val activityJob = SupervisorJob()
+    private val activityScope = CoroutineScope(activityJob + Dispatchers.Main.immediate)
+    private var startupInitJob: Job? = null
+    private var autoSyncObserverJob: Job? = null
+    private var foregroundSyncJob: Job? = null
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -193,6 +205,23 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            QiloImageCache.trimHalf()
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        QiloImageCache.clear()
+    }
+
     override fun onStart() {
         super.onStart()
         if (wasInBackground) {
@@ -201,6 +230,22 @@ class MainActivity : FragmentActivity() {
                 AppUpdateCoordinator.checkOnAppOpen(force = false)
             } catch (e: Exception) {
                 StartupCrashLogger.logException(applicationContext, "OnStartUpdateCheck", e)
+            }
+        }
+        if (::repository.isInitialized && foregroundSyncJob?.isActive != true) {
+            foregroundSyncJob = activityScope.launch(Dispatchers.IO) {
+                val p = runCatching { repository.getPengaturanOnce() }.getOrNull() ?: return@launch
+                if (p.userId.isNotBlank() && !p.userId.startsWith("local-skip")) {
+                    runCatching {
+                        repository.syncAuthEmailIfChanged(
+                            context = applicationContext,
+                            refreshFromServer = true
+                        )
+                    }
+                    runCatching {
+                        repository.flushPendingTransactionsIfEligible()
+                    }
+                }
             }
         }
     }
@@ -218,6 +263,83 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         if (!isChangingConfigurations) {
             wasInBackground = true
+        }
+    }
+
+    override fun onDestroy() {
+        autoSyncObserverJob?.cancel()
+        autoSyncObserverJob = null
+        foregroundSyncJob?.cancel()
+        foregroundSyncJob = null
+        startupInitJob?.cancel()
+        startupInitJob = null
+        activityJob.cancel()
+        SupabaseManager.stopStockRealtimeSubscription()
+        NetworkConnectivityObserver.stop()
+        if (isFinishing) {
+            QiloImageCache.clear()
+        }
+        super.onDestroy()
+    }
+
+    private fun startStartupInitialization(runInitialUpdateCheck: Boolean) {
+        if (startupInitJob?.isActive == true) return
+        startupInitJob = activityScope.launch {
+            launch(Dispatchers.IO) {
+                try {
+                    SupabaseManager.initializeAndRestoreSessionSafely(applicationContext)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    StartupCrashLogger.logException(applicationContext, "StartupSupabaseInit", e)
+                }
+            }
+            if (runInitialUpdateCheck) {
+                try {
+                    AppUpdateCoordinator.checkOnAppOpen(force = true)
+                } catch (e: Exception) {
+                    StartupCrashLogger.logException(applicationContext, "StartupUpdateCheck", e)
+                }
+            }
+        }
+    }
+
+    private fun startAutoSyncObserver() {
+        if (autoSyncObserverJob?.isActive == true) return
+        autoSyncObserverJob = activityScope.launch {
+            var wasOffline = !NetworkConnectivityObserver.isOnlineFlow.value
+            combine(
+                NetworkConnectivityObserver.isOnlineFlow,
+                repository.pengaturanToko
+                    .map { pengaturan ->
+                        val isCloudLinked = pengaturan.userId.isNotBlank() &&
+                            !pengaturan.userId.startsWith("local-skip")
+                        Triple(pengaturan.userId, pengaturan.autoSyncEnabled, isCloudLinked)
+                    }
+                    .distinctUntilChanged()
+            ) { isOnline, (userId, autoSyncEnabled, isCloudLinked) ->
+                Triple(isOnline, isCloudLinked && autoSyncEnabled, userId)
+            }
+                .distinctUntilChanged()
+                .collect { (isOnline, shouldSync, userId) ->
+                    if (!isOnline) {
+                        wasOffline = true
+                        SupabaseManager.stopStockRealtimeSubscription()
+                    } else if (shouldSync) {
+                        if (wasOffline) {
+                            wasOffline = false
+                            launch(Dispatchers.IO) {
+                                runCatching {
+                                    repository.flushPendingTransactionsIfEligible()
+                                }
+                            }
+                        }
+                        SupabaseManager.startStockRealtimeSubscription(repository, userId)
+                    } else {
+                        wasOffline = false
+                        SupabaseManager.stopStockRealtimeSubscription()
+                    }
+                }
         }
     }
 
@@ -260,7 +382,7 @@ class MainActivity : FragmentActivity() {
             AppDatabase.getInstance(applicationContext)
         }
 
-        val repository = PosRepository(
+        repository = PosRepository(
             bahanBakuDao = database.bahanBakuDao(),
             menuDao = database.menuDao(),
             transaksiDao = database.transaksiDao(),
@@ -271,13 +393,16 @@ class MainActivity : FragmentActivity() {
             resetAllDatabaseAction = { database.resetAndReseedDatabase() },
             clearForAccountSwitchAction = { database.clearForAccountSwitch() },
             deviceId = deviceId,
-            connectivityCheck = { com.example.util.NetworkConnectivityObserver.isOnline(applicationContext) }
+            connectivityCheck = { NetworkConnectivityObserver.isOnline(applicationContext) }
         )
         val factory = PosViewModelFactory(repository)
 
+        NetworkConnectivityObserver.start(applicationContext)
+        startStartupInitialization(runInitialUpdateCheck = savedInstanceState == null)
+        startAutoSyncObserver()
+
         setContent {
             val context = LocalContext.current
-            val lifecycleOwner = LocalLifecycleOwner.current
             val pengaturanOrNull by repository.pengaturanToko.collectAsStateWithLifecycle(initialValue = null)
             val pengaturan = pengaturanOrNull ?: PengaturanToko()
             val activeKaryawanList by repository.activeKaryawan.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -292,7 +417,7 @@ class MainActivity : FragmentActivity() {
 
             var showSplash by rememberSaveable { mutableStateOf(true) }
             var isSessionUnlocked by rememberSaveable { mutableStateOf(false) }
-            var isBerandaStatusBarVisible by remember { mutableStateOf(false) }
+            var isBerandaStatusBarVisible by rememberSaveable { mutableStateOf(false) }
             val isAuthenticatedCloud = pengaturan.userId.isNotBlank()
             var didStartupCloudSync by rememberSaveable(pengaturan.userId) { mutableStateOf(false) }
             val isPasswordRecovery by SupabaseManager.isPasswordRecovery.collectAsStateWithLifecycle()
@@ -310,26 +435,6 @@ class MainActivity : FragmentActivity() {
                         runCatching {
                             repository.syncAuthEmailIfChanged(context = context, refreshFromServer = true)
                         }
-                    }
-                }
-            }
-
-            // Jalankan inisialisasi Supabase & cek update setelah UI Compose siap (bukan blocking di Main Thread)
-            LaunchedEffect(Unit) {
-                launch(Dispatchers.IO) {
-                    try {
-                        SupabaseManager.initializeAndRestoreSessionSafely(context)
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        StartupCrashLogger.logException(context, "StartupSupabaseInit", e)
-                    }
-                }
-                if (savedInstanceState == null) {
-                    try {
-                        AppUpdateCoordinator.checkOnAppOpen(force = true)
-                    } catch (e: Exception) {
-                        StartupCrashLogger.logException(context, "StartupUpdateCheck", e)
                     }
                 }
             }
@@ -354,36 +459,6 @@ class MainActivity : FragmentActivity() {
                     } catch (e: Exception) {
                         StartupCrashLogger.logException(context, "StartupCloudSync", e)
                     }
-                }
-            }
-
-            DisposableEffect(
-                lifecycleOwner,
-                pengaturanOrNull != null,
-                pengaturan.userId
-            ) {
-                val isCloudUser = pengaturanOrNull != null &&
-                    pengaturan.userId.isNotBlank() &&
-                    !pengaturan.userId.startsWith("local-skip")
-
-                val observer = LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_START && isCloudUser) {
-                        rootScope.launch(Dispatchers.IO) {
-                            runCatching {
-                                repository.syncAuthEmailIfChanged(
-                                    context = context,
-                                    refreshFromServer = true
-                                )
-                            }
-                            runCatching {
-                                repository.flushPendingTransactionsIfEligible()
-                            }
-                        }
-                    }
-                }
-                lifecycleOwner.lifecycle.addObserver(observer)
-                onDispose {
-                    lifecycleOwner.lifecycle.removeObserver(observer)
                 }
             }
 
@@ -572,7 +647,7 @@ class MainActivity : FragmentActivity() {
                         contentAlignment = Alignment.Center
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.img_qilo_splash),
+                            painter = rememberCachedResourcePainter(resId = R.drawable.img_qilo_splash, maxDimensionPx = 1024),
                             contentDescription = "Logo Splash Qilo",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -813,38 +888,11 @@ fun KopiKasirPosApp(
     val isCloudLinked = pengaturan.userId.isNotBlank() &&
         !pengaturan.userId.startsWith("local-skip")
 
-    var wasOffline by remember { mutableStateOf(!isOnline) }
-    LaunchedEffect(isOnline, isCloudLinked, pengaturan.autoSyncEnabled, pengaturan.userId) {
-        if (!isOnline) {
-            wasOffline = true
-            SupabaseManager.stopStockRealtimeSubscription()
-        } else {
-            if (isCloudLinked && pengaturan.autoSyncEnabled) {
-                if (wasOffline) {
-                    wasOffline = false
-                    scope.launch(Dispatchers.IO) {
-                        runCatching {
-                            repository.flushPendingTransactionsIfEligible()
-                        }
-                    }
-                }
-                SupabaseManager.startStockRealtimeSubscription(repository, pengaturan.userId)
-            } else {
-                SupabaseManager.stopStockRealtimeSubscription()
-            }
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            SupabaseManager.stopStockRealtimeSubscription()
-        }
-    }
-
-    var showSwitchModeDialog by remember { mutableStateOf(false) }
-    var pendingUnlockedTab by remember { mutableStateOf<PosNavTab?>(null) }
-    var pendingOpenSettings by remember { mutableStateOf(false) }
-    var shiftRequiredDialogTab by remember { mutableStateOf<PosNavTab?>(null) }
-    var triggerOpenBukaShift by remember { mutableStateOf(false) }
+    var showSwitchModeDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingUnlockedTab by rememberSaveable { mutableStateOf<PosNavTab?>(null) }
+    var pendingOpenSettings by rememberSaveable { mutableStateOf(false) }
+    var shiftRequiredDialogTab by rememberSaveable { mutableStateOf<PosNavTab?>(null) }
+    var triggerOpenBukaShift by rememberSaveable { mutableStateOf(false) }
 
     fun isPinLocked(tab: PosNavTab): Boolean =
         isKaryawanMode && tab == PosNavTab.MENU
@@ -935,35 +983,73 @@ fun KopiKasirPosApp(
         onBerandaStatusBarActive(isBerandaScreenActive)
     }
 
-    val configuration = LocalConfiguration.current
+    val currentEffectiveTab by rememberUpdatedState(effectiveTab)
+    val currentRoleLabel by rememberUpdatedState(roleLabel)
+    val currentTriggerBukaShift by rememberUpdatedState(triggerOpenBukaShift)
+
+    val mainTabContent = remember {
+        movableContentOf {
+            when (currentEffectiveTab) {
+                PosNavTab.BERANDA -> BerandaScreen(
+                    viewModel = berandaViewModel,
+                    onNavigateTab = ::onTabClick,
+                    onOpenSettings = ::onSettingsClick,
+                    activeRoleLabel = currentRoleLabel,
+                    onOpenModeSwitch = ::onOpenModeBadge,
+                    onOpenMonthlyOmzetReport = {
+                        historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
+                        onTabClick(PosNavTab.HISTORI)
+                    },
+                    triggerBukaShift = currentTriggerBukaShift,
+                    onConsumeTriggerBukaShift = { triggerOpenBukaShift = false }
+                )
+                PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
+                PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
+                PosNavTab.STOK -> BahanScreen(viewModel = bahanViewModel)
+                PosNavTab.HISTORI -> HistoriScreen(viewModel = historiViewModel)
+            }
+        }
+    }
+
+    val settingsPageContent = remember {
+        movableContentOf {
+            SettingsFullPage(
+                pengaturanViewModel = pengaturanViewModel,
+                onBack = { showSettingsScreen = false },
+                onLogout = {
+                    showSettingsScreen = false
+                    pengaturanViewModel.openPage(null)
+                    onLockToAccountPicker()
+                },
+                onCloudLoggedOut = {
+                    showSettingsScreen = false
+                    pengaturanViewModel.openPage(null)
+                    onCloudLoggedOut()
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(CanvasWhite)
     ) {
-        val isTabletLandscapeWidth = configuration.screenWidthDp >= 840 && maxWidth >= 600.dp
-        val isPortrait = if (isTabletLandscapeWidth) false else (maxHeight > maxWidth || maxWidth < 600.dp)
+        val isPortrait = qiloIsPortraitLayout(
+            availableWidth = maxWidth.coerceAtLeast(1.dp),
+            availableHeight = maxHeight.coerceAtLeast(1.dp)
+        )
 
         if (isPortrait) {
             if (showSettingsScreen && !isKaryawanMode) {
-                SettingsFullPage(
-                    pengaturanViewModel = pengaturanViewModel,
-                    onBack = { showSettingsScreen = false },
-                    onLogout = {
-                        showSettingsScreen = false
-                        pengaturanViewModel.openPage(null)
-                        onLockToAccountPicker()
-                    },
-                    onCloudLoggedOut = {
-                        showSettingsScreen = false
-                        pengaturanViewModel.openPage(null)
-                        onCloudLoggedOut()
-                    },
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                )
+                ) {
+                    settingsPageContent()
+                }
             } else {
                 Scaffold(
                     containerColor = CanvasWhite,
@@ -1004,25 +1090,7 @@ fun KopiKasirPosApp(
                             .fillMaxSize()
                             .padding(innerPadding)
                     ) {
-                        when (effectiveTab) {
-                            PosNavTab.BERANDA -> BerandaScreen(
-                                viewModel = berandaViewModel,
-                                onNavigateTab = ::onTabClick,
-                                onOpenSettings = ::onSettingsClick,
-                                activeRoleLabel = roleLabel,
-                                onOpenModeSwitch = ::onOpenModeBadge,
-                                onOpenMonthlyOmzetReport = {
-                                    historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
-                                    onTabClick(PosNavTab.HISTORI)
-                                },
-                                triggerBukaShift = triggerOpenBukaShift,
-                                onConsumeTriggerBukaShift = { triggerOpenBukaShift = false }
-                            )
-                            PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
-                            PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
-                            PosNavTab.STOK -> BahanScreen(viewModel = bahanViewModel)
-                            PosNavTab.HISTORI -> HistoriScreen(viewModel = historiViewModel)
-                        }
+                        mainTabContent()
                     }
                 }
             }
@@ -1050,7 +1118,7 @@ fun KopiKasirPosApp(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.img_kopikasir_icon),
+                            painter = rememberCachedResourcePainter(resId = R.drawable.img_kopikasir_icon, maxDimensionPx = 256),
                             contentDescription = "Logo Qilo",
                             modifier = Modifier
                                 .size(28.dp)
@@ -1178,41 +1246,9 @@ fun KopiKasirPosApp(
                     color = CanvasWhite
                 ) {
                     if (showSettingsScreen && !isKaryawanMode) {
-                        SettingsFullPage(
-                            pengaturanViewModel = pengaturanViewModel,
-                            onBack = { showSettingsScreen = false },
-                            onLogout = {
-                                showSettingsScreen = false
-                                pengaturanViewModel.openPage(null)
-                                onLockToAccountPicker()
-                            },
-                            onCloudLoggedOut = {
-                                showSettingsScreen = false
-                                pengaturanViewModel.openPage(null)
-                                onCloudLoggedOut()
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        settingsPageContent()
                     } else {
-                        when (effectiveTab) {
-                            PosNavTab.BERANDA -> BerandaScreen(
-                                viewModel = berandaViewModel,
-                                onNavigateTab = ::onTabClick,
-                                onOpenSettings = ::onSettingsClick,
-                                activeRoleLabel = roleLabel,
-                                onOpenModeSwitch = ::onOpenModeBadge,
-                                onOpenMonthlyOmzetReport = {
-                                    historiViewModel.openLaporan(LaporanMainTab.RINGKASAN, PeriodeFilter.BULAN_INI)
-                                    onTabClick(PosNavTab.HISTORI)
-                                },
-                                triggerBukaShift = triggerOpenBukaShift,
-                                onConsumeTriggerBukaShift = { triggerOpenBukaShift = false }
-                            )
-                            PosNavTab.KASIR -> KasirScreen(viewModel = kasirViewModel)
-                            PosNavTab.MENU -> MenuScreen(viewModel = menuViewModel)
-                            PosNavTab.STOK -> BahanScreen(viewModel = bahanViewModel)
-                            PosNavTab.HISTORI -> HistoriScreen(viewModel = historiViewModel)
-                        }
+                        mainTabContent()
                     }
                 }
             }

@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
@@ -135,6 +134,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,7 +147,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -176,6 +175,7 @@ import com.example.ui.components.QiloDialogProperties
 import com.example.ui.components.QiloResponsiveTokens
 import com.example.ui.components.qiloBoundedWidth
 import com.example.ui.components.qiloDialogBounds
+import com.example.ui.components.qiloIsPortraitLayout
 import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.AmberWarningContainer
 import com.example.ui.theme.AppAccentTheme
@@ -208,8 +208,9 @@ import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.DatabaseBackupHelper
 import com.example.util.PairedPrinterDevice
+import com.example.util.QiloImageCache
 import com.example.util.QrisDynamicGenerator
-import java.io.File
+import com.example.util.rememberCachedResourcePainter
 import kotlin.math.roundToLong
 
 private enum class QiloSettingsGroup(
@@ -355,11 +356,11 @@ fun PengaturanScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
 
-    var showExitConfirmDialog by remember { mutableStateOf(false) }
-    var showResetPinDialog by remember { mutableStateOf(false) }
-    var resetPinInput by remember { mutableStateOf("") }
-    var resetPinError by remember { mutableStateOf<String?>(null) }
-    var showResetPinText by remember { mutableStateOf(false) }
+    var showExitConfirmDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetPinDialog by rememberSaveable { mutableStateOf(false) }
+    var resetPinInput by rememberSaveable { mutableStateOf("") }
+    var resetPinError by rememberSaveable { mutableStateOf<String?>(null) }
+    var showResetPinText by rememberSaveable { mutableStateOf(false) }
 
     val p = uiState.pengaturan
 
@@ -395,8 +396,6 @@ fun PengaturanScreen(
         }
     }
 
-    val configuration = LocalConfiguration.current
-
     Scaffold(
         containerColor = SubtleGrayBg,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -407,8 +406,9 @@ fun PengaturanScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            val isTabletLandscapeWidth = configuration.screenWidthDp >= 840 && maxWidth >= 600.dp
-            val isPortrait = if (isTabletLandscapeWidth) false else (maxHeight > maxWidth || maxWidth < 600.dp)
+            val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+            val safeMaxHeight = maxHeight.coerceAtLeast(1.dp)
+            val isPortrait = qiloIsPortraitLayout(safeMaxWidth, safeMaxHeight)
 
             if (isPortrait) {
                 val activePage = uiState.activePage
@@ -473,7 +473,9 @@ fun PengaturanScreen(
             } else {
                 val activePage = uiState.activePage ?: PengaturanPage.PROFIL_TOKO
                 val activeGroup = activePage.toQiloGroup()
-                val sidebarWidth = (maxWidth * 0.28f).coerceIn(230.dp, 270.dp)
+                val minSidebar = 230.dp.coerceAtMost(safeMaxWidth * 0.45f).coerceAtLeast(1.dp)
+                val maxSidebar = 270.dp.coerceAtLeast(minSidebar)
+                val sidebarWidth = (safeMaxWidth * 0.28f).coerceIn(minSidebar, maxSidebar)
 
                 BackHandler(
                     enabled = activePage == PengaturanPage.KARYAWAN_PIN && uiState.karyawanPinSubPage != null
@@ -1905,10 +1907,10 @@ private fun CloudSyncPanel(
     val isOwnerRole = p.activeRole.equals("OWNER", ignoreCase = true)
     val isCloudAccount = p.userId.isNotBlank() && !p.userId.startsWith("local-skip")
 
-    var showConfirmLogout by remember { mutableStateOf(false) }
-    var showChangeUsernameDialog by remember { mutableStateOf(false) }
-    var showChangeEmailDialog by remember { mutableStateOf(false) }
-    var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showConfirmLogout by rememberSaveable { mutableStateOf(false) }
+    var showChangeUsernameDialog by rememberSaveable { mutableStateOf(false) }
+    var showChangeEmailDialog by rememberSaveable { mutableStateOf(false) }
+    var showChangePasswordDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(p.userId) {
         if (isCloudAccount) {
@@ -2438,7 +2440,7 @@ private fun ChangeUsernameDialog(
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
 ) {
-    var newUsernameInput by remember { mutableStateOf("") }
+    var newUsernameInput by rememberSaveable { mutableStateOf("") }
     val cleanNewUsername = newUsernameInput.trim().lowercase()
     val cleanCurrentUsername = currentUsername.trim().lowercase()
     val isUsernameValidFormat = remember(cleanNewUsername) {
@@ -2602,7 +2604,7 @@ private fun ChangeEmailDialog(
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit
 ) {
-    var newEmailInput by remember { mutableStateOf("") }
+    var newEmailInput by rememberSaveable { mutableStateOf("") }
     val cleanNewEmail = newEmailInput.trim().lowercase()
     val isEmailValidFormat = remember(cleanNewEmail) {
         Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(cleanNewEmail)
@@ -2763,13 +2765,13 @@ private fun ChangePasswordDialog(
     onDismiss: () -> Unit,
     onSubmit: (currentPassword: String, newPassword: String, confirmPassword: String) -> Unit
 ) {
-    var currentPassword by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
-    var confirmPassword by remember { mutableStateOf("") }
+    var currentPassword by rememberSaveable { mutableStateOf("") }
+    var newPassword by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
 
-    var showCurrentPassword by remember { mutableStateOf(false) }
-    var showNewPassword by remember { mutableStateOf(false) }
-    var showConfirmPassword by remember { mutableStateOf(false) }
+    var showCurrentPassword by rememberSaveable { mutableStateOf(false) }
+    var showNewPassword by rememberSaveable { mutableStateOf(false) }
+    var showConfirmPassword by rememberSaveable { mutableStateOf(false) }
 
     val isNewLengthValid = newPassword.length >= 6
     val isSameAsCurrent = newPassword.isNotEmpty() && newPassword == currentPassword
@@ -3043,7 +3045,10 @@ private fun TentangAplikasiPanel(
                         modifier = Modifier.size(if (isCompact) 60.dp else 84.dp)
                     ) {
                         Image(
-                            painter = painterResource(id = R.drawable.img_qilo_about_logo),
+                            painter = rememberCachedResourcePainter(
+                                resId = R.drawable.img_qilo_about_logo,
+                                maxDimensionPx = 512
+                            ),
                             contentDescription = "Logo Qilo POS & Kasir",
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
@@ -3370,16 +3375,8 @@ private fun rememberSafeImagePickerLauncher(
     }
 }
 
-private fun decodeLogoImageBitmapSafely(path: String): ImageBitmap? {
-    if (path.isBlank()) return null
-    return try {
-        val file = File(path)
-        if (!file.exists() || file.length() <= 0L) return null
-        BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-    } catch (_: Throwable) {
-        null
-    }
-}
+private fun decodeLogoImageBitmapSafely(path: String): ImageBitmap? =
+    QiloImageCache.getOrDecodeFile(path = path, maxDimensionPx = 512)
 
 @Composable
 private fun ProfilTokoPanel(
@@ -4060,7 +4057,10 @@ private fun RiwayatBackupPanel(
 ) {
     val context = LocalContext.current
     val isCompact = !isPortrait
-    var pendingRestore by remember { mutableStateOf<BackupFileInfo?>(null) }
+    var pendingRestorePath by rememberSaveable { mutableStateOf<String?>(null) }
+    val pendingRestore = remember(uiState.backupFiles, pendingRestorePath) {
+        pendingRestorePath?.let { path -> uiState.backupFiles.firstOrNull { it.filePath == path } }
+    }
     val p = uiState.pengaturan
     val hasCustomFolder = p.backupFolderUri.isNotBlank()
     val currentLocationLabel = if (hasCustomFolder) {
@@ -4287,7 +4287,7 @@ private fun RiwayatBackupPanel(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { pendingRestore = backup },
+                                    onClick = { pendingRestorePath = backup.filePath },
                                     modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
@@ -4340,7 +4340,7 @@ private fun RiwayatBackupPanel(
 
     pendingRestore?.let { backup ->
         AlertDialog(
-            onDismissRequest = { pendingRestore = null },
+            onDismissRequest = { pendingRestorePath = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -4352,7 +4352,7 @@ private fun RiwayatBackupPanel(
                 Button(
                     onClick = {
                         viewModel.restoreFromBackupFile(context, backup.filePath)
-                        pendingRestore = null
+                        pendingRestorePath = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
                 ) {
@@ -4360,7 +4360,7 @@ private fun RiwayatBackupPanel(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingRestore = null }) {
+                TextButton(onClick = { pendingRestorePath = null }) {
                     Text("Batal", color = InkMuted)
                 }
             }
@@ -4513,8 +4513,14 @@ private fun KategoriManagementPanel(
     isPortrait: Boolean
 ) {
     val isCompact = !isPortrait
-    var editingKategori by remember { mutableStateOf<Kategori?>(null) }
-    var deletingKategori by remember { mutableStateOf<Kategori?>(null) }
+    var editingKategoriId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deletingKategoriId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editingKategori = remember(uiState.kategoriList, editingKategoriId) {
+        editingKategoriId?.let { id -> uiState.kategoriList.firstOrNull { it.id == id } }
+    }
+    val deletingKategori = remember(uiState.kategoriList, deletingKategoriId) {
+        deletingKategoriId?.let { id -> uiState.kategoriList.firstOrNull { it.id == id } }
+    }
 
     @Composable
     fun AddKategoriCard(modifier: Modifier = Modifier) {
@@ -4672,7 +4678,7 @@ private fun KategoriManagementPanel(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { editingKategori = kategori },
+                                    onClick = { editingKategoriId = kategori.id },
                                     modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
                                     Icon(
@@ -4683,7 +4689,7 @@ private fun KategoriManagementPanel(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { deletingKategori = kategori },
+                                    onClick = { deletingKategoriId = kategori.id },
                                     enabled = uiState.kategoriList.size > 1,
                                     modifier = Modifier.size(if (isCompact) 32.dp else 44.dp)
                                 ) {
@@ -4738,9 +4744,9 @@ private fun KategoriManagementPanel(
     }
 
     editingKategori?.let { kat ->
-        var editName by remember(kat.id) { mutableStateOf(kat.nama) }
+        var editName by rememberSaveable(kat.id) { mutableStateOf(kat.nama) }
         AlertDialog(
-            onDismissRequest = { editingKategori = null },
+            onDismissRequest = { editingKategoriId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -4758,21 +4764,21 @@ private fun KategoriManagementPanel(
                 Button(
                     onClick = {
                         viewModel.renameKategori(kat, editName)
-                        editingKategori = null
+                        editingKategoriId = null
                     },
                     enabled = editName.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(containerColor = SageGreen)
                 ) { Text("Simpan") }
             },
             dismissButton = {
-                TextButton(onClick = { editingKategori = null }) { Text("Batal") }
+                TextButton(onClick = { editingKategoriId = null }) { Text("Batal") }
             }
         )
     }
 
     deletingKategori?.let { kat ->
         AlertDialog(
-            onDismissRequest = { deletingKategori = null },
+            onDismissRequest = { deletingKategoriId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -4782,13 +4788,13 @@ private fun KategoriManagementPanel(
                 Button(
                     onClick = {
                         viewModel.deleteKategori(kat)
-                        deletingKategori = null
+                        deletingKategoriId = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
                 ) { Text("Hapus") }
             },
             dismissButton = {
-                TextButton(onClick = { deletingKategori = null }) { Text("Batal") }
+                TextButton(onClick = { deletingKategoriId = null }) { Text("Batal") }
             }
         )
     }
@@ -5178,10 +5184,10 @@ private fun PembayaranPajakPanel(
         decodeLogoImageBitmapSafely(p.qrisImagePath)
     }
 
-    var serviceText by remember {
+    var serviceText by rememberSaveable {
         mutableStateOf(if (p.serviceChargePersen == 0.0) "" else formatPercentDisplay(p.serviceChargePersen))
     }
-    var pajakText by remember {
+    var pajakText by rememberSaveable {
         mutableStateOf(if (p.pajakPersen == 0.0) "" else formatPercentDisplay(p.pajakPersen))
     }
 
@@ -5564,7 +5570,7 @@ private fun DevicePrinterPanel(
     var hasBtPermission by remember { mutableStateOf(BluetoothPrinterHelper.hasBluetoothPermission(context)) }
     var pairedPrinters by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
     var btStatusMessage by remember { mutableStateOf<String?>(null) }
-    var showPrinterList by remember { mutableStateOf(false) }
+    var showPrinterList by rememberSaveable { mutableStateOf(false) }
 
     fun loadPairedPrinters() {
         BluetoothPrinterHelper.getPairedPrinters(context)
@@ -5812,8 +5818,8 @@ private fun ResetDataPanel(
 ) {
     val context = LocalContext.current
     val isCompact = !isPortrait
-    var showResetTransaksiConfirm by remember { mutableStateOf(false) }
-    var showResetAllConfirm by remember { mutableStateOf(false) }
+    var showResetTransaksiConfirm by rememberSaveable { mutableStateOf(false) }
+    var showResetAllConfirm by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -6155,18 +6161,18 @@ private fun OwnerPinSubPanel(
     onBackToSubMenu: () -> Unit
 ) {
     val isCompact = !isPortrait
-    var oldPinInput by remember { mutableStateOf("") }
-    var newPinInput by remember { mutableStateOf("") }
-    var confirmPinInput by remember { mutableStateOf("") }
-    var securityQuestionInput by remember(uiState.pengaturan.securityQuestion) {
+    var oldPinInput by rememberSaveable { mutableStateOf("") }
+    var newPinInput by rememberSaveable { mutableStateOf("") }
+    var confirmPinInput by rememberSaveable { mutableStateOf("") }
+    var securityQuestionInput by rememberSaveable(uiState.pengaturan.securityQuestion) {
         mutableStateOf(uiState.pengaturan.securityQuestion)
     }
-    var namaPemilikInput by remember(uiState.pengaturan.namaPemilik) {
+    var namaPemilikInput by rememberSaveable(uiState.pengaturan.namaPemilik) {
         mutableStateOf(uiState.pengaturan.resolvedNamaPemilik())
     }
-    var securityAnswerInput by remember { mutableStateOf("") }
-    var securityPinConfirmInput by remember { mutableStateOf("") }
-    var showOwnerPinText by remember { mutableStateOf(false) }
+    var securityAnswerInput by rememberSaveable { mutableStateOf("") }
+    var securityPinConfirmInput by rememberSaveable { mutableStateOf("") }
+    var showOwnerPinText by rememberSaveable { mutableStateOf(false) }
 
     val hasOwnerPin = uiState.pengaturan.hasOwnerPin()
     val currentOwnerPinLength = uiState.pengaturan.ownerPin.length.coerceIn(5, 6)
@@ -6543,11 +6549,17 @@ private fun KaryawanPinSubPanel(
     onBackToSubMenu: () -> Unit
 ) {
     val isCompact = !isPortrait
-    var newKaryawanNama by remember { mutableStateOf("") }
-    var newKaryawanPin by remember { mutableStateOf("") }
-    var editPinTarget by remember { mutableStateOf<Karyawan?>(null) }
-    var editPinInput by remember { mutableStateOf("") }
-    var deleteKaryawanTarget by remember { mutableStateOf<Karyawan?>(null) }
+    var newKaryawanNama by rememberSaveable { mutableStateOf("") }
+    var newKaryawanPin by rememberSaveable { mutableStateOf("") }
+    var editPinTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editPinInput by rememberSaveable { mutableStateOf("") }
+    var deleteKaryawanTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editPinTarget = remember(uiState.karyawanList, editPinTargetId) {
+        editPinTargetId?.let { id -> uiState.karyawanList.firstOrNull { it.id == id } }
+    }
+    val deleteKaryawanTarget = remember(uiState.karyawanList, deleteKaryawanTargetId) {
+        deleteKaryawanTargetId?.let { id -> uiState.karyawanList.firstOrNull { it.id == id } }
+    }
 
     @Composable
     fun AddKaryawanCard(modifier: Modifier = Modifier) {
@@ -6672,7 +6684,7 @@ private fun KaryawanPinSubPanel(
 
                                 IconButton(
                                     onClick = {
-                                        editPinTarget = karyawan
+                                        editPinTargetId = karyawan.id
                                         editPinInput = karyawan.pin
                                     },
                                     modifier = Modifier
@@ -6697,7 +6709,7 @@ private fun KaryawanPinSubPanel(
                                 )
 
                                 IconButton(
-                                    onClick = { deleteKaryawanTarget = karyawan },
+                                    onClick = { deleteKaryawanTargetId = karyawan.id },
                                     modifier = Modifier
                                         .size(if (isCompact) 32.dp else 44.dp)
                                         .testTag("delete_karyawan_${karyawan.id}")
@@ -6765,7 +6777,7 @@ private fun KaryawanPinSubPanel(
 
     editPinTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { editPinTarget = null },
+            onDismissRequest = { editPinTargetId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -6786,7 +6798,7 @@ private fun KaryawanPinSubPanel(
                 Button(
                     onClick = {
                         viewModel.updateKaryawanPin(target, editPinInput) {
-                            editPinTarget = null
+                            editPinTargetId = null
                         }
                     },
                     enabled = editPinInput.length in 4..6,
@@ -6797,7 +6809,7 @@ private fun KaryawanPinSubPanel(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editPinTarget = null }) {
+                TextButton(onClick = { editPinTargetId = null }) {
                     Text("Batal", color = InkMuted)
                 }
             }
@@ -6806,7 +6818,7 @@ private fun KaryawanPinSubPanel(
 
     deleteKaryawanTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { deleteKaryawanTarget = null },
+            onDismissRequest = { deleteKaryawanTargetId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -6816,7 +6828,7 @@ private fun KaryawanPinSubPanel(
                 Button(
                     onClick = {
                         viewModel.deleteKaryawan(target)
-                        deleteKaryawanTarget = null
+                        deleteKaryawanTargetId = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
                 ) {
@@ -6824,7 +6836,7 @@ private fun KaryawanPinSubPanel(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deleteKaryawanTarget = null }) {
+                TextButton(onClick = { deleteKaryawanTargetId = null }) {
                     Text("Batal")
                 }
             }

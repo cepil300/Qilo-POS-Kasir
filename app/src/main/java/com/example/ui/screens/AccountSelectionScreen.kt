@@ -67,6 +67,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +80,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -116,6 +116,7 @@ import com.example.ui.theme.TerracottaRed
 import com.example.util.BiometricAuthHelper
 import com.example.util.BiometricAvailability
 import com.example.util.findFragmentActivity
+import com.example.util.rememberCachedResourcePainter
 import kotlinx.coroutines.launch
 
 private const val SHOW_SKIP_LOGIN_BUTTON = false
@@ -148,8 +149,8 @@ fun AccountSelectionScreen(
         BiometricAuthHelper.checkAvailability(context)
     }
 
-    var activeModal by remember { mutableStateOf<AccountLoginModal?>(null) }
-    var isSkippingLogin by remember { mutableStateOf(false) }
+    var activeModal by rememberSaveable { mutableStateOf<AccountLoginModal?>(null) }
+    var isSkippingLogin by rememberSaveable { mutableStateOf(false) }
 
     val backdropGlowInner = MintContainer.copy(alpha = 0.55f)
     val backdropGlowOuter = EmeraldPrimary.copy(alpha = 0.06f)
@@ -185,9 +186,11 @@ fun AccountSelectionScreen(
                 .fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            val isTabletOrWide = maxWidth >= 560.dp
-            val isShortHeight = maxHeight < 560.dp
-            val isCompactHeight = maxHeight < 640.dp || isTabletOrWide
+            val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+            val safeMaxHeight = maxHeight.coerceAtLeast(1.dp)
+            val isTabletOrWide = safeMaxWidth >= 560.dp
+            val isShortHeight = safeMaxHeight < 560.dp
+            val isCompactHeight = safeMaxHeight < 640.dp || isTabletOrWide
             val storeDisplayName = pengaturan.namaToko.ifBlank { "Qilo POS" }
 
             if (isTabletOrWide) {
@@ -203,7 +206,7 @@ fun AccountSelectionScreen(
                     verticalArrangement = Arrangement.spacedBy(if (isShortHeight) 8.dp else 14.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_qilo_splash),
+                        painter = rememberCachedResourcePainter(resId = R.drawable.img_qilo_splash),
                         contentDescription = "Logo Qilo",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -445,7 +448,7 @@ fun AccountSelectionScreen(
                     verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 14.dp)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_qilo_splash),
+                        painter = rememberCachedResourcePainter(resId = R.drawable.img_qilo_splash),
                         contentDescription = "Logo Qilo",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

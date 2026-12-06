@@ -134,9 +134,16 @@ fun MenuScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var pendingDeleteMenu by remember { mutableStateOf<MenuWithResep?>(null) }
-    var pendingDeleteAddOn by remember { mutableStateOf<AddOnWithResep?>(null) }
+    var pendingDeleteMenuId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pendingDeleteAddOnId by rememberSaveable { mutableStateOf<Long?>(null) }
     var portraitShowForm by rememberSaveable { mutableStateOf(false) }
+
+    val pendingDeleteMenu = remember(uiState.menuList, pendingDeleteMenuId) {
+        pendingDeleteMenuId?.let { id -> uiState.menuList.firstOrNull { it.menu.id == id } }
+    }
+    val pendingDeleteAddOn = remember(uiState.addOnList, pendingDeleteAddOnId) {
+        pendingDeleteAddOnId?.let { id -> uiState.addOnList.firstOrNull { it.addOn.id == id } }
+    }
 
     LaunchedEffect(uiState.feedbackMessage) {
         if (!uiState.feedbackMessage.isNullOrBlank()) {
@@ -149,7 +156,10 @@ fun MenuScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+        val isPortrait = qiloIsPortraitLayout(
+            maxWidth.coerceAtLeast(1.dp),
+            maxHeight.coerceAtLeast(1.dp)
+        )
 
         if (isPortrait) {
             BackHandler(enabled = portraitShowForm) {
@@ -215,12 +225,12 @@ fun MenuScreen(
                                 viewModel.startEditMenu(it)
                                 portraitShowForm = true
                             },
-                            onDeleteMenu = { pendingDeleteMenu = it },
+                            onDeleteMenu = { pendingDeleteMenuId = it.menu.id },
                             onEditAddOn = {
                                 viewModel.startEditAddOn(it)
                                 portraitShowForm = true
                             },
-                            onDeleteAddOn = { pendingDeleteAddOn = it },
+                            onDeleteAddOn = { pendingDeleteAddOnId = it.addOn.id },
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -271,9 +281,9 @@ fun MenuScreen(
                                 isCompact = true,
                                 onTabChange = viewModel::onActiveListTabChange,
                                 onEditMenu = viewModel::startEditMenu,
-                                onDeleteMenu = { pendingDeleteMenu = it },
+                                onDeleteMenu = { pendingDeleteMenuId = it.menu.id },
                                 onEditAddOn = viewModel::startEditAddOn,
-                                onDeleteAddOn = { pendingDeleteAddOn = it },
+                                onDeleteAddOn = { pendingDeleteAddOnId = it.addOn.id },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -285,7 +295,7 @@ fun MenuScreen(
 
     pendingDeleteMenu?.let { item ->
         AlertDialog(
-            onDismissRequest = { pendingDeleteMenu = null },
+            onDismissRequest = { pendingDeleteMenuId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -304,13 +314,13 @@ fun MenuScreen(
                 Button(
                     onClick = {
                         viewModel.deleteMenu(item)
-                        pendingDeleteMenu = null
+                        pendingDeleteMenuId = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
                 ) { Text("Hapus", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteMenu = null }) {
+                TextButton(onClick = { pendingDeleteMenuId = null }) {
                     Text("Batal", color = InkMuted)
                 }
             }
@@ -319,7 +329,7 @@ fun MenuScreen(
 
     pendingDeleteAddOn?.let { item ->
         AlertDialog(
-            onDismissRequest = { pendingDeleteAddOn = null },
+            onDismissRequest = { pendingDeleteAddOnId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -331,13 +341,13 @@ fun MenuScreen(
                 Button(
                     onClick = {
                         viewModel.deleteAddOn(item)
-                        pendingDeleteAddOn = null
+                        pendingDeleteAddOnId = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
                 ) { Text("Hapus", fontWeight = FontWeight.Bold) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteAddOn = null }) {
+                TextButton(onClick = { pendingDeleteAddOnId = null }) {
                     Text("Batal", color = InkMuted)
                 }
             }
@@ -511,17 +521,23 @@ private fun MenuRecipeFormPanel(
     modifier: Modifier = Modifier,
     isCompact: Boolean = false
 ) {
-    var bahanDropdownExpanded by remember { mutableStateOf(false) }
+    var bahanDropdownExpanded by rememberSaveable { mutableStateOf(false) }
     val selectedBahanLabel = uiState.selectedBahanForAdd?.let {
         "${it.nama} (${it.satuan})"
     }.orEmpty()
     var bahanSearchText by remember(selectedBahanLabel) { mutableStateOf(selectedBahanLabel) }
     var isBahanFiltering by remember(selectedBahanLabel) { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
-    var showKategoriSheet by remember { mutableStateOf(false) }
-    var showAddKategoriDialog by remember { mutableStateOf(false) }
-    var editingKategori by remember { mutableStateOf<Kategori?>(null) }
-    var deletingKategori by remember { mutableStateOf<Kategori?>(null) }
+    var showKategoriSheet by rememberSaveable { mutableStateOf(false) }
+    var showAddKategoriDialog by rememberSaveable { mutableStateOf(false) }
+    var editingKategoriId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deletingKategoriId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val editingKategori = remember(uiState.kategoriList, editingKategoriId) {
+        editingKategoriId?.let { id -> uiState.kategoriList.firstOrNull { it.id == id } }
+    }
+    val deletingKategori = remember(uiState.kategoriList, deletingKategoriId) {
+        deletingKategoriId?.let { id -> uiState.kategoriList.firstOrNull { it.id == id } }
+    }
 
     val isProdukJadiMode = uiState.formType == MenuItemType.MENU_UTAMA && uiState.isProdukJadi
     val fieldColors = qiloMenuFieldColors()
@@ -1455,7 +1471,7 @@ private fun MenuRecipeFormPanel(
                                 }
 
                                 IconButton(
-                                    onClick = { editingKategori = kat },
+                                    onClick = { editingKategoriId = kat.id },
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
                                         .testTag("edit_kategori_${kat.id}")
@@ -1469,7 +1485,7 @@ private fun MenuRecipeFormPanel(
                                 }
 
                                 IconButton(
-                                    onClick = { deletingKategori = kat },
+                                    onClick = { deletingKategoriId = kat.id },
                                     enabled = canDelete,
                                     modifier = Modifier
                                         .minimumInteractiveComponentSize()
@@ -1491,7 +1507,7 @@ private fun MenuRecipeFormPanel(
     }
 
     if (showAddKategoriDialog) {
-        var newKategoriName by remember { mutableStateOf("") }
+        var newKategoriName by rememberSaveable { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showAddKategoriDialog = false },
             properties = QiloDialogProperties,
@@ -1536,9 +1552,9 @@ private fun MenuRecipeFormPanel(
     }
 
     editingKategori?.let { kat ->
-        var editName by remember(kat.id) { mutableStateOf(kat.nama) }
+        var editName by rememberSaveable(kat.id) { mutableStateOf(kat.nama) }
         AlertDialog(
-            onDismissRequest = { editingKategori = null },
+            onDismissRequest = { editingKategoriId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -1560,7 +1576,7 @@ private fun MenuRecipeFormPanel(
                 Button(
                     onClick = {
                         viewModel.renameKategori(kat, editName)
-                        editingKategori = null
+                        editingKategoriId = null
                     },
                     enabled = editName.trim().isNotEmpty(),
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary)
@@ -1569,7 +1585,7 @@ private fun MenuRecipeFormPanel(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingKategori = null }) {
+                TextButton(onClick = { editingKategoriId = null }) {
                     Text("Batal", color = InkMuted)
                 }
             }
@@ -1578,7 +1594,7 @@ private fun MenuRecipeFormPanel(
 
     deletingKategori?.let { kat ->
         AlertDialog(
-            onDismissRequest = { deletingKategori = null },
+            onDismissRequest = { deletingKategoriId = null },
             properties = QiloDialogProperties,
             modifier = Modifier.qiloDialogBounds(480.dp),
             containerColor = CanvasWhite,
@@ -1592,7 +1608,7 @@ private fun MenuRecipeFormPanel(
                 Button(
                     onClick = {
                         viewModel.deleteKategori(kat)
-                        deletingKategori = null
+                        deletingKategoriId = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
                 ) {
@@ -1600,7 +1616,7 @@ private fun MenuRecipeFormPanel(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingKategori = null }) {
+                TextButton(onClick = { deletingKategoriId = null }) {
                     Text("Batal", color = InkMuted)
                 }
             }
@@ -1877,7 +1893,8 @@ private fun MenuAndAddOnListPanel(
                 EmptyMenuPlaceholder(emptyMessage)
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useTwoColumns = maxWidth >= if (isCompact) 430.dp else 520.dp
+                    val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+                    val useTwoColumns = safeMaxWidth >= if (isCompact) 430.dp else 520.dp
                     val renderMenuCard: @Composable (MenuWithResep) -> Unit = { mwr ->
                         val menu = mwr.menu
                         val hpp = if (menu.isProdukJadi) {
@@ -1957,7 +1974,8 @@ private fun MenuAndAddOnListPanel(
                 EmptyMenuPlaceholder(emptyMessage)
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useTwoColumns = maxWidth >= if (isCompact) 430.dp else 520.dp
+                    val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+                    val useTwoColumns = safeMaxWidth >= if (isCompact) 430.dp else 520.dp
                     val renderAddOnCard: @Composable (AddOnWithResep) -> Unit = { aor ->
                         val hpp = aor.resepList.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }.roundToLong()
                         val laba = aor.addOn.hargaTambahan - hpp

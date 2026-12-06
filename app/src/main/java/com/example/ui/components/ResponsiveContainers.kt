@@ -61,8 +61,30 @@ fun qiloIsPortraitLayout(
     availableHeight: Dp
 ): Boolean {
     val configuration = LocalConfiguration.current
-    val isTabletLandscapeWidth = configuration.screenWidthDp >= 840 && availableWidth >= 600.dp
-    return if (isTabletLandscapeWidth) false else (availableHeight > availableWidth || availableWidth < 600.dp)
+    if (availableWidth <= 0.dp || availableHeight <= 0.dp) {
+        return if (configuration.screenWidthDp >= 840) {
+            false
+        } else {
+            configuration.screenHeightDp > configuration.screenWidthDp || configuration.screenWidthDp < 600
+        }
+    }
+    val safeWidth = availableWidth.coerceAtLeast(1.dp)
+    val safeHeight = availableHeight.coerceAtLeast(1.dp)
+    val isTabletLandscapeWidth = configuration.screenWidthDp >= 840 && safeWidth >= 600.dp
+    return if (isTabletLandscapeWidth) false else (safeHeight > safeWidth || safeWidth < 600.dp)
+}
+
+fun qiloSafeGridColumns(
+    availableWidth: Dp,
+    minCellWidth: Dp = 140.dp,
+    minColumns: Int = 1,
+    maxColumns: Int = 4
+): Int {
+    val safeMinCol = minColumns.coerceAtLeast(1)
+    val safeMaxCol = maxColumns.coerceAtLeast(safeMinCol)
+    val safeWidth = availableWidth.coerceAtLeast(1.dp)
+    val safeCell = minCellWidth.coerceAtLeast(1.dp)
+    return (safeWidth / safeCell).toInt().coerceIn(safeMinCol, safeMaxCol)
 }
 
 /**
@@ -75,8 +97,11 @@ fun Modifier.qiloDialogBounds(
     horizontalPadding: Dp = 16.dp,
     verticalPadding: Dp = 20.dp
 ): Modifier = this
-    .padding(horizontal = horizontalPadding, vertical = verticalPadding)
-    .widthIn(max = maxWidth)
+    .padding(
+        horizontal = horizontalPadding.coerceAtLeast(0.dp),
+        vertical = verticalPadding.coerceAtLeast(0.dp)
+    )
+    .widthIn(min = 1.dp, max = maxWidth.coerceAtLeast(1.dp))
     .fillMaxWidth()
 
 /**
@@ -86,7 +111,7 @@ fun Modifier.qiloDialogBounds(
 fun Modifier.qiloBoundedWidth(
     maxWidth: Dp = QiloResponsiveTokens.MainContentMaxWidth
 ): Modifier = this
-    .widthIn(max = maxWidth)
+    .widthIn(min = 1.dp, max = maxWidth.coerceAtLeast(1.dp))
     .fillMaxWidth()
 
 @Composable
@@ -96,12 +121,13 @@ fun CenteredMaxWidthContainer(
     contentAlignment: Alignment = Alignment.TopCenter,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = contentAlignment
     ) {
         Box(
-            modifier = Modifier.qiloBoundedWidth(maxWidth),
+            modifier = Modifier.qiloBoundedWidth(safeMaxWidth),
             content = content
         )
     }

@@ -123,15 +123,37 @@ fun BahanScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    var restockTarget by remember { mutableStateOf<BahanBaku?>(null) }
-    var editTarget by remember { mutableStateOf<BahanBaku?>(null) }
-    var wasteTarget by remember { mutableStateOf<BahanBaku?>(null) }
-    var deleteTarget by remember { mutableStateOf<BahanBaku?>(null) }
-    var restockProdukTarget by remember { mutableStateOf<Menu?>(null) }
-    var editProdukTarget by remember { mutableStateOf<Menu?>(null) }
-    var wasteProdukTarget by remember { mutableStateOf<Menu?>(null) }
+    var restockTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var wasteTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var deleteTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var restockProdukTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editProdukTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var wasteProdukTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
     var portraitShowForm by rememberSaveable { mutableStateOf(false) }
-    var showOpnameDialog by remember { mutableStateOf(false) }
+    var showOpnameDialog by rememberSaveable { mutableStateOf(false) }
+
+    val restockTarget = remember(uiState.allBahan, restockTargetId) {
+        restockTargetId?.let { id -> uiState.allBahan.firstOrNull { it.id == id } }
+    }
+    val editTarget = remember(uiState.allBahan, editTargetId) {
+        editTargetId?.let { id -> uiState.allBahan.firstOrNull { it.id == id } }
+    }
+    val wasteTarget = remember(uiState.allBahan, wasteTargetId) {
+        wasteTargetId?.let { id -> uiState.allBahan.firstOrNull { it.id == id } }
+    }
+    val deleteTarget = remember(uiState.allBahan, deleteTargetId) {
+        deleteTargetId?.let { id -> uiState.allBahan.firstOrNull { it.id == id } }
+    }
+    val restockProdukTarget = remember(uiState.allProdukJadi, restockProdukTargetId) {
+        restockProdukTargetId?.let { id -> uiState.allProdukJadi.firstOrNull { it.id == id } }
+    }
+    val editProdukTarget = remember(uiState.allProdukJadi, editProdukTargetId) {
+        editProdukTargetId?.let { id -> uiState.allProdukJadi.firstOrNull { it.id == id } }
+    }
+    val wasteProdukTarget = remember(uiState.allProdukJadi, wasteProdukTargetId) {
+        wasteProdukTargetId?.let { id -> uiState.allProdukJadi.firstOrNull { it.id == id } }
+    }
 
     LaunchedEffect(uiState.feedbackMessage) {
         if (!uiState.feedbackMessage.isNullOrBlank()) {
@@ -144,7 +166,10 @@ fun BahanScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+        val isPortrait = qiloIsPortraitLayout(
+            maxWidth.coerceAtLeast(1.dp),
+            maxHeight.coerceAtLeast(1.dp)
+        )
 
         if (isPortrait) {
             BackHandler(enabled = !uiState.isKaryawanMode && portraitShowForm) {
@@ -187,13 +212,13 @@ fun BahanScreen(
                             onSubTabChange = viewModel::onSubTabChange,
                             onSearchChange = viewModel::onSearchQueryChange,
                             onToggleLowStock = viewModel::onToggleOnlyLowStock,
-                            onQuickRestock = { restockTarget = it },
-                            onEditBahan = { editTarget = it },
-                            onQuickWaste = { wasteTarget = it },
-                            onDelete = { deleteTarget = it },
-                            onRestockProdukJadi = { restockProdukTarget = it },
-                            onEditProdukJadi = { editProdukTarget = it },
-                            onWasteProdukJadi = { wasteProdukTarget = it },
+                            onQuickRestock = { restockTargetId = it.id },
+                            onEditBahan = { editTargetId = it.id },
+                            onQuickWaste = { wasteTargetId = it.id },
+                            onDelete = { deleteTargetId = it.id },
+                            onRestockProdukJadi = { restockProdukTargetId = it.id },
+                            onEditProdukJadi = { editProdukTargetId = it.id },
+                            onWasteProdukJadi = { wasteProdukTargetId = it.id },
                             onOpenOpname = { showOpnameDialog = true },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -247,13 +272,13 @@ fun BahanScreen(
                                 onSubTabChange = viewModel::onSubTabChange,
                                 onSearchChange = viewModel::onSearchQueryChange,
                                 onToggleLowStock = viewModel::onToggleOnlyLowStock,
-                                onQuickRestock = { restockTarget = it },
-                                onEditBahan = { editTarget = it },
-                                onQuickWaste = { wasteTarget = it },
-                                onDelete = { deleteTarget = it },
-                                onRestockProdukJadi = { restockProdukTarget = it },
-                                onEditProdukJadi = { editProdukTarget = it },
-                                onWasteProdukJadi = { wasteProdukTarget = it },
+                                onQuickRestock = { restockTargetId = it.id },
+                                onEditBahan = { editTargetId = it.id },
+                                onQuickWaste = { wasteTargetId = it.id },
+                                onDelete = { deleteTargetId = it.id },
+                                onRestockProdukJadi = { restockProdukTargetId = it.id },
+                                onEditProdukJadi = { editProdukTargetId = it.id },
+                                onWasteProdukJadi = { wasteProdukTargetId = it.id },
                                 onOpenOpname = { showOpnameDialog = true },
                                 isCompact = true,
                                 modifier = Modifier.fillMaxSize()
@@ -269,7 +294,7 @@ fun BahanScreen(
         restockTarget?.let { bahan ->
             QuickRestockDialog(
                 bahan = bahan,
-                onDismiss = { restockTarget = null },
+                onDismiss = { restockTargetId = null },
                 onConfirm = { jumlahTambah, totalHarga, batasMinimum, pakaiKemasan, namaKemasan, isiPerKemasan, qtyKemasan ->
                     viewModel.quickRestock(
                         bahan = bahan,
@@ -281,7 +306,7 @@ fun BahanScreen(
                         isiPerKemasanInput = isiPerKemasan,
                         qtyKemasan = qtyKemasan
                     )
-                    restockTarget = null
+                    restockTargetId = null
                 }
             )
         }
@@ -290,7 +315,7 @@ fun BahanScreen(
             EditBahanDialog(
                 bahan = bahan,
                 existingBahanList = uiState.allBahan,
-                onDismiss = { editTarget = null },
+                onDismiss = { editTargetId = null },
                 onConfirm = { nama, satuan, stok, modalPerSatuan, batasMinimum, pakaiKemasan, namaKemasan, isiPerKemasan ->
                     viewModel.updateBahan(
                         bahan = bahan,
@@ -303,7 +328,7 @@ fun BahanScreen(
                         namaKemasan = namaKemasan,
                         isiPerKemasan = isiPerKemasan
                     )
-                    editTarget = null
+                    editTargetId = null
                 }
             )
         }
@@ -311,10 +336,10 @@ fun BahanScreen(
         restockProdukTarget?.let { menu ->
             RestockProdukJadiDialog(
                 menu = menu,
-                onDismiss = { restockProdukTarget = null },
+                onDismiss = { restockProdukTargetId = null },
                 onConfirm = { jumlahTambah, hargaBeliPerPcs, batasMinimum ->
                     viewModel.restockProdukJadi(menu, jumlahTambah, hargaBeliPerPcs, batasMinimum)
-                    restockProdukTarget = null
+                    restockProdukTargetId = null
                 }
             )
         }
@@ -322,10 +347,10 @@ fun BahanScreen(
         editProdukTarget?.let { menu ->
             EditProdukJadiStokDialog(
                 menu = menu,
-                onDismiss = { editProdukTarget = null },
+                onDismiss = { editProdukTargetId = null },
                 onConfirm = { nama, stokBaru, hppBaru, batasMinimum ->
                     viewModel.updateProdukJadiStok(menu, nama, stokBaru, hppBaru, batasMinimum)
-                    editProdukTarget = null
+                    editProdukTargetId = null
                 }
             )
         }
@@ -347,10 +372,10 @@ fun BahanScreen(
         WasteStockOpnameDialog(
             bahan = bahan,
             isKaryawanMode = uiState.isKaryawanMode,
-            onDismiss = { wasteTarget = null },
+            onDismiss = { wasteTargetId = null },
             onConfirm = { jumlahRusak, alasan ->
                 viewModel.catatWaste(bahan, jumlahRusak, alasan)
-                wasteTarget = null
+                wasteTargetId = null
             }
         )
     }
@@ -359,10 +384,10 @@ fun BahanScreen(
         WasteProdukJadiDialog(
             menu = menu,
             isKaryawanMode = uiState.isKaryawanMode,
-            onDismiss = { wasteProdukTarget = null },
+            onDismiss = { wasteProdukTargetId = null },
             onConfirm = { jumlahRusak, alasan ->
                 viewModel.catatWasteProdukJadi(menu, jumlahRusak, alasan)
-                wasteProdukTarget = null
+                wasteProdukTargetId = null
             }
         )
     }
@@ -370,7 +395,7 @@ fun BahanScreen(
     if (!uiState.isKaryawanMode) {
         deleteTarget?.let { bahan ->
             AlertDialog(
-                onDismissRequest = { deleteTarget = null },
+                onDismissRequest = { deleteTargetId = null },
                 properties = QiloDialogProperties,
                 modifier = Modifier.qiloDialogBounds(480.dp),
                 containerColor = CanvasWhite,
@@ -385,13 +410,13 @@ fun BahanScreen(
                     Button(
                         onClick = {
                             viewModel.deleteBahan(bahan)
-                            deleteTarget = null
+                            deleteTargetId = null
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = TerracottaRed)
                     ) { Text("Hapus", fontWeight = FontWeight.Bold) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { deleteTarget = null }) {
+                    TextButton(onClick = { deleteTargetId = null }) {
                         Text("Batal", color = InkMuted)
                     }
                 }
@@ -1365,7 +1390,8 @@ private fun BahanInventoryListPanel(
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    val useTwoColumns = maxWidth >= twoColThreshold
+                    val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+                    val useTwoColumns = safeMaxWidth >= twoColThreshold
                     if (useTwoColumns) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
@@ -1498,7 +1524,8 @@ private fun BahanInventoryListPanel(
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    if (maxWidth >= twoColThreshold) {
+                    val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+                    if (safeMaxWidth >= twoColThreshold) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             contentPadding = listContentPadding,
@@ -1548,7 +1575,8 @@ private fun BahanInventoryListPanel(
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                    if (maxWidth >= twoColThreshold) {
+                    val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+                    if (safeMaxWidth >= twoColThreshold) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             contentPadding = listContentPadding,

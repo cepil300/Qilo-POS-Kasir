@@ -73,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,22 +140,48 @@ fun HistoriScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    var showKasKecilDialog by remember { mutableStateOf(false) }
-    var showDateRangeDialog by remember { mutableStateOf(false) }
-    var printerDialogTarget by remember { mutableStateOf<TransaksiWithDetails?>(null) }
-    var voidDialogTarget by remember { mutableStateOf<TransaksiWithDetails?>(null) }
-    var showPortraitReceiptSheet by remember { mutableStateOf(false) }
-    var pendingOwnerPinAction by remember { mutableStateOf<OwnerPinActionRequest?>(null) }
-    var authorizedKasKecilPin by remember { mutableStateOf<String?>(null) }
-    var authorizedVoidPin by remember { mutableStateOf<String?>(null) }
+    var showKasKecilDialog by rememberSaveable { mutableStateOf(false) }
+    var showDateRangeDialog by rememberSaveable { mutableStateOf(false) }
+    var printerDialogTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var voidDialogTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showPortraitReceiptSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingOwnerPinActionType by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingOwnerPinTxId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var authorizedKasKecilPin by rememberSaveable { mutableStateOf<String?>(null) }
+    var authorizedVoidPin by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val allCandidateTransaksi = remember(uiState.selectedTransaksi, uiState.transaksiList) {
+        listOfNotNull(uiState.selectedTransaksi) + uiState.transaksiList
+    }
+    val printerDialogTarget = remember(allCandidateTransaksi, printerDialogTargetId) {
+        printerDialogTargetId?.let { id -> allCandidateTransaksi.firstOrNull { it.transaksi.id == id } }
+    }
+    val voidDialogTarget = remember(allCandidateTransaksi, voidDialogTargetId) {
+        voidDialogTargetId?.let { id -> allCandidateTransaksi.firstOrNull { it.transaksi.id == id } }
+    }
+    val pendingOwnerPinAction: OwnerPinActionRequest? = remember(
+        pendingOwnerPinActionType,
+        pendingOwnerPinTxId,
+        allCandidateTransaksi
+    ) {
+        when (pendingOwnerPinActionType) {
+            "kas_kecil" -> OwnerPinActionRequest.OpenKasKecil
+            "void" -> pendingOwnerPinTxId?.let { id ->
+                allCandidateTransaksi.firstOrNull { it.transaksi.id == id }
+                    ?.let { OwnerPinActionRequest.OpenVoid(it) }
+            }
+            else -> null
+        }
+    }
 
     fun requestVoidTransaksi(twd: TransaksiWithDetails) {
         if (uiState.isKaryawanMode) {
             authorizedVoidPin = null
-            pendingOwnerPinAction = OwnerPinActionRequest.OpenVoid(twd)
+            pendingOwnerPinActionType = "void"
+            pendingOwnerPinTxId = twd.transaksi.id
         } else {
             authorizedVoidPin = null
-            voidDialogTarget = twd
+            voidDialogTargetId = twd.transaksi.id
         }
     }
 
@@ -169,7 +196,10 @@ fun HistoriScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+        val isPortrait = qiloIsPortraitLayout(
+            maxWidth.coerceAtLeast(1.dp),
+            maxHeight.coerceAtLeast(1.dp)
+        )
         val isCompact = !isPortrait
 
         Column(modifier = Modifier.fillMaxSize()) {
@@ -205,7 +235,8 @@ fun HistoriScreen(
                 onOpenKasKecil = {
                     if (uiState.isKaryawanMode) {
                         authorizedKasKecilPin = null
-                        pendingOwnerPinAction = OwnerPinActionRequest.OpenKasKecil
+                        pendingOwnerPinActionType = "kas_kecil"
+                        pendingOwnerPinTxId = null
                     } else {
                         authorizedKasKecilPin = null
                         showKasKecilDialog = true
@@ -256,7 +287,7 @@ fun HistoriScreen(
                                     ).show()
                                 }
                             },
-                            onPrintThermal = { twd -> printerDialogTarget = twd },
+                            onPrintThermal = { twd -> printerDialogTargetId = twd.transaksi.id },
                             onVoidTransaksi = ::requestVoidTransaksi
                         )
                     }
@@ -336,7 +367,7 @@ fun HistoriScreen(
                                 Text("Bagikan", style = MaterialTheme.typography.labelMedium)
                             }
                             Button(
-                                onClick = { printerDialogTarget = selected },
+                                onClick = { printerDialogTargetId = selected.transaksi.id },
                                 colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                 modifier = Modifier.height(36.dp)
@@ -408,7 +439,7 @@ fun HistoriScreen(
         BluetoothPrinterPickerDialog(
             transaksiWithDetails = twd,
             pengaturanToko = uiState.pengaturanToko,
-            onDismiss = { printerDialogTarget = null }
+            onDismiss = { printerDialogTargetId = null }
         )
     }
 
@@ -416,7 +447,7 @@ fun HistoriScreen(
         VoidTransaksiDialog(
             transaksiWithDetails = twd,
             onDismiss = {
-                voidDialogTarget = null
+                voidDialogTargetId = null
                 authorizedVoidPin = null
             },
             onConfirm = { alasan, kembalikanStok ->
@@ -426,7 +457,7 @@ fun HistoriScreen(
                     kembalikanStok = kembalikanStok,
                     authorizedOwnerPin = authorizedVoidPin
                 )
-                voidDialogTarget = null
+                voidDialogTargetId = null
                 authorizedVoidPin = null
             }
         )
@@ -446,19 +477,24 @@ fun HistoriScreen(
                     when (action) {
                         OwnerPinActionRequest.OpenKasKecil -> {
                             authorizedKasKecilPin = inputPin
-                            pendingOwnerPinAction = null
+                            pendingOwnerPinActionType = null
+                            pendingOwnerPinTxId = null
                             showKasKecilDialog = true
                         }
                         is OwnerPinActionRequest.OpenVoid -> {
                             authorizedVoidPin = inputPin
-                            pendingOwnerPinAction = null
-                            voidDialogTarget = action.transaksi
+                            pendingOwnerPinActionType = null
+                            pendingOwnerPinTxId = null
+                            voidDialogTargetId = action.transaksi.transaksi.id
                         }
                     }
                 }
                 verified
             },
-            onDismiss = { pendingOwnerPinAction = null }
+            onDismiss = {
+                pendingOwnerPinActionType = null
+                pendingOwnerPinTxId = null
+            }
         )
     }
 }

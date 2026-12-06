@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,8 +110,8 @@ fun LaporanRingkasanContent(
 ) {
     val s = uiState.summary
     val isCompact = !isPortrait
-    var expandArusKas by remember { mutableStateOf(true) }
-    var showArusKasInfo by remember { mutableStateOf(false) }
+    var expandArusKas by rememberSaveable { mutableStateOf(true) }
+    var showArusKasInfo by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -943,7 +944,7 @@ fun LaporanPenjualanContent(
 ) {
     val s = uiState.summary
     val isCompact = !isPortrait
-    var showPenjualanMenuSheet by remember { mutableStateOf(false) }
+    var showPenjualanMenuSheet by rememberSaveable { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),

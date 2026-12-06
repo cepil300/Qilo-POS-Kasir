@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -71,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -121,8 +121,8 @@ import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.OrderType
 import com.example.ui.viewmodel.PaymentMethod
 import com.example.util.CurrencyFormatter
+import com.example.util.QiloImageCache
 import com.example.util.QrisDynamicGenerator
-import java.io.File
 import kotlinx.coroutines.delay
 
 @Composable
@@ -131,7 +131,7 @@ fun PaymentScreen(
     viewModel: KasirViewModel,
     modifier: Modifier = Modifier
 ) {
-    var showQrisEntryConfirmDialog by remember { mutableStateOf(false) }
+    var showQrisEntryConfirmDialog by rememberSaveable { mutableStateOf(false) }
     var zoomedQrisData by remember { mutableStateOf<ZoomedQrisData?>(null) }
 
     LaunchedEffect(uiState.isPaymentScreenOpen, uiState.metodePembayaran) {
@@ -197,7 +197,9 @@ fun PaymentScreen(
                 .fillMaxSize()
                 .background(SubtleGrayBg)
         ) {
-        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+        val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+        val safeMaxHeight = maxHeight.coerceAtLeast(1.dp)
+        val isPortrait = qiloIsPortraitLayout(safeMaxWidth, safeMaxHeight)
         val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
         val isImeVisible = imeBottom > 0
 
@@ -1420,18 +1422,7 @@ private fun StoreQrisPreviewCard(
     isCompact: Boolean = false
 ) {
     val staticFileBitmap: ImageBitmap? = remember(qrisPath) {
-        if (qrisPath.isBlank()) {
-            null
-        } else {
-            runCatching {
-                val file = File(qrisPath)
-                if (file.exists() && file.length() > 0L) {
-                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                } else {
-                    null
-                }
-            }.getOrNull()
-        }
+        QiloImageCache.getOrDecodeFile(qrisPath, maxDimensionPx = 1024)
     }
 
     val qrisState = remember(qrisStaticPayload, amountToShow, staticFileBitmap) {
@@ -1707,8 +1698,11 @@ private fun QrisFullscreenOverlay(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                val qrTargetSize = minOf(maxWidth - 24.dp, maxHeight - 120.dp)
-                    .coerceIn(150.dp, 420.dp)
+                val safeMaxW = (maxWidth - 24.dp).coerceAtLeast(1.dp)
+                val safeMaxH = (maxHeight - 120.dp).coerceAtLeast(1.dp)
+                val availableQr = minOf(safeMaxW, safeMaxH)
+                val minQr = 150.dp.coerceAtMost(availableQr)
+                val qrTargetSize = availableQr.coerceIn(minQr, 420.dp.coerceAtLeast(minQr))
 
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,

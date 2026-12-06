@@ -115,7 +115,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -157,6 +156,7 @@ import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.MenuCardUi
 import com.example.ui.viewmodel.OrderType
 import com.example.util.CurrencyFormatter
+import com.example.util.rememberCachedResourcePainter
 import com.example.util.rememberIsOnline
 import kotlin.math.roundToLong
 
@@ -169,11 +169,21 @@ fun KasirScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isRefreshingHoldOrders by viewModel.isRefreshingHoldOrders.collectAsStateWithLifecycle()
 
-    var selectedMenuForAddOn by remember { mutableStateOf<MenuWithResep?>(null) }
-    var editingCartItem by remember { mutableStateOf<CartItem?>(null) }
-    var showHoldInputDialog by remember { mutableStateOf(false) }
-    var showCartSheet by remember { mutableStateOf(false) }
+    var selectedMenuIdForAddOn by rememberSaveable { mutableStateOf<Long?>(null) }
+    var editingCartLineId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showHoldInputDialog by rememberSaveable { mutableStateOf(false) }
+    var showCartSheet by rememberSaveable { mutableStateOf(false) }
     var isGridView by rememberSaveable { mutableStateOf(uiState.pengaturanToko.defaultKasirGrid) }
+    val selectedMenuForAddOn = remember(selectedMenuIdForAddOn, uiState.menuCards) {
+        selectedMenuIdForAddOn?.let { targetId ->
+            uiState.menuCards.firstOrNull { it.menuWithResep.menu.id == targetId }?.menuWithResep
+        }
+    }
+    val editingCartItem = remember(editingCartLineId, uiState.cartItems) {
+        editingCartLineId?.let { targetLineId ->
+            uiState.cartItems.firstOrNull { it.lineId == targetLineId }
+        }
+    }
     val isOnline = rememberIsOnline()
     val isCloudLinked = uiState.pengaturanToko.userId.isNotBlank() &&
         !uiState.pengaturanToko.userId.startsWith("local-skip")
@@ -206,7 +216,7 @@ fun KasirScreen(
         if (!card.isTersedia) {
             viewModel.addItemToCart(menu, emptyList(), "")
         } else if (menu.menu.hasAddOn && menuSpecificAddOns.isNotEmpty()) {
-            selectedMenuForAddOn = menu
+            selectedMenuIdForAddOn = menu.menu.id
         } else {
             viewModel.addItemToCart(menu, emptyList(), "")
         }
@@ -217,7 +227,9 @@ fun KasirScreen(
             .fillMaxSize()
             .background(SubtleGrayBg)
     ) {
-        val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+        val safeWidth = maxWidth.coerceAtLeast(1.dp)
+        val safeHeight = maxHeight.coerceAtLeast(1.dp)
+        val isPortrait = qiloIsPortraitLayout(safeWidth, safeHeight)
 
         if (isPortrait) {
             // MODE PORTRAIT: Kanvas Menu Full-Width + Floating Checkout Bar
@@ -262,7 +274,10 @@ fun KasirScreen(
             }
         } else {
             // MODE LANDSCAPE TABLET: Split-Pane Compact (Kiri Menu 3-4 kolom, Kanan Keranjang proporsional)
-            val cartWidth = (this@BoxWithConstraints.maxWidth * 0.36f).coerceIn(288.dp, 340.dp)
+            val maxAllowedCart = (safeWidth - 32.dp).coerceAtLeast(1.dp)
+            val minCartWidth = 288.dp.coerceAtMost(maxAllowedCart)
+            val maxCartWidth = 340.dp.coerceAtLeast(minCartWidth)
+            val cartWidth = (safeWidth * 0.36f).coerceIn(minCartWidth, maxCartWidth)
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -309,7 +324,7 @@ fun KasirScreen(
                     uiState = uiState,
                     viewModel = viewModel,
                     onOpenHoldInput = { showHoldInputDialog = true },
-                    onEditCartItem = { item -> editingCartItem = item },
+                    onEditCartItem = { item -> editingCartLineId = item.lineId },
                     isCompact = true,
                     modifier = Modifier
                         .width(cartWidth)
@@ -338,7 +353,7 @@ fun KasirScreen(
                     uiState = uiState,
                     viewModel = viewModel,
                     onOpenHoldInput = { showHoldInputDialog = true },
-                    onEditCartItem = { item -> editingCartItem = item },
+                    onEditCartItem = { item -> editingCartLineId = item.lineId },
                     onOrderClick = {
                         showCartSheet = false
                         viewModel.openPaymentScreen()
@@ -357,10 +372,10 @@ fun KasirScreen(
             menuWithResep = menu,
             allAddOns = menuSpecificAddOns,
             canSelectCheck = { addOns -> viewModel.canAddWithAddOns(menu, addOns, 1) },
-            onDismiss = { selectedMenuForAddOn = null },
+            onDismiss = { selectedMenuIdForAddOn = null },
             onConfirm = { chosenAddOns, note ->
                 viewModel.addItemToCart(menu, chosenAddOns, note)
-                selectedMenuForAddOn = null
+                selectedMenuIdForAddOn = null
             }
         )
     }
@@ -379,10 +394,10 @@ fun KasirScreen(
             initialCatatan = item.catatan,
             confirmButtonLabel = "Simpan",
             canSelectCheck = { addOns -> viewModel.canUpdateCartItemAddOns(item.lineId, addOns) },
-            onDismiss = { editingCartItem = null },
+            onDismiss = { editingCartLineId = null },
             onConfirm = { chosenAddOns, note ->
                 viewModel.updateCartItem(item.lineId, chosenAddOns, note)
-                editingCartItem = null
+                editingCartLineId = null
             }
         )
     }
@@ -808,12 +823,18 @@ private fun MenuBrowserContent(
         }
     } else if (isGridView) {
         BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-            val columns = if (isLandscape) {
-                val colCount = if (maxWidth >= 600.dp) 4 else 3
-                GridCells.Fixed(colCount)
+            val safeGridWidth = maxWidth.coerceAtLeast(1.dp)
+            val colCount = if (isLandscape) {
+                when {
+                    safeGridWidth >= 600.dp -> 4
+                    safeGridWidth >= 320.dp -> 3
+                    safeGridWidth >= 180.dp -> 2
+                    else -> 1
+                }
             } else {
-                GridCells.Fixed(2)
-            }
+                if (safeGridWidth >= 220.dp) 2 else 1
+            }.coerceAtLeast(1)
+            val columns = GridCells.Fixed(colCount)
             LazyVerticalGrid(
                 columns = columns,
                 verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 10.dp),
@@ -1625,7 +1646,7 @@ private fun CartPanelContent(
                     verticalArrangement = Arrangement.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_coffee_header),
+                        painter = rememberCachedResourcePainter(resId = R.drawable.img_coffee_header, maxDimensionPx = 768),
                         contentDescription = "Ilustrasi kasir kosong",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -2782,7 +2803,12 @@ private fun HoldOrderDetailDialog(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            val maxDialogHeight = (maxHeight * 0.90f).coerceIn(360.dp, 640.dp)
+            val safeMaxHeight = maxHeight.coerceAtLeast(1.dp)
+            val minDialogHeight = 360.dp.coerceAtMost(safeMaxHeight)
+            val maxDialogHeight = (safeMaxHeight * 0.90f).coerceIn(
+                minDialogHeight,
+                640.dp.coerceAtLeast(minDialogHeight)
+            )
             Surface(
                 modifier = Modifier
                     .qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth)

@@ -70,7 +70,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +102,7 @@ import com.example.ui.theme.MintContainer
 import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
+import com.example.util.rememberCachedResourcePainter
 import kotlinx.coroutines.launch
 
 private enum class AuthTab {
@@ -131,7 +131,7 @@ fun AuthScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var showForgotPasswordDialog by remember { mutableStateOf(false) }
+    var showForgotPasswordDialog by rememberSaveable { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -248,10 +248,12 @@ fun AuthScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .imePadding()
         ) {
+            val safeMaxWidth = maxWidth.coerceAtLeast(1.dp)
+            val safeMaxHeight = maxHeight.coerceAtLeast(1.dp)
             val isRegister = selectedTab == AuthTab.REGISTER
-            val isCompactHeight = maxHeight < 680.dp || maxWidth >= 600.dp
+            val isCompactHeight = safeMaxHeight < 680.dp || safeMaxWidth >= 600.dp
             val verticalPad = if (isRegister || isCompactHeight) 10.dp else 16.dp
-            val minContentHeight = (maxHeight - (verticalPad * 2)).coerceAtLeast(0.dp)
+            val minContentHeight = (safeMaxHeight - (verticalPad * 2)).coerceAtLeast(0.dp)
 
             Column(
                 modifier = Modifier
@@ -273,7 +275,7 @@ fun AuthScreen(
                     )
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_qilo_splash),
+                        painter = rememberCachedResourcePainter(resId = R.drawable.img_qilo_splash),
                         contentDescription = "Logo Qilo Kasir & POS",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier

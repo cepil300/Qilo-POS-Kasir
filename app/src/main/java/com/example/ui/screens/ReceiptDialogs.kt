@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,11 +90,11 @@ import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PairedPrinterDevice
 import com.example.util.PdfReceiptGenerator
+import com.example.util.QiloImageCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
 
 @Composable
 fun ReceiptPreviewCard(
@@ -107,14 +106,7 @@ fun ReceiptPreviewCard(
     val t = transaksiWithDetails.transaksi
     val logoBitmap = remember(pengaturanToko.logoPath, pengaturanToko.tampilkanLogo) {
         if (pengaturanToko.tampilkanLogo && pengaturanToko.logoPath.isNotBlank()) {
-            try {
-                val file = File(pengaturanToko.logoPath)
-                if (file.exists() && file.length() > 0L) {
-                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-                } else null
-            } catch (_: Throwable) {
-                null
-            }
+            QiloImageCache.getOrDecodeFile(pengaturanToko.logoPath, maxDimensionPx = 512)
         } else null
     }
 
@@ -490,7 +482,7 @@ fun ReceiptSuccessDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var showPrinterPicker by remember { mutableStateOf(false) }
+    var showPrinterPicker by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(transaksiWithDetails.transaksi.id, pengaturanToko.defaultPrinterAddress) {
         val targetAddress = pengaturanToko.defaultPrinterAddress.trim()
@@ -521,7 +513,12 @@ fun ReceiptSuccessDialog(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
-            val maxDialogHeight = (maxHeight * 0.90f).coerceIn(360.dp, 640.dp)
+            val safeMaxHeight = maxHeight.coerceAtLeast(1.dp)
+            val minDialogHeight = 360.dp.coerceAtMost(safeMaxHeight)
+            val maxDialogHeight = (safeMaxHeight * 0.90f).coerceIn(
+                minDialogHeight,
+                640.dp.coerceAtLeast(minDialogHeight)
+            )
             Surface(
                 modifier = Modifier
                     .qiloDialogBounds(QiloResponsiveTokens.DialogWideMaxWidth)

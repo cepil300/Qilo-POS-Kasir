@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -68,13 +67,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -118,8 +115,9 @@ import com.example.ui.viewmodel.BerandaUiState
 import com.example.ui.viewmodel.BerandaViewModel
 import com.example.ui.viewmodel.FinancialSummary
 import com.example.util.CurrencyFormatter
+import com.example.util.QiloImageCache
+import com.example.util.rememberCachedResourcePainter
 import com.example.util.rememberIsOnline
-import java.io.File
 
 private const val WEB_DASHBOARD_URL = "https://dashboard.qilopos.web.id/"
 
@@ -153,11 +151,11 @@ fun BerandaScreen(
 
     var isCashflowExpanded by rememberSaveable { mutableStateOf(false) }
     var showCashflowInfoDialog by rememberSaveable { mutableStateOf(false) }
-    var showBukaShiftDialog by remember { mutableStateOf(false) }
-    var showTutupShiftDialog by remember { mutableStateOf(false) }
+    var showBukaShiftDialog by rememberSaveable { mutableStateOf(false) }
+    var showTutupShiftDialog by rememberSaveable { mutableStateOf(false) }
     var tutupShiftReview by remember { mutableStateOf<TutupShiftReviewSnapshot?>(null) }
-    var showShiftHistorySheet by remember { mutableStateOf(false) }
-    var showPenjualanMenuSheet by remember { mutableStateOf(false) }
+    var showShiftHistorySheet by rememberSaveable { mutableStateOf(false) }
+    var showPenjualanMenuSheet by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(uiState.feedbackMessage) {
         if (!uiState.feedbackMessage.isNullOrBlank()) {
@@ -184,7 +182,10 @@ fun BerandaScreen(
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding())
         ) {
-            val isPortrait = qiloIsPortraitLayout(maxWidth, maxHeight)
+            val isPortrait = qiloIsPortraitLayout(
+                availableWidth = maxWidth.coerceAtLeast(1.dp),
+                availableHeight = maxHeight.coerceAtLeast(1.dp)
+            )
             val isCompact = !isPortrait
 
             LazyColumn(
@@ -520,12 +521,7 @@ private fun BerandaHeroHeader(
     val storeSub = uiState.pengaturanToko.headerTambahan.ifBlank { "Kasir & Operasional Toko" }
     val logoBitmap = remember(uiState.pengaturanToko.logoPath, uiState.pengaturanToko.tampilkanLogo) {
         if (uiState.pengaturanToko.tampilkanLogo && uiState.pengaturanToko.logoPath.isNotBlank()) {
-            try {
-                val file = File(uiState.pengaturanToko.logoPath)
-                if (file.exists() && file.length() > 0L) BitmapFactory.decodeFile(file.absolutePath) else null
-            } catch (_: Throwable) {
-                null
-            }
+            QiloImageCache.getOrDecodeFile(uiState.pengaturanToko.logoPath, maxDimensionPx = 512)
         } else {
             null
         }
@@ -575,14 +571,14 @@ private fun BerandaHeroHeader(
                 ) {
                     if (logoBitmap != null) {
                         Image(
-                            bitmap = logoBitmap.asImageBitmap(),
+                            bitmap = logoBitmap,
                             contentDescription = "Logo $storeName",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {
                         Image(
-                            painter = painterResource(id = R.drawable.img_kopikasir_icon),
+                            painter = rememberCachedResourcePainter(resId = R.drawable.img_kopikasir_icon, maxDimensionPx = 256),
                             contentDescription = "Logo $storeName",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
