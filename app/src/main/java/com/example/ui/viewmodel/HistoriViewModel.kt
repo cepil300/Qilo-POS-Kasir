@@ -59,6 +59,7 @@ enum class HistoriListTab(val label: String) {
 data class ProductProfitStat(
     val menuId: Long,
     val namaMenu: String,
+    val kategori: String = "",
     val qtyTerjual: Int,
     val totalPenjualan: Long,
     val totalHpp: Long,
@@ -267,6 +268,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
             allMenus.filter { it.menu.isProdukJadi }.sumOf { (it.menu.stokLangsung * it.menu.hppLangsung).roundToLong() }
 
         // Hitung Laba per Produk (dari transaksi aktif non-void)
+        val menuCategoryById = allMenus.associate { it.menu.id to it.menu.kategori }
         val profitAccumulator = linkedMapOf<Long, MutableList<com.example.data.local.entity.DetailTransaksi>>()
         activeTransaksi.forEach { twd ->
             twd.details.forEach { detail ->
@@ -281,6 +283,7 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
             ProductProfitStat(
                 menuId = menuId,
                 namaMenu = namaMenu,
+                kategori = menuCategoryById[menuId]?.ifBlank { "Umum" } ?: "Umum",
                 qtyTerjual = qty,
                 totalPenjualan = sales,
                 totalHpp = hpp,
@@ -623,6 +626,17 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
+    private fun resolvePeriodRange(state: HistoriUiState): Pair<Long, Long> {
+        return when (state.selectedPeriod) {
+            PeriodeFilter.HARI_INI -> CurrencyFormatter.getTodayRange()
+            PeriodeFilter.KEMARIN -> CurrencyFormatter.getYesterdayRange()
+            PeriodeFilter.MINGGU_INI -> CurrencyFormatter.getThisWeekRange()
+            PeriodeFilter.BULAN_INI -> CurrencyFormatter.getThisMonthRange()
+            PeriodeFilter.BULAN_LALU -> CurrencyFormatter.getLastMonthRange()
+            PeriodeFilter.RENTANG_TANGGAL -> state.customStartMillis to state.customEndMillis
+        }
+    }
+
     fun exportCsv(context: Context) {
         val state = uiState.value
         if (state.isKaryawanMode) {
@@ -697,16 +711,18 @@ class HistoriViewModel(private val repository: PosRepository) : ViewModel() {
                 pengeluaranList = monthPengeluaran
             )
 
+            val activeRange = resolvePeriodRange(state)
             val result = PdfReportGenerator.exportAndShareReport(
                 context = context,
                 pengaturan = state.pengaturanToko,
-                periodLabel = state.periodDisplayLabel,
+                periodLabel = PdfReportGenerator.formatPeriodRangeLabel(activeRange.first, activeRange.second),
                 summary = state.summary,
                 productProfits = state.labaPerProduk,
                 transaksiList = state.transaksiList,
                 pengeluaranList = state.pengeluaranList,
                 wasteList = state.wasteList,
-                monthlyRecap = monthlyRecap
+                monthlyRecap = monthlyRecap,
+                periodRange = activeRange
             )
             result.onSuccess {
                 feedbackMessage.value = "Laporan PDF berhasil dibuat dan siap dibagikan."
