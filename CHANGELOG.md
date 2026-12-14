@@ -1,3 +1,7 @@
+## v1.0.38 (2026-12-14)
+
+- Fitur baru: Menambahkan cash rounding dan printer configuration features
+
 ## v1.0.37 (2026-12-14)
 
 - Fitur baru: Menambahkan category mendukung untuk raw materials
