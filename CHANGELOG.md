@@ -1,3 +1,7 @@
+## v1.0.37 (2026-12-14)
+
+- Fitur baru: Menambahkan category mendukung untuk raw materials
+
 ## v1.0.36 (2026-12-06)
 
 - Fitur baru: Enhance profit statistics dan report generation
