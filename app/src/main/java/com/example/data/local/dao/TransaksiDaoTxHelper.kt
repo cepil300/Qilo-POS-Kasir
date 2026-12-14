@@ -8,6 +8,7 @@ import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.effectiveQris
 import com.example.data.local.entity.effectiveTunai
+import com.example.util.CashRoundingHelper
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -29,7 +30,9 @@ internal data class CheckoutParams(
     val nominalTunaiSplitInput: Long,
     val activeShiftDeviceId: String = "",
     val nomorStrukOverride: String? = null,
-    val keteranganDiskon: String = ""
+    val keteranganDiskon: String = "",
+    val cashRoundingStep: Int = 0,
+    val cashRoundingMode: String = "NEAREST"
 )
 
 private class CheckoutStockSnapshot(
@@ -432,7 +435,14 @@ internal object TransaksiDaoTxHelper {
         val cleanPajakPersen = params.pajakPersen.coerceIn(0.0, 100.0)
         val serviceChargeRupiah = ((setelahDiskon * cleanServicePersen) / 100.0).roundToLong()
         val pajakRupiah = (((setelahDiskon + serviceChargeRupiah) * cleanPajakPersen) / 100.0).roundToLong()
-        val totalBayar = (setelahDiskon + serviceChargeRupiah + pajakRupiah).coerceAtLeast(0L)
+        val totalSebelumPembulatan = (setelahDiskon + serviceChargeRupiah + pajakRupiah).coerceAtLeast(0L)
+        val rounding = CashRoundingHelper.calculate(
+            rawTotal = totalSebelumPembulatan,
+            metodePembayaran = params.metodePembayaran,
+            step = params.cashRoundingStep,
+            modeCode = params.cashRoundingMode
+        )
+        val totalBayar = rounding.roundedTotal
 
         val payment = calculatePaymentBreakdown(
             metodePembayaran = params.metodePembayaran,
@@ -475,6 +485,7 @@ internal object TransaksiDaoTxHelper {
             serviceChargeRupiah = serviceChargeRupiah,
             nominalTunai = payment.nominalTunai,
             nominalQris = payment.nominalQris,
+            pembulatanRupiah = rounding.pembulatanRupiah,
             keteranganDiskon = cleanKeteranganDiskon
         )
 

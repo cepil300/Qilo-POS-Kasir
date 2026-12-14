@@ -60,6 +60,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -114,10 +115,17 @@ import com.example.ui.viewmodel.BerandaActivityType
 import com.example.ui.viewmodel.BerandaUiState
 import com.example.ui.viewmodel.BerandaViewModel
 import com.example.ui.viewmodel.FinancialSummary
+import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
+import com.example.util.PdfZReportGenerator
 import com.example.util.QiloImageCache
+import com.example.util.ZReportData
 import com.example.util.rememberCachedResourcePainter
 import com.example.util.rememberIsOnline
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val WEB_DASHBOARD_URL = "https://dashboard.qilopos.web.id/"
 
@@ -135,6 +143,7 @@ fun BerandaScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val openWebDashboard: () -> Unit = {
         try {
@@ -154,13 +163,70 @@ fun BerandaScreen(
     var showBukaShiftDialog by rememberSaveable { mutableStateOf(false) }
     var showTutupShiftDialog by rememberSaveable { mutableStateOf(false) }
     var tutupShiftReview by remember { mutableStateOf<TutupShiftReviewSnapshot?>(null) }
+    var zReportForPrinterPicker by remember { mutableStateOf<ZReportData?>(null) }
     var showShiftHistorySheet by rememberSaveable { mutableStateOf(false) }
     var showPenjualanMenuSheet by rememberSaveable { mutableStateOf(false) }
+
+    val handlePrintZReportThermal: (ZReportData) -> Unit = { report ->
+        val defaultAddress = uiState.pengaturanToko.defaultPrinterAddress.trim()
+        if (defaultAddress.isNotBlank() && BluetoothPrinterHelper.hasBluetoothPermission(context)) {
+            scope.launch {
+                val printResult = withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(6_000L) {
+                        BluetoothPrinterHelper.getPairedPrinters(context)
+                            .getOrNull()
+                            ?.firstOrNull { it.address.equals(defaultAddress, ignoreCase = true) }
+                            ?.let { printer ->
+                                BluetoothPrinterHelper.printZReport58mm(
+                                    context = context,
+                                    printer = printer,
+                                    report = report,
+                                    pengaturan = uiState.pengaturanToko
+                                )
+                            }
+                    }
+                }
+                if (printResult?.isSuccess == true) {
+                    Toast.makeText(
+                        context,
+                        "Z-Report berhasil dicetak ke printer default.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    zReportForPrinterPicker = report
+                }
+            }
+        } else {
+            zReportForPrinterPicker = report
+        }
+    }
+
+    val handleExportZReportPdf: (ZReportData) -> Unit = { report ->
+        PdfZReportGenerator.exportAndShareZReportPdf(
+            context = context,
+            report = report,
+            pengaturan = uiState.pengaturanToko
+        ).onFailure { err ->
+            Toast.makeText(
+                context,
+                err.message ?: "Gagal mengekspor Z-Report PDF.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     LaunchedEffect(uiState.feedbackMessage) {
         if (!uiState.feedbackMessage.isNullOrBlank()) {
             viewModel.clearFeedback()
         }
+    }
+
+    LaunchedEffect(uiState.pendingZReportShift) {
+        val closedShift = uiState.pendingZReportShift ?: return@LaunchedEffect
+        tutupShiftReview = closedShift.toTutupShiftReviewSnapshot(
+            useModalAwal = uiState.pengaturanToko.shiftUseModalAwal
+        )
+        viewModel.consumePendingZReport()
     }
 
     LaunchedEffect(triggerBukaShift) {
@@ -458,21 +524,6 @@ fun BerandaScreen(
             useModalAwal = uiState.pengaturanToko.shiftUseModalAwal,
             onDismiss = { showTutupShiftDialog = false },
             onConfirm = { uangFisik, catatan ->
-                if (uiState.isKaryawanMode) {
-                    val active = uiState.shiftSummary.activeShift
-                    tutupShiftReview = TutupShiftReviewSnapshot(
-                        namaKasir = active?.namaKasir ?: activeRoleLabel,
-                        waktuBuka = active?.waktuBuka ?: System.currentTimeMillis(),
-                        modalAwal = uiState.shiftSummary.modalAwal,
-                        penjualanTunai = uiState.shiftSummary.penjualanTunai,
-                        penjualanQris = uiState.shiftSummary.penjualanQris,
-                        kasKecilCash = uiState.shiftSummary.kasKecilCash,
-                        uangDiharapkan = uiState.shiftSummary.uangDiharapkan,
-                        uangFisikAktual = uangFisik,
-                        catatan = catatan.trim(),
-                        useModalAwal = uiState.pengaturanToko.shiftUseModalAwal
-                    )
-                }
                 viewModel.tutupShift(uangFisik, catatan)
                 showTutupShiftDialog = false
             }
@@ -482,7 +533,9 @@ fun BerandaScreen(
     tutupShiftReview?.let { review ->
         TutupShiftResultDialog(
             snapshot = review,
-            onDismiss = { tutupShiftReview = null }
+            onDismiss = { tutupShiftReview = null },
+            onPrintThermalClick = handlePrintZReportThermal,
+            onExportPdfClick = handleExportZReportPdf
         )
     }
 
@@ -495,7 +548,17 @@ fun BerandaScreen(
         }
         ShiftHistorySheet(
             shifts = allShifts,
-            onDismiss = { showShiftHistorySheet = false }
+            onDismiss = { showShiftHistorySheet = false },
+            onPrintZReport = handlePrintZReportThermal,
+            onExportZReportPdf = handleExportZReportPdf
+        )
+    }
+
+    zReportForPrinterPicker?.let { zReport ->
+        BluetoothPrinterPickerDialog(
+            zReport = zReport,
+            pengaturanToko = uiState.pengaturanToko,
+            onDismiss = { zReportForPrinterPicker = null }
         )
     }
 

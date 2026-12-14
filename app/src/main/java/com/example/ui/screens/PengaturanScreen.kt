@@ -71,6 +71,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
@@ -129,6 +130,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -205,9 +207,12 @@ import com.example.ui.viewmodel.PengaturanViewModel
 import com.example.util.AppUpdateCoordinator
 import com.example.util.BackupFileInfo
 import com.example.util.BluetoothPrinterHelper
+import com.example.util.CashRoundingHelper
+import com.example.util.CashRoundingMode
 import com.example.util.CurrencyFormatter
 import com.example.util.DatabaseBackupHelper
 import com.example.util.PairedPrinterDevice
+import com.example.util.ThermalPrintTarget
 import com.example.util.QiloImageCache
 import com.example.util.QrisDynamicGenerator
 import com.example.util.rememberCachedResourcePainter
@@ -1395,9 +1400,22 @@ private fun PortraitSettingsOverview(
             "Pemilik: ${p.resolvedNamaPemilik()} • PIN Pemilik belum dibuat"
         }
         PengaturanPage.MODE_SHIFT -> if (p.shiftUseModalAwal) "Menggunakan modal awal" else "Tanpa modal awal"
-        PengaturanPage.PEMBAYARAN_PAJAK -> "QRIS • Pajak ${formatPercentDisplay(p.pajakPersen)}% • Service ${formatPercentDisplay(p.serviceChargePersen)}%"
+        PengaturanPage.PEMBAYARAN_PAJAK -> buildString {
+            append("QRIS • Pajak ${formatPercentDisplay(p.pajakPersen)}% • Service ${formatPercentDisplay(p.serviceChargePersen)}%")
+            if (p.cashRoundingStep > 0) {
+                append(" • Bulat Rp ${p.cashRoundingStep}")
+            }
+        }
         PengaturanPage.STRUK -> "Logo, header, footer & live preview"
-        PengaturanPage.PERANGKAT -> p.defaultPrinterName.ifBlank { "Pilih printer thermal 58mm" }
+        PengaturanPage.PERANGKAT -> when {
+            p.defaultPrinterName.isNotBlank() && p.kitchenPrinterName.isNotBlank() ->
+                "Kasir: ${p.defaultPrinterName} • Dapur: ${p.kitchenPrinterName}"
+            p.defaultPrinterName.isNotBlank() ->
+                "Kasir: ${p.defaultPrinterName}"
+            p.kitchenPrinterName.isNotBlank() ->
+                "Dapur: ${p.kitchenPrinterName}"
+            else -> "Pilih printer kasir & dapur (58mm)"
+        }
         PengaturanPage.NOTIFIKASI -> if (p.notifStokMenipis) "Peringatan stok menipis aktif" else "Nonaktif"
         PengaturanPage.RIWAYAT_BACKUP -> "${uiState.backupFiles.size} file backup lokal"
         PengaturanPage.RESTORE_DATA -> "Pulihkan database dari file .db"
@@ -4826,6 +4844,7 @@ internal fun StrukSettingsPanel(
     )
     var hasBtPermission by remember { mutableStateOf(BluetoothPrinterHelper.hasBluetoothPermission(context)) }
     var showPrinterPicker by rememberSaveable { mutableStateOf(false) }
+    var previewMode by rememberSaveable { mutableStateOf(ThermalPrintTarget.CUSTOMER_RECEIPT) }
 
     val sampleTransaksi = remember {
         val now = System.currentTimeMillis()
@@ -4843,7 +4862,9 @@ internal fun StrukSettingsPanel(
                 metodePembayaran = "Tunai",
                 uangDiterima = 100000L,
                 kembalian = 47000L,
-                namaPelanggan = "Meja 03"
+                namaPelanggan = "Budi",
+                tipePesanan = "Dine-In",
+                nomorMeja = "03"
             ),
             details = listOf(
                 DetailTransaksi(
@@ -4878,13 +4899,23 @@ internal fun StrukSettingsPanel(
         )
     }
 
+    val sampleKitchenTicket = remember(sampleTransaksi) {
+        BluetoothPrinterHelper.buildKitchenTicketData(sampleTransaksi)
+    }
+
     val btPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
         val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
         hasBtPermission = granted
         if (granted) {
-            if (uiState.pengaturan.defaultPrinterAddress.isNotBlank()) {
+            if (previewMode == ThermalPrintTarget.KITCHEN_TICKET) {
+                if (BluetoothPrinterHelper.resolveKitchenPrinterAddress(uiState.pengaturan).isNotBlank()) {
+                    viewModel.testPrintKitchenPrinter(context)
+                } else {
+                    showPrinterPicker = true
+                }
+            } else if (uiState.pengaturan.defaultPrinterAddress.isNotBlank()) {
                 viewModel.testPrintDefaultPrinter(context)
             } else {
                 showPrinterPicker = true
@@ -4897,6 +4928,12 @@ internal fun StrukSettingsPanel(
     val onTestPrintClick: () -> Unit = {
         if (!BluetoothPrinterHelper.hasBluetoothPermission(context)) {
             btPermissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+        } else if (previewMode == ThermalPrintTarget.KITCHEN_TICKET) {
+            if (BluetoothPrinterHelper.resolveKitchenPrinterAddress(uiState.pengaturan).isNotBlank()) {
+                viewModel.testPrintKitchenPrinter(context)
+            } else {
+                showPrinterPicker = true
+            }
         } else if (uiState.pengaturan.defaultPrinterAddress.isNotBlank()) {
             viewModel.testPrintDefaultPrinter(context)
         } else {
@@ -4930,11 +4967,23 @@ internal fun StrukSettingsPanel(
                         )
                     }
                 )
-                ReceiptPreviewCard(
-                    transaksiWithDetails = sampleTransaksi,
-                    showIngredientsBreakdown = false,
-                    pengaturanToko = uiState.pengaturan
+                StrukPreviewModeToggle(
+                    selectedMode = previewMode,
+                    onSelectMode = { previewMode = it },
+                    isCompact = false
                 )
+                if (previewMode == ThermalPrintTarget.CUSTOMER_RECEIPT) {
+                    ReceiptPreviewCard(
+                        transaksiWithDetails = sampleTransaksi,
+                        showIngredientsBreakdown = false,
+                        pengaturanToko = uiState.pengaturan
+                    )
+                } else {
+                    KitchenTicketPreviewCard(
+                        ticket = sampleKitchenTicket,
+                        pengaturanToko = uiState.pengaturan
+                    )
+                }
             }
         }
     } else {
@@ -4978,16 +5027,28 @@ internal fun StrukSettingsPanel(
                         )
                     }
                 )
+                StrukPreviewModeToggle(
+                    selectedMode = previewMode,
+                    onSelectMode = { previewMode = it },
+                    isCompact = isCompact
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
                 ) {
-                    ReceiptPreviewCard(
-                        transaksiWithDetails = sampleTransaksi,
-                        showIngredientsBreakdown = false,
-                        pengaturanToko = uiState.pengaturan
-                    )
+                    if (previewMode == ThermalPrintTarget.CUSTOMER_RECEIPT) {
+                        ReceiptPreviewCard(
+                            transaksiWithDetails = sampleTransaksi,
+                            showIngredientsBreakdown = false,
+                            pengaturanToko = uiState.pengaturan
+                        )
+                    } else {
+                        KitchenTicketPreviewCard(
+                            ticket = sampleKitchenTicket,
+                            pengaturanToko = uiState.pengaturan
+                        )
+                    }
                 }
             }
         }
@@ -4997,8 +5058,58 @@ internal fun StrukSettingsPanel(
         BluetoothPrinterPickerDialog(
             transaksiWithDetails = sampleTransaksi,
             pengaturanToko = uiState.pengaturan,
+            initialTarget = previewMode,
             onDismiss = { showPrinterPicker = false }
         )
+    }
+}
+
+@Composable
+private fun StrukPreviewModeToggle(
+    selectedMode: ThermalPrintTarget,
+    onSelectMode: (ThermalPrintTarget) -> Unit,
+    isCompact: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        val items = listOf(
+            ThermalPrintTarget.CUSTOMER_RECEIPT to "Struk Pelanggan" to "preview_mode_customer",
+            ThermalPrintTarget.KITCHEN_TICKET to "Tiket Dapur / Barista" to "preview_mode_kitchen"
+        )
+        items.forEach { (pair, tag) ->
+            val (mode, label) = pair
+            val selected = selectedMode == mode
+            Surface(
+                color = if (selected) SageGreenContainer else SubtleGrayBg,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (selected) SageGreen else MaterialTheme.colorScheme.outlineVariant
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = if (isCompact) 34.dp else 40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelectMode(mode) }
+                    .testTag(tag)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) SageGreen else TextSecondaryMocha,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -5054,6 +5165,145 @@ private fun StrukFormContent(
     val isCompact = isWide
     val logoBitmap = remember(p.logoPath) {
         decodeLogoImageBitmapSafely(p.logoPath)
+    }
+
+    QiloElevatedCard(compact = isCompact) {
+        QiloCardHeader(
+            icon = Icons.Outlined.Print,
+            title = "Otomatisasi & Salinan Cetak",
+            subtitle = "Kontrol cetak otomatis thermal 58mm & tiket dapur/barista",
+            compact = isCompact
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isCompact) 42.dp else 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Auto-Print Struk Pelanggan",
+                    fontSize = if (isCompact) 13.sp else 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EspressoDark
+                )
+                Text(
+                    text = "Cetak otomatis saat pembayaran selesai (matikan untuk hemat kertas)",
+                    fontSize = if (isCompact) 11.sp else 12.sp,
+                    color = TextSecondaryMocha
+                )
+            }
+            Switch(
+                checked = p.autoPrintStruk,
+                onCheckedChange = viewModel::onAutoPrintStrukChange,
+                colors = SwitchDefaults.colors(checkedTrackColor = SageGreen),
+                modifier = Modifier.testTag("toggle_auto_print_struk_switch")
+            )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isCompact) 42.dp else 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Jumlah Salinan Struk",
+                    fontSize = if (isCompact) 13.sp else 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EspressoDark
+                )
+                Text(
+                    text = "Jumlah lembar struk pelanggan per cetak (1–5 salinan)",
+                    fontSize = if (isCompact) 11.sp else 12.sp,
+                    color = TextSecondaryMocha
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val safeCopies = p.jumlahSalinanStruk.coerceIn(1, 5)
+                OutlinedButton(
+                    onClick = { viewModel.onJumlahSalinanStrukChange(safeCopies - 1) },
+                    enabled = safeCopies > 1,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(if (isCompact) 34.dp else 40.dp)
+                        .testTag("copy_count_decrease_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Remove,
+                        contentDescription = "Kurangi salinan struk",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Text(
+                    text = "${safeCopies}x",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = if (isCompact) 13.sp else 14.sp,
+                    color = EspressoDark,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .testTag("copy_count_value_text")
+                )
+                OutlinedButton(
+                    onClick = { viewModel.onJumlahSalinanStrukChange(safeCopies + 1) },
+                    enabled = safeCopies < 5,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(0.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(if (isCompact) 34.dp else 40.dp)
+                        .testTag("copy_count_increase_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = "Tambah salinan struk",
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isCompact) 42.dp else 48.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Auto-Print Tiket Dapur / Barista",
+                    fontSize = if (isCompact) 13.sp else 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EspressoDark
+                )
+                Text(
+                    text = "Otomatis cetak tiket tanpa harga saat Hold Order atau Bayar",
+                    fontSize = if (isCompact) 11.sp else 12.sp,
+                    color = TextSecondaryMocha
+                )
+            }
+            Switch(
+                checked = p.autoPrintTiketDapur,
+                onCheckedChange = viewModel::onAutoPrintTiketDapurChange,
+                colors = SwitchDefaults.colors(checkedTrackColor = SageGreen),
+                modifier = Modifier.testTag("toggle_auto_print_kitchen_switch")
+            )
+        }
     }
 
     QiloElevatedCard(compact = isCompact) {
@@ -5283,7 +5533,7 @@ private fun formatPercentDisplay(value: Double): String {
 }
 
 @Composable
-private fun PembayaranPajakPanel(
+internal fun PembayaranPajakPanel(
     uiState: PengaturanUiState,
     viewModel: PengaturanViewModel,
     isPortrait: Boolean
@@ -5396,6 +5646,16 @@ private fun PembayaranPajakPanel(
                 )
             }
 
+            val activeStep = CashRoundingHelper.normalizeStep(p.cashRoundingStep)
+            val activeMode = CashRoundingMode.fromCode(p.cashRoundingMode)
+            val sampleRoundingInput = 23_450L
+            val sampleRoundingResult = CashRoundingHelper.calculate(
+                rawTotal = sampleRoundingInput,
+                metodePembayaran = "Tunai",
+                step = activeStep,
+                modeCode = activeMode.code
+            )
+
             Surface(
                 color = SubtleGrayBg,
                 shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
@@ -5446,6 +5706,111 @@ private fun PembayaranPajakPanel(
                             fontWeight = FontWeight.Bold,
                             color = EmeraldPrimary
                         )
+                    }
+                    if (activeStep > 0) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(vertical = 2.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("rounding_simulation_row"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Contoh Tunai Rp 23.450",
+                                fontSize = if (isCompact) 11.sp else 12.sp,
+                                color = InkMuted
+                            )
+                            Text(
+                                text = "${CurrencyFormatter.formatRupiah(sampleRoundingResult.roundedTotal)} (${CashRoundingHelper.formatSignedRupiah(sampleRoundingResult.pembulatanRupiah)})",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = if (isCompact) 11.sp else 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldDeep
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
+                Text(
+                    text = "Pembulatan Tunai Otomatis",
+                    fontSize = if (isCompact) 12.5.sp else 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = EspressoDark
+                )
+                Text(
+                    text = "Berlaku khusus pembayaran Tunai agar tidak perlu kembalian receh. QRIS dan split tetap memakai nominal persis.",
+                    fontSize = if (isCompact) 11.sp else 12.sp,
+                    color = TextSecondaryMocha
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CashRoundingHelper.AVAILABLE_STEPS.forEach { stepOption ->
+                        val isSelected = activeStep == stepOption
+                        val label = if (stepOption == 0) "Nonaktif" else "Rp $stepOption"
+                        Surface(
+                            onClick = { viewModel.onCashRoundingStepChange(stepOption) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) MintContainer else SubtleGrayBg,
+                            border = BorderStroke(
+                                1.dp,
+                                if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(if (isCompact) 36.dp else 44.dp)
+                                .testTag("rounding_step_$stepOption")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = label,
+                                    fontSize = if (isCompact) 11.5.sp else 12.5.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isSelected) EmeraldDeep else InkDark,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (activeStep > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CashRoundingMode.entries.forEach { modeOption ->
+                            val isSelected = activeMode == modeOption
+                            Surface(
+                                onClick = { viewModel.onCashRoundingModeChange(modeOption.code) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isSelected) MintContainer else SubtleGrayBg,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(if (isCompact) 34.dp else 42.dp)
+                                    .testTag("rounding_mode_${modeOption.code}")
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = modeOption.label,
+                                        fontSize = if (isCompact) 11.sp else 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSelected) EmeraldDeep else InkDark,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -5672,20 +6037,29 @@ private fun PembayaranPajakPanel(
     }
 }
 
+private enum class PrinterRoleSlot(val label: String) {
+    CASHIER("Printer Kasir"),
+    KITCHEN("Printer Bar/Dapur")
+}
+
 @Composable
-private fun DevicePrinterPanel(
+internal fun DevicePrinterPanel(
     uiState: PengaturanUiState,
     viewModel: PengaturanViewModel,
-    isPortrait: Boolean
+    isPortrait: Boolean,
+    initialPairedPrinters: List<PairedPrinterDevice> = emptyList(),
+    initialShowPrinterList: Boolean = false
 ) {
     val context = LocalContext.current
     val p = uiState.pengaturan
     val isCompact = !isPortrait
 
     var hasBtPermission by remember { mutableStateOf(BluetoothPrinterHelper.hasBluetoothPermission(context)) }
-    var pairedPrinters by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
+    var pairedPrinters by remember { mutableStateOf(initialPairedPrinters) }
     var btStatusMessage by remember { mutableStateOf<String?>(null) }
-    var showPrinterList by rememberSaveable { mutableStateOf(false) }
+    var showPrinterList by rememberSaveable { mutableStateOf(initialShowPrinterList) }
+    var activeRoleSlot by rememberSaveable { mutableStateOf(PrinterRoleSlot.CASHIER) }
+    var pendingTestSlot by rememberSaveable { mutableStateOf<PrinterRoleSlot?>(null) }
 
     fun loadPairedPrinters() {
         BluetoothPrinterHelper.getPairedPrinters(context)
@@ -5708,26 +6082,77 @@ private fun DevicePrinterPanel(
         val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
         hasBtPermission = granted
         if (granted) {
-            loadPairedPrinters()
+            when (pendingTestSlot) {
+                PrinterRoleSlot.CASHIER -> viewModel.testPrintDefaultPrinter(context)
+                PrinterRoleSlot.KITCHEN -> viewModel.testPrintKitchenPrinter(context)
+                null -> loadPairedPrinters()
+            }
         } else {
             btStatusMessage = "Izin Bluetooth ditolak. Aktifkan izin perangkat terdekat di Pengaturan."
         }
+        pendingTestSlot = null
     }
 
     @Composable
-    fun ActivePrinterCard(modifier: Modifier = Modifier) {
-        QiloElevatedCard(modifier = modifier, compact = isCompact) {
-            QiloCardHeader(
-                icon = Icons.Outlined.Print,
-                title = "Printer Thermal Bluetooth Default (58mm)",
-                subtitle = "PERANGKAT AKTIF",
-                compact = isCompact
-            )
+    fun PrinterSlotSection(
+        roleTitle: String,
+        roleHint: String,
+        printerName: String,
+        printerAddress: String,
+        emptyNameText: String,
+        emptyAddressText: String,
+        isSelectedForAssign: Boolean,
+        isTesting: Boolean,
+        canTestPrint: Boolean,
+        selectButtonTag: String,
+        testButtonTag: String,
+        clearButtonTag: String,
+        onClear: () -> Unit,
+        onSelect: () -> Unit,
+        onTestPrint: () -> Unit
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 8.dp else 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = roleTitle,
+                        fontSize = if (isCompact) 13.sp else 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = EspressoDark
+                    )
+                    Text(
+                        text = roleHint,
+                        fontSize = if (isCompact) 11.sp else 12.sp,
+                        color = TextSecondaryMocha
+                    )
+                }
+                if (isSelectedForAssign && showPrinterList) {
+                    Surface(
+                        color = SageGreenContainer,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Text(
+                            text = "Sedang dipilih",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = SageGreen,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
 
             Surface(
                 color = SubtleGrayBg,
                 shape = RoundedCornerShape(if (isCompact) 10.dp else 14.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = BorderStroke(
+                    1.dp,
+                    if (isSelectedForAssign && showPrinterList) SageGreen else MaterialTheme.colorScheme.outlineVariant
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -5737,22 +6162,25 @@ private fun DevicePrinterPanel(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (p.defaultPrinterName.isNotBlank()) p.defaultPrinterName else "Belum ada data perangkat aktif",
+                            text = printerName.ifBlank { emptyNameText },
                             fontSize = if (isCompact) 12.5.sp else 14.sp,
                             fontWeight = FontWeight.Bold,
                             color = EspressoDark
                         )
                         Text(
-                            text = if (p.defaultPrinterAddress.isNotBlank()) p.defaultPrinterAddress else "Ketuk Pilih Printer untuk menyambungkan perangkat ter-pairing",
-                            fontFamily = if (p.defaultPrinterAddress.isNotBlank()) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
+                            text = printerAddress.ifBlank { emptyAddressText },
+                            fontFamily = if (printerAddress.isNotBlank()) JetBrainsMonoFamily else MaterialTheme.typography.bodySmall.fontFamily,
                             fontSize = if (isCompact) 11.sp else 12.sp,
                             color = TextSecondaryMocha
                         )
                     }
-                    if (p.defaultPrinterAddress.isNotBlank()) {
+                    if (printerAddress.isNotBlank()) {
                         TextButton(
-                            onClick = viewModel::clearDefaultPrinter,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            onClick = onClear,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag(clearButtonTag)
                         ) {
                             Text("Hapus", color = TerracottaRed, fontSize = if (isCompact) 11.5.sp else 13.sp)
                         }
@@ -5765,19 +6193,13 @@ private fun DevicePrinterPanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = {
-                        if (!hasBtPermission) {
-                            permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
-                        } else {
-                            loadPairedPrinters()
-                        }
-                    },
+                    onClick = onSelect,
                     shape = RoundedCornerShape(if (isCompact) 9.dp else 14.dp),
                     contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 16.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(if (isCompact) 36.dp else 48.dp)
-                        .testTag("select_default_printer_button")
+                        .height(if (isCompact) 38.dp else 48.dp)
+                        .testTag(selectButtonTag)
                 ) {
                     Icon(
                         Icons.Filled.Bluetooth,
@@ -5789,23 +6211,17 @@ private fun DevicePrinterPanel(
                 }
 
                 Button(
-                    onClick = {
-                        if (!hasBtPermission) {
-                            permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
-                        } else {
-                            viewModel.testPrintDefaultPrinter(context)
-                        }
-                    },
-                    enabled = p.defaultPrinterAddress.isNotBlank() && !uiState.isTestingPrint,
+                    onClick = onTestPrint,
+                    enabled = canTestPrint && !isTesting,
                     shape = RoundedCornerShape(if (isCompact) 9.dp else 14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
                     contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 16.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(if (isCompact) 36.dp else 48.dp)
-                        .testTag("test_print_button")
+                        .height(if (isCompact) 38.dp else 48.dp)
+                        .testTag(testButtonTag)
                 ) {
-                    if (uiState.isTestingPrint) {
+                    if (isTesting) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(if (isCompact) 15.dp else 18.dp),
                             color = Color.White,
@@ -5826,18 +6242,138 @@ private fun DevicePrinterPanel(
     }
 
     @Composable
+    fun ActivePrinterCard(modifier: Modifier = Modifier) {
+        QiloElevatedCard(modifier = modifier, compact = isCompact) {
+            QiloCardHeader(
+                icon = Icons.Outlined.Print,
+                title = "Printer Thermal Bluetooth (58mm)",
+                subtitle = "ATUR PRINTER KASIR & BAR / DAPUR",
+                compact = isCompact
+            )
+
+            PrinterSlotSection(
+                roleTitle = "Printer Kasir (Struk & Z-Report)",
+                roleHint = "Untuk struk pelanggan, Z-Report, dan cadangan tiket dapur",
+                printerName = p.defaultPrinterName,
+                printerAddress = p.defaultPrinterAddress,
+                emptyNameText = "Belum ada Printer Kasir aktif",
+                emptyAddressText = "Ketuk Pilih Printer untuk menyambungkan printer kasir",
+                isSelectedForAssign = activeRoleSlot == PrinterRoleSlot.CASHIER,
+                isTesting = uiState.isTestingPrint,
+                canTestPrint = p.defaultPrinterAddress.isNotBlank(),
+                selectButtonTag = "select_default_printer_button",
+                testButtonTag = "test_print_button",
+                clearButtonTag = "clear_default_printer_button",
+                onClear = viewModel::clearDefaultPrinter,
+                onSelect = {
+                    activeRoleSlot = PrinterRoleSlot.CASHIER
+                    if (!hasBtPermission) {
+                        pendingTestSlot = null
+                        permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+                    } else {
+                        loadPairedPrinters()
+                    }
+                },
+                onTestPrint = {
+                    if (!hasBtPermission) {
+                        pendingTestSlot = PrinterRoleSlot.CASHIER
+                        permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+                    } else {
+                        viewModel.testPrintDefaultPrinter(context)
+                    }
+                }
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            PrinterSlotSection(
+                roleTitle = "Printer Bar / Dapur (Tiket Pesanan)",
+                roleHint = "Khusus tiket barista/dapur (tanpa harga) saat Hold atau Bayar",
+                printerName = p.kitchenPrinterName,
+                printerAddress = p.kitchenPrinterAddress,
+                emptyNameText = if (p.defaultPrinterAddress.isNotBlank()) {
+                    "Mengikuti Printer Kasir (${p.defaultPrinterName.ifBlank { p.defaultPrinterAddress }})"
+                } else {
+                    "Belum ada Printer Bar/Dapur terpisah"
+                },
+                emptyAddressText = "Opsional — pilih jika punya printer khusus di meja bar/dapur",
+                isSelectedForAssign = activeRoleSlot == PrinterRoleSlot.KITCHEN,
+                isTesting = uiState.isTestingKitchenPrint,
+                canTestPrint = BluetoothPrinterHelper.resolveKitchenPrinterAddress(p).isNotBlank(),
+                selectButtonTag = "select_kitchen_printer_button",
+                testButtonTag = "test_print_kitchen_button",
+                clearButtonTag = "clear_kitchen_printer_button",
+                onClear = viewModel::clearKitchenPrinter,
+                onSelect = {
+                    activeRoleSlot = PrinterRoleSlot.KITCHEN
+                    if (!hasBtPermission) {
+                        pendingTestSlot = null
+                        permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+                    } else {
+                        loadPairedPrinters()
+                    }
+                },
+                onTestPrint = {
+                    if (!hasBtPermission) {
+                        pendingTestSlot = PrinterRoleSlot.KITCHEN
+                        permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+                    } else {
+                        viewModel.testPrintKitchenPrinter(context)
+                    }
+                }
+            )
+        }
+    }
+
+    @Composable
     fun PairedPrintersListCard(modifier: Modifier = Modifier) {
         QiloElevatedCard(modifier = modifier, compact = isCompact) {
             QiloCardHeader(
                 icon = Icons.Filled.Bluetooth,
                 title = "Perangkat Bluetooth Ter-Pairing",
-                subtitle = "Ketuk salah satu printer untuk menjadikannya default",
+                subtitle = "Tetapkan printer untuk ${activeRoleSlot.label}",
                 compact = isCompact
             )
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PrinterRoleSlot.entries.forEach { slot ->
+                    val isSlotActive = activeRoleSlot == slot
+                    Surface(
+                        color = if (isSlotActive) SageGreen else SubtleGrayBg,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSlotActive) SageGreen else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { activeRoleSlot = slot }
+                            .testTag(if (slot == PrinterRoleSlot.CASHIER) "assign_slot_cashier" else "assign_slot_kitchen")
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = slot.label,
+                                fontSize = if (isCompact) 11.5.sp else 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSlotActive) Color.White else EspressoDark,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
             if (!showPrinterList) {
                 Text(
-                    text = "Tekan tombol \"Pilih Printer\" untuk memindai daftar perangkat Bluetooth yang sudah di-pairing pada tablet/HP ini.",
+                    text = "Tekan tombol \"Pilih Printer\" pada Printer Kasir atau Printer Bar/Dapur untuk memindai perangkat Bluetooth ter-pairing.",
                     color = InkMuted,
                     fontSize = if (isCompact) 11.5.sp else 13.sp
                 )
@@ -5851,21 +6387,34 @@ private fun DevicePrinterPanel(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp)) {
                     pairedPrinters.forEach { device ->
-                        val isSelected = device.address == p.defaultPrinterAddress
+                        val isCashier = p.defaultPrinterAddress.isNotBlank() &&
+                            device.address.equals(p.defaultPrinterAddress, ignoreCase = true)
+                        val isKitchen = p.kitchenPrinterAddress.isNotBlank() &&
+                            device.address.equals(p.kitchenPrinterAddress, ignoreCase = true)
+                        val isSelectedForActiveSlot = when (activeRoleSlot) {
+                            PrinterRoleSlot.CASHIER -> isCashier
+                            PrinterRoleSlot.KITCHEN -> isKitchen
+                        }
                         Surface(
-                            color = if (isSelected) SageGreenContainer else SubtleGrayBg,
+                            color = if (isSelectedForActiveSlot) SageGreenContainer else SubtleGrayBg,
                             shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                             border = BorderStroke(
                                 1.dp,
-                                if (isSelected) SageGreen else MaterialTheme.colorScheme.outlineVariant
+                                if (isSelectedForActiveSlot) SageGreen else MaterialTheme.colorScheme.outlineVariant
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { viewModel.setDefaultPrinter(device) }
+                                .clickable {
+                                    when (activeRoleSlot) {
+                                        PrinterRoleSlot.CASHIER -> viewModel.setDefaultPrinter(device)
+                                        PrinterRoleSlot.KITCHEN -> viewModel.setKitchenPrinter(device)
+                                    }
+                                }
+                                .testTag("paired_printer_${device.address}")
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .heightIn(min = if (isCompact) 42.dp else 52.dp)
+                                    .heightIn(min = if (isCompact) 44.dp else 54.dp)
                                     .padding(horizontal = 10.dp, vertical = if (isCompact) 6.dp else 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
@@ -5884,13 +6433,46 @@ private fun DevicePrinterPanel(
                                         color = TextSecondaryMocha
                                     )
                                 }
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Filled.CheckCircle,
-                                        contentDescription = "Terpilih",
-                                        tint = SageGreen,
-                                        modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
-                                    )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (isCashier) {
+                                        Surface(
+                                            color = SageGreen.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(50)
+                                        ) {
+                                            Text(
+                                                text = "Kasir",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = SageGreen,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (isKitchen) {
+                                        Surface(
+                                            color = CaramelContainer,
+                                            shape = RoundedCornerShape(50)
+                                        ) {
+                                            Text(
+                                                text = "Bar/Dapur",
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = EspressoDark,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    if (isSelectedForActiveSlot) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CheckCircle,
+                                            contentDescription = "Terpilih",
+                                            tint = SageGreen,
+                                            modifier = Modifier.size(if (isCompact) 18.dp else 22.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

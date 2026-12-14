@@ -47,12 +47,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.entity.HoldOrder
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PotonganBahanItem
 import com.example.data.local.entity.Transaksi
@@ -96,10 +99,14 @@ import com.example.ui.theme.TerracottaRed
 import com.example.ui.theme.TextSecondaryMocha
 import com.example.ui.theme.WarmCreamSurface
 import com.example.util.BluetoothPrinterHelper
+import com.example.util.CashRoundingHelper
 import com.example.util.CurrencyFormatter
+import com.example.util.KitchenTicketData
 import com.example.util.PairedPrinterDevice
 import com.example.util.PdfReceiptGenerator
 import com.example.util.QiloImageCache
+import com.example.util.ThermalPrintTarget
+import com.example.util.ZReportData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -354,6 +361,13 @@ fun ReceiptPreviewCard(
                     label = "Pajak (${formatReceiptPercent(t.pajakPersen)}%)",
                     value = CurrencyFormatter.formatRupiah(t.pajakRupiah),
                     testTag = "receipt_money_pajak"
+                )
+            }
+            if (t.pembulatanRupiah != 0L) {
+                ReceiptMoneyRow(
+                    label = "Pembulatan Tunai",
+                    value = CashRoundingHelper.formatSignedRupiah(t.pembulatanRupiah),
+                    testTag = "receipt_money_pembulatan"
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
@@ -676,31 +690,186 @@ private fun formatReceiptPercent(value: Double): String {
 }
 
 @Composable
+fun KitchenTicketPreviewCard(
+    ticket: KitchenTicketData,
+    pengaturanToko: PengaturanToko = PengaturanToko(),
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("kitchen_ticket_preview_card"),
+        colors = CardDefaults.cardColors(containerColor = ReceiptPaperWhite),
+        border = BorderStroke(1.dp, ReceiptDividerColor),
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "TIKET DAPUR / BARISTA",
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.SansSerif),
+                    color = ReceiptInkBlack,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = pengaturanToko.namaToko.ifBlank { "Qilo" },
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                    color = ReceiptInkBlack,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    color = ReceiptBadgeSurface,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = if (ticket.isVoid) "*** TRANSAKSI VOID ***" else ticket.statusLabel,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp
+                        ),
+                        color = ReceiptInkBlack,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = ReceiptDividerColor)
+            Spacer(modifier = Modifier.height(6.dp))
+
+            if (ticket.nomorMeja.isNotBlank()) {
+                Surface(
+                    color = ReceiptBadgeSurface,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "MEJA : ${ticket.nomorMeja}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = FontFamily.SansSerif,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = ReceiptInkBlack,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            KitchenTicketMetaLine("Order", ticket.orderNumber)
+            KitchenTicketMetaLine("Tipe", ticket.tipePesanan.ifBlank { "Dine-In" })
+            if (ticket.namaPelanggan.isNotBlank()) {
+                KitchenTicketMetaLine("Pemesan", ticket.namaPelanggan)
+            }
+            KitchenTicketMetaLine("Waktu", CurrencyFormatter.formatDateTime(ticket.timestampMillis))
+            KitchenTicketMetaLine("Kasir", ticket.namaKasir.ifBlank { "Pemilik" })
+
+            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = ReceiptDividerColor)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            ticket.items.forEach { item ->
+                Text(
+                    text = "${item.qty}x ${item.namaMenu}",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = ReceiptInkBlack
+                )
+                if (item.addOnsSummary.isNotBlank()) {
+                    Text(
+                        text = "   + ${item.addOnsSummary}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                        color = ReceiptInkBlack
+                    )
+                }
+                if (item.catatan.isNotBlank()) {
+                    Text(
+                        text = "   * Catatan: ${item.catatan}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                        fontWeight = FontWeight.Medium,
+                        color = ReceiptInkBlack
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+
+            HorizontalDivider(color = ReceiptDividerColor)
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = "Total Item: ${ticket.items.sumOf { it.qty }} item",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = ReceiptInkBlack
+            )
+        }
+    }
+}
+
+@Composable
+private fun KitchenTicketMetaLine(label: String, value: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+            color = ReceiptInkBlack,
+            modifier = Modifier.width(64.dp)
+        )
+        Text(
+            text = ": $value",
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+            fontWeight = FontWeight.Medium,
+            color = ReceiptInkBlack,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
 fun ReceiptSuccessDialog(
     transaksiWithDetails: TransaksiWithDetails,
     pengaturanToko: PengaturanToko = PengaturanToko(),
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var showPrinterPicker by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var showPrinterPicker by rememberSaveable { mutableStateOf(false) }
+    var printerPickerTarget by rememberSaveable { mutableStateOf(ThermalPrintTarget.CUSTOMER_RECEIPT) }
 
-    LaunchedEffect(transaksiWithDetails.transaksi.id, pengaturanToko.defaultPrinterAddress) {
-        val targetAddress = pengaturanToko.defaultPrinterAddress.trim()
-        if (targetAddress.isBlank()) return@LaunchedEffect
+    LaunchedEffect(
+        transaksiWithDetails.transaksi.id,
+        pengaturanToko.defaultPrinterAddress,
+        pengaturanToko.kitchenPrinterAddress,
+        pengaturanToko.autoPrintStruk,
+        pengaturanToko.autoPrintTiketDapur,
+        pengaturanToko.jumlahSalinanStruk
+    ) {
+        val route = BluetoothPrinterHelper.planAutoCheckoutPrintRoute(pengaturanToko)
+        if (!route.hasAnyJob) return@LaunchedEffect
         if (!BluetoothPrinterHelper.hasBluetoothPermission(context)) return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            withTimeoutOrNull(6_000L) {
-                BluetoothPrinterHelper.getPairedPrinters(context)
-                    .getOrNull()
-                    ?.firstOrNull { it.address.equals(targetAddress, ignoreCase = true) }
-                    ?.let { printer ->
-                        BluetoothPrinterHelper.printReceipt58mm(
-                            context = context,
-                            printer = printer,
-                            transaksiWithDetails = transaksiWithDetails,
-                            pengaturan = pengaturanToko
-                        )
-                    }
+            withTimeoutOrNull(10_000L) {
+                BluetoothPrinterHelper.printAutoCheckoutSplit58mm(
+                    context = context,
+                    transaksiWithDetails = transaksiWithDetails,
+                    pengaturan = pengaturanToko
+                )
             }
         }
     }
@@ -776,7 +945,7 @@ fun ReceiptSuccessDialog(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
@@ -792,43 +961,73 @@ fun ReceiptSuccessDialog(
                                 ).show()
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .testTag("share_receipt_button")
                     ) {
-                        Icon(Icons.Filled.PictureAsPdf, contentDescription = "Bagikan Struk PDF", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Bagikan Struk", maxLines = 1)
+                        Icon(Icons.Filled.PictureAsPdf, contentDescription = "Bagikan Struk PDF", modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Bagikan PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
 
-                    Button(
-                        onClick = { showPrinterPicker = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    OutlinedButton(
+                        onClick = {
+                            printerPickerTarget = ThermalPrintTarget.KITCHEN_TICKET
+                            showPrinterPicker = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
-                            .testTag("print_bluetooth_button")
+                            .testTag("print_kitchen_ticket_button")
                     ) {
-                        Icon(Icons.Filled.Print, contentDescription = "Cetak Thermal", modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Cetak 58mm", maxLines = 1)
+                        Icon(Icons.Filled.Print, contentDescription = "Cetak Tiket Dapur", modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Tiket Dapur", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Button(
-                    onClick = onDismiss,
-                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("close_receipt_dialog_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Selesai / Transaksi Baru")
+                    val safeCopies = pengaturanToko.jumlahSalinanStruk.coerceIn(1, 5)
+                    Button(
+                        onClick = {
+                            printerPickerTarget = ThermalPrintTarget.CUSTOMER_RECEIPT
+                            showPrinterPicker = true
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CaramelAccent),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("print_bluetooth_button")
+                    ) {
+                        Icon(Icons.Filled.Print, contentDescription = "Cetak Thermal", modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (safeCopies > 1) "Cetak (${safeCopies}x)" else "Cetak 58mm",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("close_receipt_dialog_button")
+                    ) {
+                        Text("Selesai", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }
@@ -839,6 +1038,7 @@ fun ReceiptSuccessDialog(
         BluetoothPrinterPickerDialog(
             transaksiWithDetails = transaksiWithDetails,
             pengaturanToko = pengaturanToko,
+            initialTarget = printerPickerTarget,
             onDismiss = { showPrinterPicker = false }
         )
     }
@@ -846,8 +1046,15 @@ fun ReceiptSuccessDialog(
 
 @Composable
 fun BluetoothPrinterPickerDialog(
-    transaksiWithDetails: TransaksiWithDetails,
+    transaksiWithDetails: TransaksiWithDetails? = null,
+    holdOrder: HoldOrder? = null,
+    zReport: ZReportData? = null,
     pengaturanToko: PengaturanToko = PengaturanToko(),
+    initialTarget: ThermalPrintTarget = if (holdOrder != null) {
+        ThermalPrintTarget.KITCHEN_TICKET
+    } else {
+        ThermalPrintTarget.CUSTOMER_RECEIPT
+    },
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -858,10 +1065,40 @@ fun BluetoothPrinterPickerDialog(
     var statusText by remember { mutableStateOf<String?>(null) }
     var isPrinting by remember { mutableStateOf(false) }
 
+    val isZReportOnly = zReport != null && transaksiWithDetails == null && holdOrder == null
+    val isHoldOnly = holdOrder != null && transaksiWithDetails == null && zReport == null
+    var selectedTarget by rememberSaveable(holdOrder?.id, transaksiWithDetails?.transaksi?.id, initialTarget) {
+        mutableStateOf(if (isHoldOnly) ThermalPrintTarget.KITCHEN_TICKET else initialTarget)
+    }
+    var selectedCopies by rememberSaveable(pengaturanToko.jumlahSalinanStruk) {
+        mutableStateOf(pengaturanToko.jumlahSalinanStruk.coerceIn(1, 5))
+    }
+
+    val preferredAddress = remember(
+        isZReportOnly,
+        selectedTarget,
+        pengaturanToko.defaultPrinterAddress,
+        pengaturanToko.kitchenPrinterAddress
+    ) {
+        if (isZReportOnly) {
+            BluetoothPrinterHelper.resolveCashierPrinterAddress(pengaturanToko)
+        } else {
+            BluetoothPrinterHelper.preferredPrinterAddressFor(selectedTarget, pengaturanToko)
+        }
+    }
+
+    val sortedPrinters = remember(printers, preferredAddress) {
+        if (preferredAddress.isBlank()) {
+            printers
+        } else {
+            printers.sortedByDescending { it.address.equals(preferredAddress, ignoreCase = true) }
+        }
+    }
+
     fun loadDevices(ctx: Context) {
         BluetoothPrinterHelper.getPairedPrinters(ctx)
             .onSuccess { list ->
-                printers = list.sortedByDescending { it.address == pengaturanToko.defaultPrinterAddress }
+                printers = list
                 statusText = if (list.isEmpty()) {
                     "Belum ada printer Bluetooth yang ter-pairing di Pengaturan Android."
                 } else null
@@ -894,15 +1131,174 @@ fun BluetoothPrinterPickerDialog(
         properties = QiloDialogProperties,
         modifier = Modifier.qiloDialogBounds(QiloResponsiveTokens.DialogStandardMaxWidth),
         icon = { Icon(Icons.Filled.Bluetooth, contentDescription = "Printer Bluetooth") },
-        title = { Text("Pilih Printer Thermal 58mm") },
+        title = {
+            Text(
+                when {
+                    isZReportOnly -> "Cetak Z-Report Tutup Shift"
+                    selectedTarget == ThermalPrintTarget.KITCHEN_TICKET -> "Cetak Tiket Dapur / Barista"
+                    else -> "Pilih Printer Thermal 58mm"
+                }
+            )
+        },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (transaksiWithDetails != null && !isHoldOnly && !isZReportOnly) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            color = if (selectedTarget == ThermalPrintTarget.CUSTOMER_RECEIPT) {
+                                SageGreen
+                            } else {
+                                WarmCreamSurface
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selectedTarget == ThermalPrintTarget.CUSTOMER_RECEIPT) SageGreen else OutlineWarm
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !isPrinting) {
+                                    selectedTarget = ThermalPrintTarget.CUSTOMER_RECEIPT
+                                }
+                                .testTag("printer_target_customer")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                                Text(
+                                    text = "Struk Pelanggan",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selectedTarget == ThermalPrintTarget.CUSTOMER_RECEIPT) Color.White else EspressoDark,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Surface(
+                            color = if (selectedTarget == ThermalPrintTarget.KITCHEN_TICKET) {
+                                SageGreen
+                            } else {
+                                WarmCreamSurface
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (selectedTarget == ThermalPrintTarget.KITCHEN_TICKET) SageGreen else OutlineWarm
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 42.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !isPrinting) {
+                                    selectedTarget = ThermalPrintTarget.KITCHEN_TICKET
+                                }
+                                .testTag("printer_target_kitchen")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)) {
+                                Text(
+                                    text = "Tiket Dapur",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selectedTarget == ThermalPrintTarget.KITCHEN_TICKET) Color.White else EspressoDark,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+
+                    if (selectedTarget == ThermalPrintTarget.CUSTOMER_RECEIPT) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Jumlah Salinan",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EspressoDark
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { if (selectedCopies > 1) selectedCopies -= 1 },
+                                    enabled = !isPrinting && selectedCopies > 1,
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(34.dp)
+                                        .testTag("picker_copies_minus")
+                                ) {
+                                    Text("-", fontWeight = FontWeight.Bold)
+                                }
+                                Text(
+                                    text = "${selectedCopies}x",
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EspressoDark,
+                                    modifier = Modifier.testTag("picker_copies_value")
+                                )
+                                OutlinedButton(
+                                    onClick = { if (selectedCopies < 5) selectedCopies += 1 },
+                                    enabled = !isPrinting && selectedCopies < 5,
+                                    contentPadding = PaddingValues(0.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .size(34.dp)
+                                        .testTag("picker_copies_plus")
+                                ) {
+                                    Text("+", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                } else if (holdOrder != null) {
+                    Surface(
+                        color = CaramelContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val mejaSuffix = if (holdOrder.nomorMeja.isNotBlank()) " • Meja ${holdOrder.nomorMeja}" else ""
+                        Text(
+                            text = "Tiket Dapur (Tanpa Harga) • ${holdOrder.namaPelangganAtauMeja}$mejaSuffix",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EspressoDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                } else if (zReport != null) {
+                    Surface(
+                        color = CaramelContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("printer_picker_zreport_banner")
+                    ) {
+                        Text(
+                            text = "Z-Report Tutup Shift • Kasir ${zReport.namaKasir} • ${zReport.jumlahTransaksi} trx",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = EspressoDark,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
                 if (!hasPermission) {
                     Text(
                         text = "Aplikasi memerlukan izin Bluetooth untuk terhubung ke printer thermal 58mm.",
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    Spacer(modifier = Modifier.height(12.dp))
                     Button(
                         onClick = {
                             permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
@@ -922,7 +1318,13 @@ fun BluetoothPrinterPickerDialog(
                         ) {
                             CircularProgressIndicator(modifier = Modifier.size(24.dp))
                             Spacer(modifier = Modifier.width(12.dp))
-                            Text("Mengirim data struk ESC/POS...")
+                            Text(
+                                when {
+                                    isZReportOnly -> "Mencetak Z-Report 58mm..."
+                                    selectedTarget == ThermalPrintTarget.KITCHEN_TICKET -> "Mencetak Tiket Dapur ESC/POS..."
+                                    else -> "Mengirim ${selectedCopies}x salinan ESC/POS..."
+                                }
+                            )
                         }
                     } else if (statusText != null && printers.isEmpty()) {
                         Column(
@@ -949,12 +1351,23 @@ fun BluetoothPrinterPickerDialog(
                                 text = statusText.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TerracottaRed,
-                                modifier = Modifier.padding(bottom = 8.dp)
+                                modifier = Modifier.padding(bottom = 4.dp)
                             )
                         }
                         LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
-                            items(printers, key = { it.address }) { device ->
-                                val isDefault = device.address == pengaturanToko.defaultPrinterAddress
+                            items(sortedPrinters, key = { it.address }) { device ->
+                                val isCashierDefault = pengaturanToko.defaultPrinterAddress.isNotBlank() &&
+                                    device.address.equals(pengaturanToko.defaultPrinterAddress.trim(), ignoreCase = true)
+                                val isKitchenAssigned = pengaturanToko.kitchenPrinterAddress.isNotBlank() &&
+                                    device.address.equals(pengaturanToko.kitchenPrinterAddress.trim(), ignoreCase = true)
+                                val isPreferredForTarget = preferredAddress.isNotBlank() &&
+                                    device.address.equals(preferredAddress, ignoreCase = true)
+                                val badgeText = when {
+                                    isCashierDefault && isKitchenAssigned -> "Kasir & Dapur"
+                                    isCashierDefault -> "Kasir"
+                                    isKitchenAssigned -> "Bar/Dapur"
+                                    else -> null
+                                }
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -963,21 +1376,51 @@ fun BluetoothPrinterPickerDialog(
                                             isPrinting = true
                                             statusText = null
                                             scope.launch {
-                                                val res = BluetoothPrinterHelper.printReceipt58mm(
-                                                    context = context,
-                                                    printer = device,
-                                                    transaksiWithDetails = transaksiWithDetails,
-                                                    pengaturan = pengaturanToko
-                                                )
+                                                val res = when {
+                                                    zReport != null && isZReportOnly -> {
+                                                        BluetoothPrinterHelper.printZReport58mm(
+                                                            context = context,
+                                                            printer = device,
+                                                            report = zReport,
+                                                            pengaturan = pengaturanToko
+                                                        )
+                                                    }
+                                                    holdOrder != null -> {
+                                                        BluetoothPrinterHelper.printKitchenTicket58mm(
+                                                            context = context,
+                                                            printer = device,
+                                                            holdOrder = holdOrder,
+                                                            pengaturan = pengaturanToko
+                                                        )
+                                                    }
+                                                    transaksiWithDetails != null && selectedTarget == ThermalPrintTarget.KITCHEN_TICKET -> {
+                                                        BluetoothPrinterHelper.printKitchenTicket58mm(
+                                                            context = context,
+                                                            printer = device,
+                                                            transaksiWithDetails = transaksiWithDetails,
+                                                            pengaturan = pengaturanToko
+                                                        )
+                                                    }
+                                                    transaksiWithDetails != null -> {
+                                                        BluetoothPrinterHelper.printReceipt58mm(
+                                                            context = context,
+                                                            printer = device,
+                                                            transaksiWithDetails = transaksiWithDetails,
+                                                            pengaturan = pengaturanToko,
+                                                            copies = selectedCopies
+                                                        )
+                                                    }
+                                                    else -> Result.failure(IllegalStateException("Data cetak tidak tersedia."))
+                                                }
                                                 isPrinting = false
                                                 res.onSuccess {
-                                                    Toast
-                                                        .makeText(
-                                                            context,
-                                                            "Struk berhasil dicetak ke ${device.name}",
-                                                            Toast.LENGTH_SHORT
-                                                        )
-                                                        .show()
+                                                    val label = when {
+                                                        isZReportOnly -> "Z-Report berhasil dicetak ke ${device.name}"
+                                                        selectedTarget == ThermalPrintTarget.KITCHEN_TICKET ->
+                                                            "Tiket Dapur berhasil dicetak ke ${device.name}"
+                                                        else -> "Struk (${selectedCopies}x) berhasil dicetak ke ${device.name}"
+                                                    }
+                                                    Toast.makeText(context, label, Toast.LENGTH_SHORT).show()
                                                     onDismiss()
                                                 }.onFailure { e ->
                                                     statusText = e.message
@@ -985,8 +1428,8 @@ fun BluetoothPrinterPickerDialog(
                                             }
                                         },
                                     shape = MaterialTheme.shapes.small,
-                                    color = if (isDefault) CaramelContainer.copy(alpha = 0.5f) else WarmCreamSurface,
-                                    border = BorderStroke(1.dp, if (isDefault) CaramelAccent else OutlineWarm)
+                                    color = if (isPreferredForTarget) CaramelContainer.copy(alpha = 0.5f) else WarmCreamSurface,
+                                    border = BorderStroke(1.dp, if (isPreferredForTarget) CaramelAccent else OutlineWarm)
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(12.dp),
@@ -1011,13 +1454,13 @@ fun BluetoothPrinterPickerDialog(
                                                 color = TextSecondaryMocha
                                             )
                                         }
-                                        if (isDefault) {
+                                        if (badgeText != null) {
                                             Surface(
-                                                color = SageGreen,
+                                                color = if (isPreferredForTarget) SageGreen else TextSecondaryMocha,
                                                 shape = RoundedCornerShape(50)
                                             ) {
                                                 Text(
-                                                    text = "Default",
+                                                    text = badgeText,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = Color.White,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)

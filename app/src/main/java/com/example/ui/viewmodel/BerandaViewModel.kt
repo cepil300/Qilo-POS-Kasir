@@ -73,6 +73,7 @@ data class BerandaUiState(
     val menuPalingSeringDipesan: List<MenuSalesRankStat> = emptyList(),
     val menuPalingJarangDipesan: List<MenuSalesRankStat> = emptyList(),
     val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
+    val pendingZReportShift: ShiftKasir? = null,
     val aktivitasTerakhir: List<BerandaActivityItem> = emptyList(),
     val isSyncingCloud: Boolean = false,
     val feedbackMessage: String? = null
@@ -84,6 +85,7 @@ data class BerandaUiState(
 class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
 
     private val feedbackMessage = MutableStateFlow<String?>(null)
+    private val pendingZReportShift = MutableStateFlow<ShiftKasir?>(null)
     private val todayRange = CurrencyFormatter.getTodayRange()
 
     val uiState: StateFlow<BerandaUiState> = combine(
@@ -99,7 +101,8 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         repository.activeShift,
         repository.recentClosedShifts,
         feedbackMessage,
-        repository.isSyncingCloudFlow
+        repository.isSyncingCloudFlow,
+        pendingZReportShift
     ) { values ->
         val pengaturanToko = values[0] as PengaturanToko
         @Suppress("UNCHECKED_CAST")
@@ -123,6 +126,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         val closedShifts = values[10] as List<ShiftKasir>
         val feedback = values[11] as String?
         val isSyncingCloud = values[12] as Boolean
+        val pendingZReport = values[13] as ShiftKasir?
 
         val activeTransaksiToday = transaksiToday.filter { !it.transaksi.isVoid }
         val omzetTunai = activeTransaksiToday.sumOf { it.transaksi.effectiveTunai() }
@@ -306,6 +310,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
             menuPalingSeringDipesan = menuPalingSeringDipesan,
             menuPalingJarangDipesan = menuPalingJarangDipesan,
             shiftSummary = shiftSummary,
+            pendingZReportShift = pendingZReport,
             aktivitasTerakhir = aktivitasTerakhir,
             isSyncingCloud = isSyncingCloud,
             feedbackMessage = feedback
@@ -335,6 +340,7 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
         viewModelScope.launch {
             try {
                 val closed = repository.tutupShift(uangFisikAkhir, catatan)
+                pendingZReportShift.value = closed
                 val selisihText = when {
                     closed.selisih == 0L -> "Klop (Rp 0)"
                     closed.selisih > 0L -> "+${CurrencyFormatter.formatRupiah(closed.selisih)}"
@@ -345,6 +351,10 @@ class BerandaViewModel(private val repository: PosRepository) : ViewModel() {
                 feedbackMessage.value = e.message ?: "Gagal menutup shift kasir."
             }
         }
+    }
+
+    fun consumePendingZReport() {
+        pendingZReportShift.value = null
     }
 
     fun tambahPengeluaranKas(

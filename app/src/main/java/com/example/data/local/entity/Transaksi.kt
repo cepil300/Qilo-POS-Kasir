@@ -35,6 +35,7 @@ data class Transaksi(
     val serviceChargeRupiah: Long = 0L,
     val nominalTunai: Long = 0L,
     val nominalQris: Long = 0L,
+    val pembulatanRupiah: Long = 0L,
     val isVoid: Boolean = false,
     val alasanVoid: String = "",
     val waktuVoid: Long = 0L,

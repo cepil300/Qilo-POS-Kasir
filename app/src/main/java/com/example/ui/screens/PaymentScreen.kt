@@ -126,6 +126,7 @@ import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.OrderType
 import com.example.ui.viewmodel.PaymentMethod
+import com.example.util.CashRoundingHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.QiloImageCache
 import com.example.util.QrisDynamicGenerator
@@ -201,6 +202,9 @@ fun PaymentScreen(
         }
         if (uiState.pajakRupiah > 0L) {
             add("Pajak ${CurrencyFormatter.formatRupiah(uiState.pajakRupiah)}")
+        }
+        if (uiState.pembulatanRupiah != 0L) {
+            add("Pembulatan ${CashRoundingHelper.formatSignedRupiah(uiState.pembulatanRupiah)}")
         }
     }
 
@@ -1491,6 +1495,45 @@ private fun PaymentMethodAndCashControls(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (uiState.pembulatanRupiah != 0L) {
+                Surface(
+                    color = MintContainer.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(if (isCompact) 9.dp else 11.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("payment_cash_rounding_info")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (isCompact) 10.dp else 12.dp, vertical = if (isCompact) 7.dp else 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pembulatan Tunai (Rp ${uiState.cashRoundingStep} • ${uiState.cashRoundingMode.label})",
+                                fontSize = if (isCompact) 11.sp else 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = EmeraldDeep
+                            )
+                            Text(
+                                text = "Tagihan awal ${CurrencyFormatter.formatRupiah(uiState.totalSebelumPembulatan)}",
+                                fontSize = if (isCompact) 10.5.sp else 11.sp,
+                                color = InkMuted
+                            )
+                        }
+                        Text(
+                            text = CashRoundingHelper.formatSignedRupiah(uiState.pembulatanRupiah),
+                            fontFamily = JetBrainsMonoFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = if (isCompact) 12.sp else 13.5.sp,
+                            color = EmeraldDeep
+                        )
                     }
                 }
             }

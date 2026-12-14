@@ -987,6 +987,11 @@ class PosRepository(
             PengaturanToko(
                 defaultPrinterName = previousPengaturan.defaultPrinterName,
                 defaultPrinterAddress = previousPengaturan.defaultPrinterAddress,
+                kitchenPrinterName = previousPengaturan.kitchenPrinterName,
+                kitchenPrinterAddress = previousPengaturan.kitchenPrinterAddress,
+                autoPrintStruk = previousPengaturan.autoPrintStruk,
+                jumlahSalinanStruk = previousPengaturan.jumlahSalinanStruk,
+                autoPrintTiketDapur = previousPengaturan.autoPrintTiketDapur,
                 defaultKasirGrid = previousPengaturan.defaultKasirGrid,
                 notifStokMenipis = previousPengaturan.notifStokMenipis,
                 persenStokMenipis = previousPengaturan.persenStokMenipis,
@@ -1655,6 +1660,8 @@ class PosRepository(
         nominalTunaiSplitInput: Long = 0L,
         nomorStrukOverride: String? = null,
         keteranganDiskon: String = "",
+        cashRoundingStep: Int = 0,
+        cashRoundingMode: String = "NEAREST",
         onCloudSyncWarning: ((String) -> Unit)? = null
     ): TransaksiWithDetails {
         val holdToDelete = holdOrderId?.let { transaksiDao.getHoldOrderById(it) }
@@ -1687,7 +1694,9 @@ class PosRepository(
             nominalTunaiSplitInput = nominalTunaiSplitInput,
             activeShiftDeviceId = deviceId,
             nomorStrukOverride = nomorStrukOverride,
-            keteranganDiskon = keteranganDiskon
+            keteranganDiskon = keteranganDiskon,
+            cashRoundingStep = cashRoundingStep,
+            cashRoundingMode = cashRoundingMode
         )
         return pushAffectedStocksAndTransaksi(
             twd = twd,
@@ -2232,6 +2241,8 @@ class PosRepository(
         return id
     }
 
+    suspend fun getHoldOrderById(id: Long): HoldOrder? = transaksiDao.getHoldOrderById(id)
+
     suspend fun deleteHoldOrder(holdOrder: HoldOrder) {
         val pengaturan = getPengaturanOnce()
         if (isCloudLinkedUserId(pengaturan.userId)) {
@@ -2709,6 +2720,11 @@ class PosRepository(
                 tampilkanLogo = if (isRemoteNewer) remoteProfile.tampilkanLogo ?: initialPengaturan.tampilkanLogo else initialPengaturan.tampilkanLogo,
                 defaultPrinterName = if (isRemoteNewer) remoteProfile.defaultPrinterName ?: initialPengaturan.defaultPrinterName else initialPengaturan.defaultPrinterName,
                 defaultPrinterAddress = if (isRemoteNewer) remoteProfile.defaultPrinterAddress ?: initialPengaturan.defaultPrinterAddress else initialPengaturan.defaultPrinterAddress,
+                kitchenPrinterName = if (isRemoteNewer) remoteProfile.kitchenPrinterName ?: initialPengaturan.kitchenPrinterName else initialPengaturan.kitchenPrinterName,
+                kitchenPrinterAddress = if (isRemoteNewer) remoteProfile.kitchenPrinterAddress ?: initialPengaturan.kitchenPrinterAddress else initialPengaturan.kitchenPrinterAddress,
+                autoPrintStruk = if (isRemoteNewer) remoteProfile.autoPrintStruk ?: initialPengaturan.autoPrintStruk else initialPengaturan.autoPrintStruk,
+                jumlahSalinanStruk = if (isRemoteNewer) (remoteProfile.jumlahSalinanStruk ?: initialPengaturan.jumlahSalinanStruk).coerceIn(1, 5) else initialPengaturan.jumlahSalinanStruk.coerceIn(1, 5),
+                autoPrintTiketDapur = if (isRemoteNewer) remoteProfile.autoPrintTiketDapur ?: initialPengaturan.autoPrintTiketDapur else initialPengaturan.autoPrintTiketDapur,
                 defaultKasirGrid = if (isRemoteNewer) remoteProfile.defaultKasirGrid ?: initialPengaturan.defaultKasirGrid else initialPengaturan.defaultKasirGrid,
                 notifStokMenipis = if (isRemoteNewer) remoteProfile.notifStokMenipis ?: initialPengaturan.notifStokMenipis else initialPengaturan.notifStokMenipis,
                 persenStokMenipis = if (isRemoteNewer) (remoteProfile.persenStokMenipis ?: initialPengaturan.persenStokMenipis).coerceIn(1, 99) else initialPengaturan.persenStokMenipis,
@@ -2720,6 +2736,8 @@ class PosRepository(
                 qrisStaticPayload = resolvedQrisPayload,
                 pajakPersen = if (isRemoteNewer) (remoteProfile.pajakPersen ?: initialPengaturan.pajakPersen).coerceIn(0.0, 100.0) else initialPengaturan.pajakPersen,
                 serviceChargePersen = if (isRemoteNewer) (remoteProfile.serviceChargePersen ?: initialPengaturan.serviceChargePersen).coerceIn(0.0, 100.0) else initialPengaturan.serviceChargePersen,
+                cashRoundingStep = if (isRemoteNewer) com.example.util.CashRoundingHelper.normalizeStep(remoteProfile.cashRoundingStep ?: initialPengaturan.cashRoundingStep) else initialPengaturan.cashRoundingStep,
+                cashRoundingMode = if (isRemoteNewer) com.example.util.CashRoundingMode.fromCode(remoteProfile.cashRoundingMode ?: initialPengaturan.cashRoundingMode).code else initialPengaturan.cashRoundingMode,
                 shiftUseModalAwal = if (isRemoteNewer) remoteProfile.shiftUseModalAwal ?: initialPengaturan.shiftUseModalAwal else initialPengaturan.shiftUseModalAwal,
                 autoSyncEnabled = if (isRemoteNewer) remoteProfile.autoSyncEnabled ?: initialPengaturan.autoSyncEnabled else initialPengaturan.autoSyncEnabled,
                 backupFolderUri = if (isRemoteNewer) remoteProfile.backupFolderUri ?: initialPengaturan.backupFolderUri else initialPengaturan.backupFolderUri,
@@ -4144,6 +4162,7 @@ class PosRepository(
                     serviceChargeRupiah = remote.serviceChargeRupiah,
                     nominalTunai = remote.nominalTunai,
                     nominalQris = remote.nominalQris,
+                    pembulatanRupiah = remote.pembulatanRupiah,
                     isVoid = remote.isVoid,
                     alasanVoid = remote.alasanVoid,
                     waktuVoid = remote.waktuVoid,
@@ -4324,6 +4343,11 @@ class PosRepository(
                         tampilkanLogo = remoteProfile.tampilkanLogo ?: current.tampilkanLogo,
                         defaultPrinterName = remoteProfile.defaultPrinterName ?: current.defaultPrinterName,
                         defaultPrinterAddress = remoteProfile.defaultPrinterAddress ?: current.defaultPrinterAddress,
+                        kitchenPrinterName = remoteProfile.kitchenPrinterName ?: current.kitchenPrinterName,
+                        kitchenPrinterAddress = remoteProfile.kitchenPrinterAddress ?: current.kitchenPrinterAddress,
+                        autoPrintStruk = remoteProfile.autoPrintStruk ?: current.autoPrintStruk,
+                        jumlahSalinanStruk = (remoteProfile.jumlahSalinanStruk ?: current.jumlahSalinanStruk).coerceIn(1, 5),
+                        autoPrintTiketDapur = remoteProfile.autoPrintTiketDapur ?: current.autoPrintTiketDapur,
                         defaultKasirGrid = remoteProfile.defaultKasirGrid ?: current.defaultKasirGrid,
                         notifStokMenipis = remoteProfile.notifStokMenipis ?: current.notifStokMenipis,
                         persenStokMenipis = (remoteProfile.persenStokMenipis ?: current.persenStokMenipis).coerceIn(1, 99),
@@ -4335,6 +4359,8 @@ class PosRepository(
                         qrisStaticPayload = resolvedQrisPayload,
                         pajakPersen = (remoteProfile.pajakPersen ?: current.pajakPersen).coerceIn(0.0, 100.0),
                         serviceChargePersen = (remoteProfile.serviceChargePersen ?: current.serviceChargePersen).coerceIn(0.0, 100.0),
+                        cashRoundingStep = com.example.util.CashRoundingHelper.normalizeStep(remoteProfile.cashRoundingStep ?: current.cashRoundingStep),
+                        cashRoundingMode = com.example.util.CashRoundingMode.fromCode(remoteProfile.cashRoundingMode ?: current.cashRoundingMode).code,
                         shiftUseModalAwal = remoteProfile.shiftUseModalAwal ?: current.shiftUseModalAwal,
                         autoSyncEnabled = remoteProfile.autoSyncEnabled ?: current.autoSyncEnabled,
                         backupFolderUri = remoteProfile.backupFolderUri ?: current.backupFolderUri,

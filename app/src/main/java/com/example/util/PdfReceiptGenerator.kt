@@ -152,6 +152,7 @@ object PdfReceiptGenerator {
         }
         if (t.serviceChargeRupiah > 0L) y += 15f
         if (t.pajakRupiah > 0L) y += 15f
+        if (t.pembulatanRupiah != 0L) y += 15f
         y += 20f // TOTAL
         if (t.nominalTunai > 0L && t.nominalQris > 0L) {
             y += 30f // Tunai + QRIS split
@@ -371,6 +372,14 @@ object PdfReceiptGenerator {
                 canvas,
                 "Pajak (${formatPct(t.pajakPersen)}%)",
                 CurrencyFormatter.formatRupiah(t.pajakRupiah),
+                y
+            )
+        }
+        if (t.pembulatanRupiah != 0L) {
+            y += drawKeyValueRow(
+                canvas,
+                "Pembulatan Tunai",
+                CashRoundingHelper.formatSignedRupiah(t.pembulatanRupiah),
                 y
             )
         }

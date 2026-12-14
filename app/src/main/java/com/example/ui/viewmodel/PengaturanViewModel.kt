@@ -19,6 +19,8 @@ import com.example.data.repository.PosRepository
 import com.example.util.AppUpdateCoordinator
 import com.example.util.BackupFileInfo
 import com.example.util.BluetoothPrinterHelper
+import com.example.util.CashRoundingHelper
+import com.example.util.CashRoundingMode
 import com.example.util.DatabaseBackupHelper
 import com.example.util.PairedPrinterDevice
 import com.example.util.QrisDynamicGenerator
@@ -73,6 +75,7 @@ data class PengaturanUiState(
     val isSavingLogo: Boolean = false,
     val isSavingQris: Boolean = false,
     val isTestingPrint: Boolean = false,
+    val isTestingKitchenPrint: Boolean = false,
     val isBackingUp: Boolean = false,
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
@@ -98,6 +101,7 @@ private data class PengaturanDraft(
     val isSavingLogo: Boolean = false,
     val isSavingQris: Boolean = false,
     val isTestingPrint: Boolean = false,
+    val isTestingKitchenPrint: Boolean = false,
     val isBackingUp: Boolean = false,
     val isRestoring: Boolean = false,
     val isResetting: Boolean = false,
@@ -158,6 +162,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             isSavingLogo = draft.isSavingLogo,
             isSavingQris = draft.isSavingQris,
             isTestingPrint = draft.isTestingPrint,
+            isTestingKitchenPrint = draft.isTestingKitchenPrint,
             isBackingUp = draft.isBackingUp,
             isRestoring = draft.isRestoring,
             isResetting = draft.isResetting,
@@ -910,6 +915,9 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun onHeaderTambahanChange(value: String) = updatePengaturanField({ it.copy(headerTambahan = value) })
     fun onFooterStrukChange(value: String) = updatePengaturanField({ it.copy(footerStruk = value) })
     fun onTampilkanLogoChange(show: Boolean) = updatePengaturanField({ it.copy(tampilkanLogo = show) }, saveImmediately = true)
+    fun onAutoPrintStrukChange(enabled: Boolean) = updatePengaturanField({ it.copy(autoPrintStruk = enabled) }, saveImmediately = true)
+    fun onJumlahSalinanStrukChange(copies: Int) = updatePengaturanField({ it.copy(jumlahSalinanStruk = copies.coerceIn(1, 5)) }, saveImmediately = true)
+    fun onAutoPrintTiketDapurChange(enabled: Boolean) = updatePengaturanField({ it.copy(autoPrintTiketDapur = enabled) }, saveImmediately = true)
     fun onDefaultKasirGridChange(isGrid: Boolean) = updatePengaturanField({ it.copy(defaultKasirGrid = isGrid) }, saveImmediately = true)
     fun onNotifStokMenipisChange(enabled: Boolean) = updatePengaturanField({ it.copy(notifStokMenipis = enabled) }, saveImmediately = true)
     fun onShiftUseModalAwalChange(enabled: Boolean) = updatePengaturanField({ it.copy(shiftUseModalAwal = enabled) }, saveImmediately = true)
@@ -918,6 +926,14 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun onAccentThemeChange(accentTheme: String) = updatePengaturanField({ it.copy(accentTheme = accentTheme) }, saveImmediately = true)
     fun onPajakPersenChange(persen: Double) = updatePengaturanField({ it.copy(pajakPersen = persen.coerceIn(0.0, 100.0)) })
     fun onServiceChargePersenChange(persen: Double) = updatePengaturanField({ it.copy(serviceChargePersen = persen.coerceIn(0.0, 100.0)) })
+    fun onCashRoundingStepChange(step: Int) = updatePengaturanField(
+        { it.copy(cashRoundingStep = CashRoundingHelper.normalizeStep(step)) },
+        saveImmediately = true
+    )
+    fun onCashRoundingModeChange(mode: String) = updatePengaturanField(
+        { it.copy(cashRoundingMode = CashRoundingMode.fromCode(mode).code) },
+        saveImmediately = true
+    )
 
     fun saveStrukSettingsNow() {
         autoSaveJob?.cancel()
@@ -1323,7 +1339,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             draftState.update {
                 it.copy(
                     editedPengaturan = null,
-                    feedbackMessage = "Printer default diatur ke ${printer.name}."
+                    feedbackMessage = "Printer Kasir default diatur ke ${printer.name}."
                 )
             }
         }
@@ -1340,7 +1356,41 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
             draftState.update {
                 it.copy(
                     editedPengaturan = null,
-                    feedbackMessage = "Printer default dihapus."
+                    feedbackMessage = "Printer Kasir default dihapus."
+                )
+            }
+        }
+    }
+
+    fun setKitchenPrinter(printer: PairedPrinterDevice) {
+        viewModelScope.launch {
+            val updated = uiState.value.pengaturan.copy(
+                kitchenPrinterName = printer.name,
+                kitchenPrinterAddress = printer.address
+            )
+            autoSaveJob?.cancel()
+            repository.saveUserPengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    feedbackMessage = "Printer Bar/Dapur diatur ke ${printer.name}."
+                )
+            }
+        }
+    }
+
+    fun clearKitchenPrinter() {
+        viewModelScope.launch {
+            val updated = uiState.value.pengaturan.copy(
+                kitchenPrinterName = "",
+                kitchenPrinterAddress = ""
+            )
+            autoSaveJob?.cancel()
+            repository.saveUserPengaturan(updated)
+            draftState.update {
+                it.copy(
+                    editedPengaturan = null,
+                    feedbackMessage = "Printer Bar/Dapur dihapus. Tiket dapur akan mengikuti Printer Kasir."
                 )
             }
         }
@@ -1349,7 +1399,7 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
     fun testPrintDefaultPrinter(context: Context) {
         val current = uiState.value.pengaturan
         if (current.defaultPrinterAddress.isBlank()) {
-            draftState.update { it.copy(feedbackMessage = "Pilih printer Bluetooth default terlebih dahulu.") }
+            draftState.update { it.copy(feedbackMessage = "Pilih Printer Kasir default terlebih dahulu.") }
             return
         }
         viewModelScope.launch {
@@ -1380,6 +1430,53 @@ class PengaturanViewModel(private val repository: PosRepository) : ViewModel() {
                         feedbackMessage = printRes.fold(
                             onSuccess = { "Test print berhasil dikirim ke ${target.name}." },
                             onFailure = { e -> e.message ?: "Test print gagal." }
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun testPrintKitchenPrinter(context: Context) {
+        val current = uiState.value.pengaturan
+        val targetAddress = BluetoothPrinterHelper.resolveKitchenPrinterAddress(current)
+        if (targetAddress.isBlank()) {
+            draftState.update { it.copy(feedbackMessage = "Pilih Printer Bar/Dapur atau Printer Kasir terlebih dahulu.") }
+            return
+        }
+        val targetName = if (current.kitchenPrinterAddress.isNotBlank()) {
+            current.kitchenPrinterName.ifBlank { "Printer Bar/Dapur" }
+        } else {
+            current.defaultPrinterName.ifBlank { "Printer Kasir" }
+        }
+        viewModelScope.launch {
+            draftState.update { it.copy(isTestingKitchenPrint = true) }
+            val pairedResult = BluetoothPrinterHelper.getPairedPrinters(context)
+            pairedResult.onFailure { err ->
+                draftState.update {
+                    it.copy(
+                        isTestingKitchenPrint = false,
+                        feedbackMessage = err.message ?: "Gagal mengakses Bluetooth."
+                    )
+                }
+            }.onSuccess { devices ->
+                val target = devices.find { it.address.equals(targetAddress, ignoreCase = true) }
+                if (target == null) {
+                    draftState.update {
+                        it.copy(
+                            isTestingKitchenPrint = false,
+                            feedbackMessage = "Printer '$targetName' tidak ditemukan di daftar perangkat ter-pairing."
+                        )
+                    }
+                    return@onSuccess
+                }
+                val printRes = BluetoothPrinterHelper.printKitchenTestPage(context, target, current)
+                draftState.update {
+                    it.copy(
+                        isTestingKitchenPrint = false,
+                        feedbackMessage = printRes.fold(
+                            onSuccess = { "Test print tiket dapur berhasil dikirim ke ${target.name}." },
+                            onFailure = { e -> e.message ?: "Test print printer dapur gagal." }
                         )
                     )
                 }

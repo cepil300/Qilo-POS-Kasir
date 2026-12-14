@@ -17,6 +17,9 @@ import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.hasOwnerPin
 import com.example.data.local.entity.resolvedNamaPemilik
 import com.example.data.repository.PosRepository
+import com.example.util.CashRoundingHelper
+import com.example.util.CashRoundingMode
+import com.example.util.CashRoundingResult
 import com.example.util.CurrencyFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -109,6 +112,7 @@ data class KasirUiState(
     val isPaymentScreenOpen: Boolean = false,
     val isProcessingCheckout: Boolean = false,
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
+    val pendingHoldKitchenTicket: HoldOrder? = null,
     val pengaturanToko: PengaturanToko = PengaturanToko(),
     val shiftSummary: ShiftLiveSummary = ShiftLiveSummary(),
     val isHoldListDialogOpen: Boolean = false,
@@ -143,8 +147,28 @@ data class KasirUiState(
     val pajakRupiah: Long
         get() = (((setelahDiskon + serviceChargeRupiah) * pajakPersen) / 100.0).roundToLong()
 
-    val totalBayar: Long
+    val cashRoundingStep: Int
+        get() = CashRoundingHelper.normalizeStep(pengaturanToko.cashRoundingStep)
+
+    val cashRoundingMode: CashRoundingMode
+        get() = CashRoundingMode.fromCode(pengaturanToko.cashRoundingMode)
+
+    val totalSebelumPembulatan: Long
         get() = (setelahDiskon + serviceChargeRupiah + pajakRupiah).coerceAtLeast(0L)
+
+    val cashRoundingResult: CashRoundingResult
+        get() = CashRoundingHelper.calculate(
+            rawTotal = totalSebelumPembulatan,
+            metodePembayaran = metodePembayaran.label,
+            step = cashRoundingStep,
+            modeCode = cashRoundingMode.code
+        )
+
+    val pembulatanRupiah: Long
+        get() = cashRoundingResult.pembulatanRupiah
+
+    val totalBayar: Long
+        get() = cashRoundingResult.roundedTotal
 
     val nominalTunaiSplitParsed: Long
         get() = nominalTunaiSplitInput.filter { it.isDigit() }.toLongOrNull() ?: 0L
@@ -215,6 +239,7 @@ private data class KasirDraftState(
     val isPaymentScreenOpen: Boolean = false,
     val isProcessingCheckout: Boolean = false,
     val lastCompletedTransaksi: TransaksiWithDetails? = null,
+    val pendingHoldKitchenTicket: HoldOrder? = null,
     val isHoldListDialogOpen: Boolean = false,
     val holdResumeOutOfStockItems: List<String> = emptyList(),
     val isSyncingCloud: Boolean = false,
@@ -353,6 +378,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             isPaymentScreenOpen = draft.isPaymentScreenOpen,
             isProcessingCheckout = draft.isProcessingCheckout,
             lastCompletedTransaksi = draft.lastCompletedTransaksi,
+            pendingHoldKitchenTicket = draft.pendingHoldKitchenTicket,
             pengaturanToko = pengaturanToko,
             shiftSummary = shiftSummary,
             isHoldListDialogOpen = draft.isHoldListDialogOpen,
@@ -784,7 +810,10 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
         }
     }
 
-    fun holdCurrentOrder(namaPelangganAtauMeja: String) {
+    fun holdCurrentOrder(
+        namaPelangganAtauMeja: String,
+        printKitchenTicketNow: Boolean = false
+    ) {
         val state = uiState.value
         if (state.cartItems.isEmpty()) return
         val label = namaPelangganAtauMeja.trim().ifBlank { "Meja / Pelanggan" }
@@ -813,7 +842,7 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
             tipeDiskon = state.tipeDiskon.name,
             nilaiDiskon = state.nilaiDiskonParsed,
             keteranganDiskon = if (state.diskonRupiah > 0L) state.keteranganDiskonInput.trim() else "",
-            totalEstimasi = state.totalBayar,
+            totalEstimasi = state.totalSebelumPembulatan,
             tipePesanan = state.tipePesanan.label,
             nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else ""
         )
@@ -825,7 +854,9 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     repository.deleteHoldOrder(it)
                 }
             }
-            repository.insertHoldOrder(holdOrder)
+            val insertedId = repository.insertHoldOrder(holdOrder)
+            val savedHold = repository.getHoldOrderById(insertedId) ?: holdOrder.copy(id = insertedId)
+            val shouldTriggerKitchenTicket = printKitchenTicketNow || state.pengaturanToko.autoPrintTiketDapur
             draftState.update {
                 it.copy(
                     cartItems = emptyList(),
@@ -840,10 +871,15 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                     uangDiterimaInput = "",
                     nominalTunaiSplitInput = "",
                     isPaymentScreenOpen = false,
+                    pendingHoldKitchenTicket = if (shouldTriggerKitchenTicket) savedHold else it.pendingHoldKitchenTicket,
                     feedbackMessage = "Pesanan '$label' disimpan ke Hold Order."
                 )
             }
         }
+    }
+
+    fun consumePendingHoldKitchenTicket() {
+        draftState.update { it.copy(pendingHoldKitchenTicket = null) }
     }
 
     fun resumeHoldOrder(holdOrder: HoldOrder) {
@@ -1058,6 +1094,8 @@ class KasirViewModel(private val repository: PosRepository) : ViewModel() {
                         nomorMeja = if (state.tipePesanan == OrderType.DINE_IN) state.nomorMejaInput.trim() else "",
                         pajakPersen = state.pajakPersen,
                         serviceChargePersen = state.serviceChargePersen,
+                        cashRoundingStep = state.cashRoundingStep,
+                        cashRoundingMode = state.cashRoundingMode.code,
                         nominalTunaiSplitInput = if (state.metodePembayaran == PaymentMethod.SPLIT) state.nominalTunaiSplitParsed else 0L,
                         nomorStrukOverride = nomorStrukOverride
                     )

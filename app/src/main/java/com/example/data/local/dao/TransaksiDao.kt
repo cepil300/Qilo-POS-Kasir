@@ -222,7 +222,9 @@ interface TransaksiDao {
         nominalTunaiSplitInput: Long = 0L,
         activeShiftDeviceId: String = "",
         nomorStrukOverride: String? = null,
-        keteranganDiskon: String = ""
+        keteranganDiskon: String = "",
+        cashRoundingStep: Int = 0,
+        cashRoundingMode: String = "NEAREST"
     ): TransaksiWithDetails = TransaksiDaoTxHelper.prosesCheckout(
         dao = this,
         params = CheckoutParams(
@@ -241,7 +243,9 @@ interface TransaksiDao {
             nominalTunaiSplitInput = nominalTunaiSplitInput,
             activeShiftDeviceId = activeShiftDeviceId,
             nomorStrukOverride = nomorStrukOverride,
-            keteranganDiskon = keteranganDiskon
+            keteranganDiskon = keteranganDiskon,
+            cashRoundingStep = cashRoundingStep,
+            cashRoundingMode = cashRoundingMode
         )
     )
 

@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 30,
+    version = 33,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -118,6 +118,11 @@ abstract class AppDatabase : RoomDatabase() {
                     PengaturanToko(
                         defaultPrinterName = previousPengaturan.defaultPrinterName,
                         defaultPrinterAddress = previousPengaturan.defaultPrinterAddress,
+                        kitchenPrinterName = previousPengaturan.kitchenPrinterName,
+                        kitchenPrinterAddress = previousPengaturan.kitchenPrinterAddress,
+                        autoPrintStruk = previousPengaturan.autoPrintStruk,
+                        jumlahSalinanStruk = previousPengaturan.jumlahSalinanStruk,
+                        autoPrintTiketDapur = previousPengaturan.autoPrintTiketDapur,
                         defaultKasirGrid = previousPengaturan.defaultKasirGrid,
                         notifStokMenipis = previousPengaturan.notifStokMenipis,
                         persenStokMenipis = previousPengaturan.persenStokMenipis,
@@ -689,6 +694,82 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        internal val MIGRATION_30_31 = object : Migration(30, 31) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val existingColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(pengaturan_toko)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0) {
+                            existingColumns.add(cursor.getString(nameIdx).lowercase())
+                        }
+                    }
+                }
+                if ("autoprintstruk" !in existingColumns) {
+                    db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN autoPrintStruk INTEGER NOT NULL DEFAULT 1")
+                }
+                if ("jumlahsalinanstruk" !in existingColumns) {
+                    db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN jumlahSalinanStruk INTEGER NOT NULL DEFAULT 1")
+                }
+                if ("autoprinttiketdapur" !in existingColumns) {
+                    db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN autoPrintTiketDapur INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
+        internal val MIGRATION_31_32 = object : Migration(31, 32) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val existingColumns = mutableSetOf<String>()
+                db.query("PRAGMA table_info(pengaturan_toko)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0) {
+                            existingColumns.add(cursor.getString(nameIdx).lowercase())
+                        }
+                    }
+                }
+                if ("kitchenprintername" !in existingColumns) {
+                    db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN kitchenPrinterName TEXT NOT NULL DEFAULT ''")
+                }
+                if ("kitchenprinteraddress" !in existingColumns) {
+                    db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN kitchenPrinterAddress TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
+        internal val MIGRATION_32_33 = object : Migration(32, 33) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val pengaturanCols = mutableSetOf<String>()
+                db.query("PRAGMA table_info(pengaturan_toko)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0) {
+                            pengaturanCols.add(cursor.getString(nameIdx).lowercase())
+                        }
+                    }
+                }
+                if ("cashroundingstep" !in pengaturanCols) {
+                    db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN cashRoundingStep INTEGER NOT NULL DEFAULT 0")
+                }
+                if ("cashroundingmode" !in pengaturanCols) {
+                    db.execSQL("ALTER TABLE pengaturan_toko ADD COLUMN cashRoundingMode TEXT NOT NULL DEFAULT 'NEAREST'")
+                }
+
+                val transaksiCols = mutableSetOf<String>()
+                db.query("PRAGMA table_info(transaksi)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0) {
+                            transaksiCols.add(cursor.getString(nameIdx).lowercase())
+                        }
+                    }
+                }
+                if ("pembulatanrupiah" !in transaksiCols) {
+                    db.execSQL("ALTER TABLE transaksi ADD COLUMN pembulatanRupiah INTEGER NOT NULL DEFAULT 0")
+                }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -725,7 +806,10 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_26_27,
                         MIGRATION_27_28,
                         MIGRATION_28_29,
-                        MIGRATION_29_30
+                        MIGRATION_29_30,
+                        MIGRATION_30_31,
+                        MIGRATION_31_32,
+                        MIGRATION_32_33
                     )
                     .fallbackToDestructiveMigration(true)
                     .fallbackToDestructiveMigrationOnDowngrade(true)

@@ -441,6 +441,11 @@ data class ProfileDto(
     @SerialName("tampilkan_logo") val tampilkanLogo: Boolean = false,
     @SerialName("default_printer_name") val defaultPrinterName: String = "",
     @SerialName("default_printer_address") val defaultPrinterAddress: String = "",
+    @SerialName("kitchen_printer_name") val kitchenPrinterName: String = "",
+    @SerialName("kitchen_printer_address") val kitchenPrinterAddress: String = "",
+    @SerialName("auto_print_struk") val autoPrintStruk: Boolean = true,
+    @SerialName("jumlah_salinan_struk") val jumlahSalinanStruk: Int = 1,
+    @SerialName("auto_print_tiket_dapur") val autoPrintTiketDapur: Boolean = false,
     @SerialName("default_kasir_grid") val defaultKasirGrid: Boolean = false,
     @SerialName("notif_stok_menipis") val notifStokMenipis: Boolean = true,
     @SerialName("persen_stok_menipis") val persenStokMenipis: Int = 20,
@@ -451,6 +456,8 @@ data class ProfileDto(
     @SerialName("security_answer") val securityAnswer: String = "",
     @SerialName("pajak_persen") val pajakPersen: Double = 0.0,
     @SerialName("service_charge_persen") val serviceChargePersen: Double = 0.0,
+    @SerialName("cash_rounding_step") val cashRoundingStep: Int = 0,
+    @SerialName("cash_rounding_mode") val cashRoundingMode: String = "NEAREST",
     @SerialName("shift_use_modal_awal") val shiftUseModalAwal: Boolean = true,
     @SerialName("qris_static_payload") val qrisStaticPayload: String = "",
     @SerialName("auto_sync_enabled") val autoSyncEnabled: Boolean = true,
@@ -494,6 +501,16 @@ data class ProfileReadDto(
     @SerialName("default_printer_name") val defaultPrinterName: String? = null,
     @Serializable(with = FlexibleNullableStringSerializer::class)
     @SerialName("default_printer_address") val defaultPrinterAddress: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    @SerialName("kitchen_printer_name") val kitchenPrinterName: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    @SerialName("kitchen_printer_address") val kitchenPrinterAddress: String? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
+    @SerialName("auto_print_struk") val autoPrintStruk: Boolean? = null,
+    @Serializable(with = FlexibleRoundNullableIntSerializer::class)
+    @SerialName("jumlah_salinan_struk") val jumlahSalinanStruk: Int? = null,
+    @Serializable(with = FlexibleNullableBooleanSerializer::class)
+    @SerialName("auto_print_tiket_dapur") val autoPrintTiketDapur: Boolean? = null,
     @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("default_kasir_grid") val defaultKasirGrid: Boolean? = null,
     @Serializable(with = FlexibleNullableBooleanSerializer::class)
@@ -514,6 +531,10 @@ data class ProfileReadDto(
     @SerialName("pajak_persen") val pajakPersen: Double? = null,
     @Serializable(with = FlexibleNullableDoubleSerializer::class)
     @SerialName("service_charge_persen") val serviceChargePersen: Double? = null,
+    @Serializable(with = FlexibleRoundNullableIntSerializer::class)
+    @SerialName("cash_rounding_step") val cashRoundingStep: Int? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    @SerialName("cash_rounding_mode") val cashRoundingMode: String? = null,
     @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("shift_use_modal_awal") val shiftUseModalAwal: Boolean? = null,
     @Serializable(with = FlexibleNullableStringSerializer::class)
@@ -766,6 +787,8 @@ data class TransaksiSyncDto(
     @SerialName("nominal_tunai") val nominalTunai: Long = 0L,
     @Serializable(with = FlexibleRoundLongSerializer::class)
     @SerialName("nominal_qris") val nominalQris: Long = 0L,
+    @Serializable(with = FlexibleRoundLongSerializer::class)
+    @SerialName("pembulatan_rupiah") val pembulatanRupiah: Long = 0L,
     @Serializable(with = FlexibleBooleanSerializer::class)
     @SerialName("is_void") val isVoid: Boolean = false,
     @Serializable(with = FlexibleStringSerializer::class)
@@ -7100,6 +7123,11 @@ object SupabaseManager {
         tampilkanLogo = tampilkanLogo,
         defaultPrinterName = defaultPrinterName,
         defaultPrinterAddress = defaultPrinterAddress,
+        kitchenPrinterName = kitchenPrinterName,
+        kitchenPrinterAddress = kitchenPrinterAddress,
+        autoPrintStruk = autoPrintStruk,
+        jumlahSalinanStruk = jumlahSalinanStruk.coerceIn(1, 5),
+        autoPrintTiketDapur = autoPrintTiketDapur,
         defaultKasirGrid = defaultKasirGrid,
         notifStokMenipis = notifStokMenipis,
         persenStokMenipis = persenStokMenipis,
@@ -7110,6 +7138,8 @@ object SupabaseManager {
         securityAnswer = securityAnswer,
         pajakPersen = pajakPersen,
         serviceChargePersen = serviceChargePersen,
+        cashRoundingStep = com.example.util.CashRoundingHelper.normalizeStep(cashRoundingStep),
+        cashRoundingMode = com.example.util.CashRoundingMode.fromCode(cashRoundingMode).code,
         shiftUseModalAwal = shiftUseModalAwal,
         qrisStaticPayload = qrisStaticPayload,
         autoSyncEnabled = autoSyncEnabled,
@@ -7821,6 +7851,7 @@ object SupabaseManager {
             serviceChargeRupiah = serviceChargeRupiah,
             nominalTunai = nominalTunai,
             nominalQris = nominalQris,
+            pembulatanRupiah = pembulatanRupiah,
             isVoid = isVoid,
             alasanVoid = alasanVoid,
             waktuVoid = waktuVoid,

@@ -28,7 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PointOfSale
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
@@ -84,7 +86,9 @@ import com.example.ui.theme.NeutralChipSurface
 import com.example.ui.theme.SubtleGrayBg
 import com.example.ui.theme.TerracottaContainer
 import com.example.ui.theme.TerracottaRed
+import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
+import com.example.util.ZReportData
 
 @Composable
 fun ShiftDashboardCard(
@@ -665,25 +669,68 @@ fun TutupShiftDialog(
 }
 
 data class TutupShiftReviewSnapshot(
+    val shiftId: Long = 0L,
     val namaKasir: String,
     val waktuBuka: Long,
+    val waktuTutup: Long = System.currentTimeMillis(),
     val modalAwal: Long,
     val penjualanTunai: Long,
     val penjualanQris: Long,
     val kasKecilCash: Long,
     val uangDiharapkan: Long,
     val uangFisikAktual: Long,
+    val jumlahTransaksi: Int = 0,
+    val catatanBuka: String = "",
     val catatan: String = "",
     val useModalAwal: Boolean = true
 )
 
+fun TutupShiftReviewSnapshot.toZReportData(): ZReportData = ZReportData(
+    shiftId = shiftId,
+    namaKasir = namaKasir.ifBlank { "Pemilik" },
+    waktuBuka = waktuBuka,
+    waktuTutup = if (waktuTutup > 0L) waktuTutup else System.currentTimeMillis(),
+    modalAwal = modalAwal,
+    penjualanTunai = penjualanTunai,
+    penjualanQris = penjualanQris,
+    kasKecilCash = kasKecilCash,
+    uangDiharapkan = uangDiharapkan,
+    uangFisikAktual = uangFisikAktual,
+    selisih = uangFisikAktual - uangDiharapkan,
+    jumlahTransaksi = jumlahTransaksi,
+    catatanBuka = catatanBuka.trim(),
+    catatanTutup = catatan.trim(),
+    useModalAwal = useModalAwal
+)
+
+fun ShiftKasir.toTutupShiftReviewSnapshot(useModalAwal: Boolean = true): TutupShiftReviewSnapshot =
+    TutupShiftReviewSnapshot(
+        shiftId = id,
+        namaKasir = namaKasir,
+        waktuBuka = waktuBuka,
+        waktuTutup = if (waktuTutup > 0L) waktuTutup else System.currentTimeMillis(),
+        modalAwal = modalAwal,
+        penjualanTunai = totalPenjualanTunai,
+        penjualanQris = totalPenjualanQris,
+        kasKecilCash = totalKasKecilCash,
+        uangDiharapkan = uangDiharapkan,
+        uangFisikAktual = uangFisikAkhir,
+        jumlahTransaksi = jumlahTransaksi,
+        catatanBuka = catatanBuka.trim(),
+        catatan = catatanTutup.trim(),
+        useModalAwal = useModalAwal
+    )
+
 @Composable
 fun TutupShiftResultDialog(
     snapshot: TutupShiftReviewSnapshot,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPrintThermalClick: ((ZReportData) -> Unit)? = null,
+    onExportPdfClick: ((ZReportData) -> Unit)? = null
 ) {
     val totalPenjualan = snapshot.penjualanTunai + snapshot.penjualanQris
     val selisih = snapshot.uangFisikAktual - snapshot.uangDiharapkan
+    val zReportData = remember(snapshot) { snapshot.toZReportData() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -700,7 +747,7 @@ fun TutupShiftResultDialog(
                     contentDescription = null,
                     tint = EmeraldPrimary
                 )
-                Text("Rincian Tutup Shift", fontWeight = FontWeight.Bold, color = InkDark)
+                Text("Z-Report Tutup Shift", fontWeight = FontWeight.Bold, color = InkDark)
             }
         },
         text = {
@@ -709,8 +756,14 @@ fun TutupShiftResultDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Kasir: ${snapshot.namaKasir} • Buka ${CurrencyFormatter.formatDateTime(snapshot.waktuBuka)}",
+                    text = "Kasir: ${snapshot.namaKasir} • ${snapshot.jumlahTransaksi} transaksi",
                     fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkDark
+                )
+                Text(
+                    text = "${CurrencyFormatter.formatDateTime(snapshot.waktuBuka)} → ${CurrencyFormatter.formatHourMinute(snapshot.waktuTutup)}",
+                    fontSize = 11.5.sp,
                     color = InkMuted
                 )
 
@@ -727,15 +780,15 @@ fun TutupShiftResultDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (snapshot.useModalAwal || snapshot.modalAwal > 0L) {
-                            ShiftKeyValueRow("Modal Awal", CurrencyFormatter.formatRupiah(snapshot.modalAwal))
+                            ShiftKeyValueRow("Kas Awal (Modal)", CurrencyFormatter.formatRupiah(snapshot.modalAwal))
                         }
-                        ShiftKeyValueRow("Penjualan Tunai", "+${CurrencyFormatter.formatRupiah(snapshot.penjualanTunai)}", EmeraldPrimary)
-                        ShiftKeyValueRow("Penjualan QRIS (Non-Tunai)", CurrencyFormatter.formatRupiah(snapshot.penjualanQris), InkMuted)
-                        ShiftKeyValueRow("Penjualan Total", CurrencyFormatter.formatRupiah(totalPenjualan))
-                        ShiftKeyValueRow("Kas Kecil Tunai", "-${CurrencyFormatter.formatRupiah(snapshot.kasKecilCash)}", TerracottaRed)
+                        ShiftKeyValueRow("Omzet Tunai", "+${CurrencyFormatter.formatRupiah(snapshot.penjualanTunai)}", EmeraldPrimary)
+                        ShiftKeyValueRow("Omzet QRIS (Non-Tunai)", CurrencyFormatter.formatRupiah(snapshot.penjualanQris), InkMuted)
+                        ShiftKeyValueRow("Total Omzet", CurrencyFormatter.formatRupiah(totalPenjualan), InkDark, bold = true)
+                        ShiftKeyValueRow("Pengeluaran Kas Tunai", "-${CurrencyFormatter.formatRupiah(snapshot.kasKecilCash)}", TerracottaRed)
                         HorizontalDivider(color = BorderLight)
                         ShiftKeyValueRow(
-                            label = "Uang Tunai Diharapkan",
+                            label = "Kas Tunai Diharapkan",
                             value = CurrencyFormatter.formatRupiah(snapshot.uangDiharapkan),
                             valueColor = EmeraldDeep,
                             bold = true
@@ -751,12 +804,78 @@ fun TutupShiftResultDialog(
 
                 SelisihKasLaciCard(selisih = selisih)
 
-                if (snapshot.catatan.isNotBlank()) {
+                if (snapshot.catatanBuka.isNotBlank() || snapshot.catatan.isNotBlank()) {
+                    val notes = listOfNotNull(
+                        snapshot.catatanBuka.takeIf { it.isNotBlank() }?.let { "Buka: $it" },
+                        snapshot.catatan.takeIf { it.isNotBlank() }?.let { "Tutup: $it" }
+                    ).joinToString(" • ")
                     Text(
-                        text = "Catatan: ${snapshot.catatan}",
+                        text = "Catatan: $notes",
                         fontSize = 12.sp,
                         color = InkMuted
                     )
+                }
+
+                if (onPrintThermalClick != null || onExportPdfClick != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (onPrintThermalClick != null) {
+                            OutlinedButton(
+                                onClick = { onPrintThermalClick(zReportData) },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("print_zreport_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Print,
+                                    contentDescription = "Cetak Z-Report 58mm",
+                                    tint = EmeraldDeep,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Cetak 58mm",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = EmeraldDeep,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (onExportPdfClick != null) {
+                            OutlinedButton(
+                                onClick = { onExportPdfClick(zReportData) },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, BorderLight),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("export_zreport_pdf_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PictureAsPdf,
+                                    contentDescription = "Ekspor Z-Report PDF",
+                                    tint = InkDark,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Ekspor PDF",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = InkDark,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -872,7 +991,9 @@ private fun ShiftKeyValueRow(
 @Composable
 fun ShiftHistorySheet(
     shifts: List<ShiftKasir>,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPrintZReport: ((ZReportData) -> Unit)? = null,
+    onExportZReportPdf: ((ZReportData) -> Unit)? = null
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -997,11 +1118,20 @@ fun ShiftHistorySheet(
                                     color = InkMuted
                                 )
 
-                                ShiftKeyValueRow("Modal Awal", CurrencyFormatter.formatRupiah(shift.modalAwal))
+                                ShiftKeyValueRow("Kas Awal", CurrencyFormatter.formatRupiah(shift.modalAwal))
                                 if (!isOpen) {
                                     ShiftKeyValueRow(
-                                        "Penjualan (${shift.jumlahTransaksi} trx)",
+                                        "Omzet Tunai • QRIS",
+                                        "${CurrencyFormatter.formatRupiahCompact(shift.totalPenjualanTunai)} • ${CurrencyFormatter.formatRupiahCompact(shift.totalPenjualanQris)}"
+                                    )
+                                    ShiftKeyValueRow(
+                                        "Total Omzet (${shift.jumlahTransaksi} trx)",
                                         CurrencyFormatter.formatRupiah(shift.totalPenjualanTunai + shift.totalPenjualanQris)
+                                    )
+                                    ShiftKeyValueRow(
+                                        "Pengeluaran Tunai",
+                                        "-${CurrencyFormatter.formatRupiah(shift.totalKasKecilCash)}",
+                                        TerracottaRed
                                     )
                                     ShiftKeyValueRow("Diharapkan di Laci", CurrencyFormatter.formatRupiah(shift.uangDiharapkan))
                                     ShiftKeyValueRow("Fisik Aktual", CurrencyFormatter.formatRupiah(shift.uangFisikAkhir))
@@ -1023,6 +1153,74 @@ fun ShiftHistorySheet(
                                         fontSize = 11.sp,
                                         color = InkMuted
                                     )
+                                }
+                                if (!isOpen && (onPrintZReport != null || onExportZReportPdf != null)) {
+                                    val zReport = remember(shift) {
+                                        BluetoothPrinterHelper.buildZReportData(shift)
+                                    }
+                                    HorizontalDivider(
+                                        color = BorderLight,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (onPrintZReport != null) {
+                                            OutlinedButton(
+                                                onClick = { onPrintZReport(zReport) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("print_zreport_history_${shift.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Print,
+                                                    contentDescription = "Cetak Z-Report",
+                                                    tint = EmeraldDeep,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Cetak Z-Report",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = EmeraldDeep,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        if (onExportZReportPdf != null) {
+                                            OutlinedButton(
+                                                onClick = { onExportZReportPdf(zReport) },
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, BorderLight),
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("export_zreport_history_${shift.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.PictureAsPdf,
+                                                    contentDescription = "Ekspor Z-Report PDF",
+                                                    tint = InkDark,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Text(
+                                                    text = "Ekspor PDF",
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = InkDark,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

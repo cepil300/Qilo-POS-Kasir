@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.filled.DeliveryDining
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
@@ -103,6 +107,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -116,6 +121,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -158,9 +164,13 @@ import com.example.ui.viewmodel.KasirUiState
 import com.example.ui.viewmodel.KasirViewModel
 import com.example.ui.viewmodel.MenuCardUi
 import com.example.ui.viewmodel.OrderType
+import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.rememberCachedResourcePainter
 import com.example.util.rememberIsOnline
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToLong
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -169,6 +179,7 @@ fun KasirScreen(
     viewModel: KasirViewModel,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isRefreshingHoldOrders by viewModel.isRefreshingHoldOrders.collectAsStateWithLifecycle()
 
@@ -176,6 +187,7 @@ fun KasirScreen(
     var editingCartLineId by rememberSaveable { mutableStateOf<String?>(null) }
     var showHoldInputDialog by rememberSaveable { mutableStateOf(false) }
     var showCartSheet by rememberSaveable { mutableStateOf(false) }
+    var kitchenPrintHoldOrderId by rememberSaveable { mutableStateOf<Long?>(null) }
     var isGridView by rememberSaveable { mutableStateOf(uiState.pengaturanToko.defaultKasirGrid) }
     val selectedMenuForAddOn = remember(selectedMenuIdForAddOn, uiState.menuCards) {
         selectedMenuIdForAddOn?.let { targetId ->
@@ -185,6 +197,11 @@ fun KasirScreen(
     val editingCartItem = remember(editingCartLineId, uiState.cartItems) {
         editingCartLineId?.let { targetLineId ->
             uiState.cartItems.firstOrNull { it.lineId == targetLineId }
+        }
+    }
+    val kitchenPrintHoldOrder = remember(kitchenPrintHoldOrderId, uiState.holdOrders) {
+        kitchenPrintHoldOrderId?.let { targetHoldId ->
+            uiState.holdOrders.firstOrNull { it.id == targetHoldId }
         }
     }
     val isOnline = rememberIsOnline()
@@ -203,6 +220,49 @@ fun KasirScreen(
     LaunchedEffect(uiState.feedbackMessage) {
         if (!uiState.feedbackMessage.isNullOrBlank()) {
             viewModel.clearFeedback()
+        }
+    }
+
+    LaunchedEffect(uiState.pendingHoldKitchenTicket) {
+        val pendingHold = uiState.pendingHoldKitchenTicket ?: return@LaunchedEffect
+        viewModel.consumePendingHoldKitchenTicket()
+        val targetAddress = BluetoothPrinterHelper.resolveKitchenPrinterAddress(uiState.pengaturanToko)
+        if (targetAddress.isNotBlank() && BluetoothPrinterHelper.hasBluetoothPermission(context)) {
+            val pairedPrinter = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(6_000L) {
+                    BluetoothPrinterHelper.getPairedPrinters(context)
+                        .getOrNull()
+                        ?.firstOrNull { it.address.equals(targetAddress, ignoreCase = true) }
+                }
+            }
+            val printRes = pairedPrinter?.let { printer ->
+                withContext(Dispatchers.IO) {
+                    withTimeoutOrNull(6_000L) {
+                        BluetoothPrinterHelper.printKitchenTicket58mm(
+                            context = context,
+                            printer = printer,
+                            holdOrder = pendingHold,
+                            pengaturan = uiState.pengaturanToko
+                        )
+                    }
+                }
+            }
+            if (printRes?.isSuccess == true && pairedPrinter != null) {
+                val targetLabel = if (BluetoothPrinterHelper.hasSeparateKitchenPrinter(uiState.pengaturanToko)) {
+                    "Printer Bar/Dapur (${pairedPrinter.name})"
+                } else {
+                    "printer default (${pairedPrinter.name})"
+                }
+                Toast.makeText(
+                    context,
+                    "Tiket Dapur dikirim ke $targetLabel.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                kitchenPrintHoldOrderId = pendingHold.id
+            }
+        } else {
+            kitchenPrintHoldOrderId = pendingHold.id
         }
     }
 
@@ -442,9 +502,10 @@ fun KasirScreen(
     if (showHoldInputDialog) {
         HoldOrderInputDialog(
             initialName = uiState.namaPelangganAktif,
+            initialPrintKitchenTicket = uiState.pengaturanToko.autoPrintTiketDapur,
             onDismiss = { showHoldInputDialog = false },
-            onConfirm = { name ->
-                viewModel.holdCurrentOrder(name)
+            onConfirm = { name, printKitchenTicket ->
+                viewModel.holdCurrentOrder(name, printKitchenTicketNow = printKitchenTicket)
                 showHoldInputDialog = false
             }
         )
@@ -463,9 +524,20 @@ fun KasirScreen(
                 viewModel.resumeHoldOrder(hold)
                 viewModel.dismissHoldListDialog()
             },
+            onPrintKitchenTicket = { hold ->
+                kitchenPrintHoldOrderId = hold.id
+            },
             onDelete = { hold ->
                 viewModel.deleteHoldOrder(hold)
             }
+        )
+    }
+
+    kitchenPrintHoldOrder?.let { hold ->
+        BluetoothPrinterPickerDialog(
+            holdOrder = hold,
+            pengaturanToko = uiState.pengaturanToko,
+            onDismiss = { kitchenPrintHoldOrderId = null }
         )
     }
 
@@ -1953,7 +2025,7 @@ private fun CartPanelContent(
                     color = InkDark
                 )
                 Text(
-                    text = CurrencyFormatter.formatRupiah(uiState.totalBayar),
+                    text = CurrencyFormatter.formatRupiah(uiState.totalSebelumPembulatan),
                     fontFamily = JetBrainsMonoFamily,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (isCompact) 17.sp else 22.sp,
@@ -2337,10 +2409,12 @@ private fun AddOnSelectionDialog(
 @Composable
 private fun HoldOrderInputDialog(
     initialName: String,
+    initialPrintKitchenTicket: Boolean = false,
     onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
+    onConfirm: (String, Boolean) -> Unit
 ) {
     var name by remember { mutableStateOf(initialName) }
+    var printKitchenTicket by rememberSaveable { mutableStateOf(initialPrintKitchenTicket) }
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = QiloDialogProperties,
@@ -2390,16 +2464,43 @@ private fun HoldOrderInputDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { printKitchenTicket = !printKitchenTicket }
+                        .padding(vertical = 4.dp)
+                        .testTag("hold_print_kitchen_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Checkbox(
+                        checked = printKitchenTicket,
+                        onCheckedChange = { printKitchenTicket = it },
+                        modifier = Modifier.testTag("hold_print_kitchen_checkbox")
+                    )
+                    Text(
+                        text = "Cetak Tiket Dapur / Barista setelah Hold",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = InkDark
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { onConfirm(name) },
+                onClick = { onConfirm(name, printKitchenTicket) },
                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.height(48.dp)
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("confirm_hold_order_button")
             ) {
-                Text("Simpan Hold", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (printKitchenTicket) "Hold & Cetak" else "Simpan Hold",
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
@@ -2429,6 +2530,7 @@ private fun HoldOrderListDialog(
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
     onResume: (HoldOrder) -> Unit,
+    onPrintKitchenTicket: (HoldOrder) -> Unit,
     onDelete: (HoldOrder) -> Unit
 ) {
     var selectedHoldDetail by remember { mutableStateOf<Pair<Int, HoldOrder>?>(null) }
@@ -2746,6 +2848,19 @@ private fun HoldOrderListDialog(
                                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
+                                            IconButton(
+                                                onClick = { onPrintKitchenTicket(hold) },
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .testTag("print_kitchen_hold_button_${hold.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Print,
+                                                    contentDescription = "Cetak Tiket Dapur",
+                                                    tint = EmeraldDeep,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
                                             if (canDeleteHold) {
                                                 IconButton(
                                                     onClick = { onDelete(hold) },
@@ -2799,6 +2914,9 @@ private fun HoldOrderListDialog(
                 selectedHoldDetail = null
                 onResume(hold)
             },
+            onPrintKitchenTicket = {
+                onPrintKitchenTicket(hold)
+            },
             onDelete = {
                 selectedHoldDetail = null
                 onDelete(hold)
@@ -2816,6 +2934,7 @@ private fun HoldOrderDetailDialog(
     serviceChargePersen: Double,
     onDismiss: () -> Unit,
     onResume: () -> Unit,
+    onPrintKitchenTicket: () -> Unit,
     onDelete: () -> Unit
 ) {
     val parsedItems = remember(hold.itemsJson) {
@@ -3251,6 +3370,25 @@ private fun HoldOrderDetailDialog(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Lanjut ke Kasir", fontWeight = FontWeight.Bold)
+                        }
+
+                        OutlinedButton(
+                            onClick = onPrintKitchenTicket,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldDeep),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("detail_hold_print_kitchen_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Print,
+                                contentDescription = "Cetak Tiket Dapur / Barista",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Cetak Tiket Dapur / Barista", fontWeight = FontWeight.Bold)
                         }
 
                         Row(
