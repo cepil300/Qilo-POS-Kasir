@@ -29,7 +29,8 @@ internal object BahanBakuDaoTxHelper {
         namaKemasan: String = "Kemasan",
         isiPerKemasan: Double = 1.0,
         qtyKemasan: Double? = null,
-        catatan: String? = null
+        catatan: String? = null,
+        kategori: String = com.example.data.local.entity.BahanKategori.DEFAULT
     ): BahanBaku {
         validateRestockInput(jumlahStokBaru, totalHargaBeliBaru)
         val cleanNama = nama.trim()
@@ -60,6 +61,7 @@ internal object BahanBakuDaoTxHelper {
                 pakaiKemasan = pakaiKemasan,
                 namaKemasan = cleanNamaKemasan,
                 isiPerKemasan = safeIsiPerKemasan,
+                kategori = kategori,
                 now = now
             )
             val id = dao.insertBahan(newBahan)
@@ -180,6 +182,7 @@ internal object BahanBakuDaoTxHelper {
         pakaiKemasan: Boolean,
         namaKemasan: String,
         isiPerKemasan: Double,
+        kategori: String,
         now: Long
     ): BahanBaku {
         val modalPerSatuan = totalHargaBeliBaru / jumlahStokBaru
@@ -193,6 +196,7 @@ internal object BahanBakuDaoTxHelper {
             pakaiKemasan = pakaiKemasan,
             namaKemasan = namaKemasan.trim().ifBlank { "Kemasan" },
             isiPerKemasan = if (pakaiKemasan && isiPerKemasan > 0.0) isiPerKemasan else 1.0,
+            kategori = com.example.data.local.entity.BahanKategori.normalize(kategori),
             updatedAt = now
         )
     }

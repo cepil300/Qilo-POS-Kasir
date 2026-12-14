@@ -99,7 +99,8 @@ interface BahanBakuDao {
         namaKemasan: String = "Kemasan",
         isiPerKemasan: Double = 1.0,
         qtyKemasan: Double? = null,
-        catatan: String? = null
+        catatan: String? = null,
+        kategori: String = com.example.data.local.entity.BahanKategori.DEFAULT
     ): BahanBaku = BahanBakuDaoTxHelper.tambahAtauRestockBahan(
         dao = this,
         nama = nama,
@@ -111,7 +112,8 @@ interface BahanBakuDao {
         namaKemasan = namaKemasan,
         isiPerKemasan = isiPerKemasan,
         qtyKemasan = qtyKemasan,
-        catatan = catatan
+        catatan = catatan,
+        kategori = kategori
     )
 
     @Transaction

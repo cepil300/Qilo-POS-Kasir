@@ -280,5 +280,10 @@ val TextPrimaryEspresso: Color
 val TextSecondaryMocha: Color
     @Composable @ReadOnlyComposable get() = LocalKopiKasirPalette.current.inkMuted
 
+val ReceiptPaperWhite = Color(0xFFFFFFFF)
+val ReceiptInkBlack = Color(0xFF000000)
+val ReceiptBadgeSurface = Color(0xFFF3F4F6)
+val ReceiptDividerColor = Color(0xFFD1D5DB)
+
 val DeltaPositiveOnFeatured = Color(0xFF4ADE80)
 val DeltaNegativeOnFeatured = Color(0xFFF87171)

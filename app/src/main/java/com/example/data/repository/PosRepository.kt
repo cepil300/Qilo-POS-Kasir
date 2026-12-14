@@ -444,7 +444,8 @@ class PosRepository(
         namaKemasan: String = "Kemasan",
         isiPerKemasan: Double = 1.0,
         qtyKemasan: Double? = null,
-        catatan: String? = null
+        catatan: String? = null,
+        kategori: String = com.example.data.local.entity.BahanKategori.DEFAULT
     ): BahanBaku {
         val existedBefore = bahanBakuDao.getBahanByNamaIgnoreCase(nama.trim()) != null
         val savedBahan = bahanBakuDao.tambahAtauRestockBahan(
@@ -457,7 +458,8 @@ class PosRepository(
             namaKemasan = namaKemasan,
             isiPerKemasan = isiPerKemasan,
             qtyKemasan = qtyKemasan,
-            catatan = catatan
+            catatan = catatan,
+            kategori = kategori
         )
         val pengaturan = getPengaturanOnce()
         if (isCloudLinkedUserId(pengaturan.userId)) {
@@ -587,7 +589,10 @@ class PosRepository(
     }
 
     suspend fun updateBahan(bahan: BahanBaku) {
-        val updated = bahan.copy(updatedAt = System.currentTimeMillis())
+        val updated = bahan.copy(
+            kategori = com.example.data.local.entity.BahanKategori.normalize(bahan.kategori),
+            updatedAt = System.currentTimeMillis()
+        )
         bahanBakuDao.updateBahan(updated)
         val pengaturan = getPengaturanOnce()
         if (isCloudLinkedUserId(pengaturan.userId)) {
@@ -2932,6 +2937,9 @@ class PosRepository(
                     val resolvedIsiKemasan = remote.isiPerKemasan?.takeIf { it > 0.0 }
                         ?: matched.isiPerKemasan.takeIf { it > 0.0 }
                         ?: 1.0
+                    val resolvedKategori = com.example.data.local.entity.BahanKategori.normalize(
+                        remote.kategori.takeIf { it.isNotBlank() } ?: matched.kategori
+                    )
                     val updated = matched.copy(
                         nama = targetName,
                         satuan = remote.satuan.ifBlank { matched.satuan },
@@ -2941,6 +2949,7 @@ class PosRepository(
                         pakaiKemasan = resolvedPakaiKemasan,
                         namaKemasan = resolvedNamaKemasan,
                         isiPerKemasan = if (resolvedPakaiKemasan) resolvedIsiKemasan else 1.0,
+                        kategori = resolvedKategori,
                         updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                     )
                     bahanBakuDao.updateBahan(updated)
@@ -2965,6 +2974,7 @@ class PosRepository(
                     pakaiKemasan = resolvedPakaiKemasan,
                     namaKemasan = resolvedNamaKemasan,
                     isiPerKemasan = resolvedIsiKemasan,
+                    kategori = com.example.data.local.entity.BahanKategori.normalize(remote.kategori),
                     updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
                 )
                 val insertedId = bahanBakuDao.insertBahan(newEntity)

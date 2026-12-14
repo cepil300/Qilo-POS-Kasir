@@ -4813,7 +4813,7 @@ private fun KategoriManagementPanel(
 }
 
 @Composable
-private fun StrukSettingsPanel(
+internal fun StrukSettingsPanel(
     uiState: PengaturanUiState,
     viewModel: PengaturanViewModel,
     isPortrait: Boolean
@@ -4824,6 +4824,8 @@ private fun StrukSettingsPanel(
         onImageSelected = { uri -> viewModel.saveLogoFromUri(context, uri) },
         onLaunchError = viewModel::showFeedback
     )
+    var hasBtPermission by remember { mutableStateOf(BluetoothPrinterHelper.hasBluetoothPermission(context)) }
+    var showPrinterPicker by rememberSaveable { mutableStateOf(false) }
 
     val sampleTransaksi = remember {
         val now = System.currentTimeMillis()
@@ -4876,6 +4878,32 @@ private fun StrukSettingsPanel(
         )
     }
 
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
+        hasBtPermission = granted
+        if (granted) {
+            if (uiState.pengaturan.defaultPrinterAddress.isNotBlank()) {
+                viewModel.testPrintDefaultPrinter(context)
+            } else {
+                showPrinterPicker = true
+            }
+        } else {
+            viewModel.showFeedback("Izin Bluetooth ditolak. Aktifkan izin perangkat terdekat di Pengaturan.")
+        }
+    }
+
+    val onTestPrintClick: () -> Unit = {
+        if (!BluetoothPrinterHelper.hasBluetoothPermission(context)) {
+            btPermissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+        } else if (uiState.pengaturan.defaultPrinterAddress.isNotBlank()) {
+            viewModel.testPrintDefaultPrinter(context)
+        } else {
+            showPrinterPicker = true
+        }
+    }
+
     if (isPortrait) {
         Column(
             modifier = Modifier
@@ -4893,7 +4921,14 @@ private fun StrukSettingsPanel(
             QiloElevatedCard {
                 QiloCardHeader(
                     icon = Icons.Outlined.ReceiptLong,
-                    title = "Live Preview Struk"
+                    title = "Live Preview Struk",
+                    trailing = {
+                        StrukTestPrintButton(
+                            isTestingPrint = uiState.isTestingPrint,
+                            isCompact = false,
+                            onClick = onTestPrintClick
+                        )
+                    }
                 )
                 ReceiptPreviewCard(
                     transaksiWithDetails = sampleTransaksi,
@@ -4934,7 +4969,14 @@ private fun StrukSettingsPanel(
                     icon = Icons.Outlined.ReceiptLong,
                     title = "Live Preview Struk",
                     subtitle = "Pratinjau langsung hasil cetak thermal 58mm",
-                    compact = isCompact
+                    compact = isCompact,
+                    trailing = {
+                        StrukTestPrintButton(
+                            isTestingPrint = uiState.isTestingPrint,
+                            isCompact = isCompact,
+                            onClick = onTestPrintClick
+                        )
+                    }
                 )
                 Column(
                     modifier = Modifier
@@ -4949,6 +4991,54 @@ private fun StrukSettingsPanel(
                 }
             }
         }
+    }
+
+    if (showPrinterPicker) {
+        BluetoothPrinterPickerDialog(
+            transaksiWithDetails = sampleTransaksi,
+            pengaturanToko = uiState.pengaturan,
+            onDismiss = { showPrinterPicker = false }
+        )
+    }
+}
+
+@Composable
+private fun StrukTestPrintButton(
+    isTestingPrint: Boolean,
+    isCompact: Boolean,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        enabled = !isTestingPrint,
+        shape = RoundedCornerShape(if (isCompact) 9.dp else 12.dp),
+        border = BorderStroke(1.dp, SageGreen.copy(alpha = 0.65f)),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = SageGreen),
+        contentPadding = PaddingValues(horizontal = if (isCompact) 10.dp else 12.dp, vertical = 0.dp),
+        modifier = Modifier
+            .heightIn(min = if (isCompact) 34.dp else 48.dp)
+            .testTag("struk_test_print_button")
+    ) {
+        if (isTestingPrint) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                color = SageGreen,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Filled.Print,
+                contentDescription = "Test Print",
+                modifier = Modifier.size(15.dp)
+            )
+        }
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = if (isTestingPrint) "Mencetak..." else "Test Print",
+            fontSize = if (isCompact) 11.5.sp else 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 

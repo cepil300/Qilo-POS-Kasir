@@ -124,11 +124,9 @@ object PdfReceiptGenerator {
             }
         }
         y += 15f // nomor struk
-        y += 15f // waktu
-        y += 15f // kasir
-        y += 15f // tipe pesanan
-        if (t.namaPelanggan.isNotBlank()) y += 15f
-        y += 15f // metode bayar
+        y += 15f // waktu & kasir
+        y += 15f // tipe pesanan & metode bayar
+        if (t.namaPelanggan.isNotBlank()) y += 15f // pelanggan
         y += 14f // divider
 
         val itemLeftWidth = CONTENT_WIDTH - 76f
@@ -239,7 +237,7 @@ object PdfReceiptGenerator {
         val t = twd.transaksi
         if (t.isVoid) {
             val voidPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#DC2626")
+                color = Color.BLACK
                 textSize = 10.5f
                 typeface = Typeface.DEFAULT_BOLD
             }
@@ -265,18 +263,21 @@ object PdfReceiptGenerator {
             }
         }
         y += drawKeyValueRow(canvas, "No. Struk", t.nomorStruk, y, bold = true)
-        y += drawKeyValueRow(canvas, "Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi), y)
-        y += drawKeyValueRow(canvas, "Kasir", t.namaKasir.ifBlank { "Pemilik" }, y)
+        val kasir = t.namaKasir.ifBlank { "Pemilik" }
+        y += drawLeftMetaRow(canvas, "Kasir", "$kasir • ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}", y)
         val tipeDisplay = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
             "${t.tipePesanan} (Meja ${t.nomorMeja})"
         } else {
             t.tipePesanan.ifBlank { "Dine-In" }
         }
-        y += drawKeyValueRow(canvas, "Tipe", tipeDisplay, y)
+        val pesananSummary = listOfNotNull(
+            tipeDisplay.takeIf { it.isNotBlank() },
+            t.metodePembayaran.takeIf { it.isNotBlank() }
+        ).joinToString(" • ")
+        y += drawLeftMetaRow(canvas, "Pesanan", pesananSummary, y)
         if (t.namaPelanggan.isNotBlank()) {
-            y += drawKeyValueRow(canvas, "Pelanggan", t.namaPelanggan, y)
+            y += drawLeftMetaRow(canvas, "Pelanggan", t.namaPelanggan, y)
         }
-        y += drawKeyValueRow(canvas, "Metode", t.metodePembayaran, y)
 
         y += 4f
         drawDashedDivider(canvas, y)
@@ -413,6 +414,27 @@ object PdfReceiptGenerator {
         canvas.drawLine(MARGIN_X, y, PAGE_WIDTH - MARGIN_X, y, paint)
     }
 
+    private fun drawLeftMetaRow(
+        canvas: Canvas,
+        label: String,
+        value: String,
+        y: Float
+    ): Float {
+        val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 9f
+            typeface = Typeface.DEFAULT
+        }
+        val valuePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 9f
+            typeface = Typeface.DEFAULT
+        }
+        canvas.drawText(label, MARGIN_X, y + 9f, labelPaint)
+        canvas.drawText(": $value", MARGIN_X + 52f, y + 9f, valuePaint)
+        return 15f
+    }
+
     private fun drawKeyValueRow(
         canvas: Canvas,
         label: String,
@@ -421,7 +443,7 @@ object PdfReceiptGenerator {
         bold: Boolean = false
     ): Float {
         val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#3E2723")
+            color = Color.BLACK
             textSize = 9f
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
         }
@@ -433,14 +455,14 @@ object PdfReceiptGenerator {
 
     private fun drawTotalRow(canvas: Canvas, label: String, value: String, y: Float): Float {
         val leftPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#2B1B17")
-            textSize = 11f
+            color = Color.BLACK
+            textSize = 9f
             typeface = Typeface.DEFAULT_BOLD
         }
-        val rightPaint = monoRightPaint(bold = true, size = 11.5f)
-        canvas.drawText(label, MARGIN_X, y + 11f, leftPaint)
-        canvas.drawText(value, PAGE_WIDTH - MARGIN_X, y + 11f, rightPaint)
-        return 18f
+        val rightPaint = monoRightPaint(bold = true, size = 9f)
+        canvas.drawText(label, MARGIN_X, y + 9f, leftPaint)
+        canvas.drawText(value, PAGE_WIDTH - MARGIN_X, y + 9f, rightPaint)
+        return 15f
     }
 
     private fun layoutHeight(text: String, paint: TextPaint, width: Float): Float {
@@ -474,31 +496,31 @@ object PdfReceiptGenerator {
     }
 
     private fun titlePaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2B1B17")
+        color = Color.BLACK
         textSize = 14f
         typeface = Typeface.DEFAULT_BOLD
     }
 
     private fun subCenterPaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#5D4037")
+        color = Color.BLACK
         textSize = 8.5f
         typeface = Typeface.DEFAULT
     }
 
     private fun itemTitlePaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2B1B17")
+        color = Color.BLACK
         textSize = 9.5f
         typeface = Typeface.DEFAULT_BOLD
     }
 
     private fun smallGrayPaint() = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#6D4C41")
+        color = Color.BLACK
         textSize = 8f
         typeface = Typeface.DEFAULT
     }
 
     private fun monoRightPaint(bold: Boolean, size: Float = 9.5f) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2B1B17")
+        color = Color.BLACK
         textSize = size
         textAlign = Paint.Align.RIGHT
         typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.dao.OpnameBahanEntry
 import com.example.data.local.dao.OpnameProdukEntry
 import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.BahanKategori
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
@@ -31,6 +32,7 @@ data class BahanUiState(
     val activeSubTab: StokSubTab = StokSubTab.BAHAN_BAKU,
     val namaInput: String = "",
     val satuanInput: String = "gram",
+    val kategoriInput: String = BahanKategori.DEFAULT,
     val jumlahStokInput: String = "",
     val pakaiKemasanInput: Boolean = false,
     val namaKemasanInput: String = "Kemasan",
@@ -39,6 +41,7 @@ data class BahanUiState(
     val totalHargaBeliInput: String = "",
     val batasMinimumInput: String = "",
     val searchQuery: String = "",
+    val selectedKategoriFilter: String = BahanKategori.SEMUA,
     val onlyLowStock: Boolean = false,
     val allBahan: List<BahanBaku> = emptyList(),
     val filteredBahan: List<BahanBaku> = emptyList(),
@@ -132,6 +135,7 @@ private data class BahanDraft(
     val activeSubTab: StokSubTab = StokSubTab.BAHAN_BAKU,
     val namaInput: String = "",
     val satuanInput: String = "gram",
+    val kategoriInput: String = BahanKategori.DEFAULT,
     val jumlahStokInput: String = "",
     val pakaiKemasanInput: Boolean = false,
     val namaKemasanInput: String = "Kemasan",
@@ -141,6 +145,7 @@ private data class BahanDraft(
     val batasMinimumInput: String = "",
     val lastMatchedBahanId: Long? = null,
     val searchQuery: String = "",
+    val selectedKategoriFilter: String = BahanKategori.SEMUA,
     val onlyLowStock: Boolean = false,
     val feedbackMessage: String? = null
 )
@@ -177,9 +182,14 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         } else null
 
         val filteredBahan = allBahan.filter { b ->
-            val matchSearch = d.searchQuery.isBlank() || b.nama.contains(d.searchQuery, ignoreCase = true)
+            val normalizedKategori = BahanKategori.normalize(b.kategori)
+            val matchKategori = d.selectedKategoriFilter == BahanKategori.SEMUA ||
+                normalizedKategori.equals(d.selectedKategoriFilter, ignoreCase = true)
+            val matchSearch = d.searchQuery.isBlank() ||
+                b.nama.contains(d.searchQuery, ignoreCase = true) ||
+                normalizedKategori.contains(d.searchQuery, ignoreCase = true)
             val matchLow = !d.onlyLowStock || b.stok <= b.batasMinimum + 1e-6
-            matchSearch && matchLow
+            matchKategori && matchSearch && matchLow
         }
 
         val allProdukJadi = allMenuWithResep
@@ -203,6 +213,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             activeSubTab = d.activeSubTab,
             namaInput = d.namaInput,
             satuanInput = d.satuanInput,
+            kategoriInput = d.kategoriInput,
             jumlahStokInput = d.jumlahStokInput,
             pakaiKemasanInput = d.pakaiKemasanInput,
             namaKemasanInput = d.namaKemasanInput,
@@ -211,6 +222,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             totalHargaBeliInput = d.totalHargaBeliInput,
             batasMinimumInput = d.batasMinimumInput,
             searchQuery = d.searchQuery,
+            selectedKategoriFilter = d.selectedKategoriFilter,
             onlyLowStock = d.onlyLowStock,
             allBahan = allBahan,
             filteredBahan = filteredBahan,
@@ -239,6 +251,10 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun onSatuanChange(satuan: String) {
         draft.update { it.copy(satuanInput = satuan) }
+    }
+
+    fun onKategoriInputChange(kategori: String) {
+        draft.update { it.copy(kategoriInput = BahanKategori.normalize(kategori)) }
     }
 
     fun onTogglePakaiKemasan(pakaiKemasan: Boolean) {
@@ -280,6 +296,15 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
 
     fun onSearchQueryChange(query: String) {
         draft.update { it.copy(searchQuery = query) }
+    }
+
+    fun onSelectKategoriFilter(kategori: String) {
+        val normalized = if (kategori.equals(BahanKategori.SEMUA, ignoreCase = true)) {
+            BahanKategori.SEMUA
+        } else {
+            BahanKategori.normalize(kategori)
+        }
+        draft.update { it.copy(selectedKategoriFilter = normalized) }
     }
 
     fun onToggleOnlyLowStock(onlyLow: Boolean) {
@@ -343,11 +368,13 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                     pakaiKemasan = state.pakaiKemasanInput,
                     namaKemasan = cleanNamaKemasan,
                     isiPerKemasan = isiKemasan,
-                    qtyKemasan = qtyKemasan
+                    qtyKemasan = qtyKemasan,
+                    kategori = state.kategoriInput
                 )
                 draft.update {
                     it.copy(
                         namaInput = "",
+                        kategoriInput = BahanKategori.DEFAULT,
                         jumlahStokInput = "",
                         pakaiKemasanInput = false,
                         namaKemasanInput = "Kemasan",
@@ -447,7 +474,8 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         batasMinimum: Double,
         pakaiKemasan: Boolean = bahan.pakaiKemasan,
         namaKemasan: String = bahan.namaKemasan,
-        isiPerKemasan: Double = bahan.isiPerKemasan
+        isiPerKemasan: Double = bahan.isiPerKemasan,
+        kategori: String = bahan.kategori
     ) {
         val state = uiState.value
         if (state.isKaryawanMode) {
@@ -476,6 +504,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
         val cleanNamaKemasan = namaKemasan.trim().ifBlank { "Kemasan" }
         val resolvedIsi = if (pakaiKemasan) isiPerKemasan else 1.0
+        val normalizedKategori = BahanKategori.normalize(kategori)
         viewModelScope.launch {
             try {
                 repository.updateBahan(
@@ -488,6 +517,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                         pakaiKemasan = pakaiKemasan,
                         namaKemasan = cleanNamaKemasan,
                         isiPerKemasan = resolvedIsi,
+                        kategori = normalizedKategori,
                         updatedAt = System.currentTimeMillis()
                     )
                 )

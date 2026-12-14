@@ -62,14 +62,18 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.PotonganBahanItem
+import com.example.data.local.entity.Transaksi
 import com.example.data.local.entity.TransaksiWithDetails
 import com.example.data.local.entity.effectiveProfit
 import com.example.ui.components.QiloDialogProperties
@@ -81,6 +85,10 @@ import com.example.ui.theme.CardSurfaceElevated
 import com.example.ui.theme.EspressoDark
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.OutlineWarm
+import com.example.ui.theme.ReceiptBadgeSurface
+import com.example.ui.theme.ReceiptDividerColor
+import com.example.ui.theme.ReceiptInkBlack
+import com.example.ui.theme.ReceiptPaperWhite
 import com.example.ui.theme.SageGreen
 import com.example.ui.theme.SageGreenContainer
 import com.example.ui.theme.TerracottaContainer
@@ -131,8 +139,8 @@ fun ReceiptPreviewCard(
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = CardSurfaceElevated),
-        border = BorderStroke(1.dp, OutlineWarm),
+        colors = CardDefaults.cardColors(containerColor = ReceiptPaperWhite),
+        border = BorderStroke(1.dp, ReceiptDividerColor),
         shape = MaterialTheme.shapes.medium
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -154,46 +162,49 @@ fun ReceiptPreviewCard(
                 }
                 Text(
                     text = pengaturanToko.namaToko.ifBlank { "Qilo" },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = EspressoDark,
+                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = FontFamily.SansSerif),
+                    color = ReceiptInkBlack,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 if (pengaturanToko.headerTambahan.isNotBlank()) {
                     Text(
                         text = pengaturanToko.headerTambahan,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                        color = ReceiptInkBlack,
                         textAlign = TextAlign.Center
                     )
                 }
                 if (pengaturanToko.alamatDanTelepon.isNotBlank()) {
                     Text(
                         text = pengaturanToko.alamatDanTelepon,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                        color = ReceiptInkBlack,
                         textAlign = TextAlign.Center
                     )
                 }
                 if (pengaturanToko.nomorHp.isNotBlank()) {
                     Text(
                         text = pengaturanToko.nomorHp,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                        color = ReceiptInkBlack,
                         textAlign = TextAlign.Center
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
-                    color = WarmCreamSurface,
+                    color = ReceiptBadgeSurface,
                     shape = RoundedCornerShape(6.dp)
                 ) {
                     Text(
                         text = t.nomorStruk,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
-                        color = EspressoDark,
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontFeatureSettings = "tnum",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        ),
+                        color = ReceiptInkBlack,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     )
                 }
@@ -204,7 +215,7 @@ fun ReceiptPreviewCard(
                 Surface(
                     color = TerracottaContainer,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, TerracottaRed.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, ReceiptDividerColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -213,38 +224,39 @@ fun ReceiptPreviewCard(
                     ) {
                         Text(
                             text = "TRANSAKSI VOID / DIBATALKAN",
+                            fontFamily = FontFamily.SansSerif,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
-                            color = TerracottaRed
+                            color = ReceiptInkBlack
                         )
                         val reason = t.alasanVoid.ifBlank { "Tanpa alasan" }
                         val by = t.voidOleh.ifBlank { "Pemilik" }
                         Text(
                             text = "Oleh $by • Alasan: $reason",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = EspressoDark
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                            color = ReceiptInkBlack
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = OutlineWarm)
             Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = ReceiptDividerColor)
+            Spacer(modifier = Modifier.height(6.dp))
 
-            ReceiptMetaRow("Waktu", CurrencyFormatter.formatDateTime(t.waktuTransaksi))
-            ReceiptMetaRow("Kasir", t.namaKasir.ifBlank { "Pemilik" })
-            if (t.tipePesanan.isNotBlank()) {
-                val tipeStr = if (t.nomorMeja.isNotBlank()) "${t.tipePesanan} • Meja ${t.nomorMeja}" else t.tipePesanan
-                ReceiptMetaRow("Tipe Pesanan", tipeStr)
-            }
-            ReceiptMetaRow("Metode", t.metodePembayaran)
-            if (t.namaPelanggan.isNotBlank()) {
-                ReceiptMetaRow("Pelanggan", t.namaPelanggan)
+            val compactMetaLines = remember(t) { buildCompactReceiptMetaLines(t) }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("receipt_meta_section")
+            ) {
+                compactMetaLines.forEach { metaLine ->
+                    ReceiptCompactMetaRow(metaLine)
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider(color = OutlineWarm)
+            Spacer(modifier = Modifier.height(6.dp))
+            HorizontalDivider(color = ReceiptDividerColor)
             Spacer(modifier = Modifier.height(8.dp))
 
             transaksiWithDetails.details.forEach { d ->
@@ -257,102 +269,137 @@ fun ReceiptPreviewCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "${d.qty}x ${d.namaMenu}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = EspressoDark
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.SansSerif,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = ReceiptInkBlack
                         )
                         if (d.addOnsSummary.isNotBlank()) {
                             Text(
                                 text = "  + ${d.addOnsSummary}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondaryMocha
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                                color = ReceiptInkBlack
                             )
                         }
                         if (d.catatan.isNotBlank()) {
                             Text(
                                 text = "  Catatan: ${d.catatan}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondaryMocha
+                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                                color = ReceiptInkBlack
                             )
                         }
                         Text(
                             text = "  @ ${CurrencyFormatter.formatRupiah(unitPrice)}",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 11.sp,
-                            color = TextSecondaryMocha
+                            style = TextStyle(
+                                fontFamily = FontFamily.SansSerif,
+                                fontFeatureSettings = "tnum",
+                                fontSize = 11.5.sp
+                            ),
+                            color = ReceiptInkBlack
                         )
                     }
                     Text(
                         text = CurrencyFormatter.formatRupiah(d.subtotalItem),
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        color = EspressoDark
+                        style = TextStyle(
+                            fontFamily = FontFamily.SansSerif,
+                            fontFeatureSettings = "tnum",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        ),
+                        color = ReceiptInkBlack
                     )
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
-            HorizontalDivider(color = OutlineWarm)
+            HorizontalDivider(color = ReceiptDividerColor)
             Spacer(modifier = Modifier.height(8.dp))
 
-            ReceiptMoneyRow("Subtotal", CurrencyFormatter.formatRupiah(t.subtotal), false)
+            ReceiptMoneyRow(
+                label = "Subtotal",
+                value = CurrencyFormatter.formatRupiah(t.subtotal),
+                testTag = "receipt_money_subtotal"
+            )
             if (t.diskonRupiah > 0L) {
                 val diskonLabel = if (t.tipeDiskon.equals("PERSEN", ignoreCase = true) && t.nilaiDiskon > 0L) {
                     "Diskon (${t.nilaiDiskon}%)"
                 } else {
                     "Diskon"
                 }
-                ReceiptMoneyRow(diskonLabel, "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}", false, valueColor = TerracottaRed)
+                ReceiptMoneyRow(
+                    label = diskonLabel,
+                    value = "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}",
+                    testTag = "receipt_money_diskon"
+                )
                 if (t.keteranganDiskon.isNotBlank()) {
                     Text(
                         text = "  Ket: ${t.keteranganDiskon}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                        color = ReceiptInkBlack,
                         modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
             }
             if (t.serviceChargeRupiah > 0L) {
                 ReceiptMoneyRow(
-                    "Service (${formatReceiptPercent(t.serviceChargePersen)}%)",
-                    CurrencyFormatter.formatRupiah(t.serviceChargeRupiah),
-                    false
+                    label = "Service (${formatReceiptPercent(t.serviceChargePersen)}%)",
+                    value = CurrencyFormatter.formatRupiah(t.serviceChargeRupiah),
+                    testTag = "receipt_money_service"
                 )
             }
             if (t.pajakRupiah > 0L) {
                 ReceiptMoneyRow(
-                    "Pajak (${formatReceiptPercent(t.pajakPersen)}%)",
-                    CurrencyFormatter.formatRupiah(t.pajakRupiah),
-                    false
+                    label = "Pajak (${formatReceiptPercent(t.pajakPersen)}%)",
+                    value = CurrencyFormatter.formatRupiah(t.pajakRupiah),
+                    testTag = "receipt_money_pajak"
                 )
             }
             Spacer(modifier = Modifier.height(4.dp))
             ReceiptMoneyRow(
-                if (t.isVoid) "TOTAL (VOID)" else "TOTAL BAYAR",
-                CurrencyFormatter.formatRupiah(t.totalBayar),
-                true,
-                valueColor = if (t.isVoid) TerracottaRed else EspressoDark
+                label = if (t.isVoid) "TOTAL (VOID)" else "TOTAL BAYAR",
+                value = CurrencyFormatter.formatRupiah(t.totalBayar),
+                isTotal = true,
+                emphasize = true,
+                testTag = "receipt_money_total"
             )
             Spacer(modifier = Modifier.height(4.dp))
             if (t.nominalTunai > 0L && t.nominalQris > 0L) {
-                ReceiptMoneyRow("Bayar Tunai", CurrencyFormatter.formatRupiah(t.nominalTunai), false)
-                ReceiptMoneyRow("Bayar QRIS", CurrencyFormatter.formatRupiah(t.nominalQris), false)
+                ReceiptMoneyRow(
+                    label = "Bayar Tunai",
+                    value = CurrencyFormatter.formatRupiah(t.nominalTunai),
+                    testTag = "receipt_money_tunai"
+                )
+                ReceiptMoneyRow(
+                    label = "Bayar QRIS",
+                    value = CurrencyFormatter.formatRupiah(t.nominalQris),
+                    testTag = "receipt_money_qris"
+                )
             } else {
-                ReceiptMoneyRow("Diterima (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), false)
+                ReceiptMoneyRow(
+                    label = "Diterima (${t.metodePembayaran})",
+                    value = CurrencyFormatter.formatRupiah(t.uangDiterima),
+                    testTag = "receipt_money_received"
+                )
                 if (t.metodePembayaran == "Tunai") {
-                    ReceiptMoneyRow("Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), true, valueColor = SageGreen)
+                    ReceiptMoneyRow(
+                        label = "Kembalian",
+                        value = CurrencyFormatter.formatRupiah(t.kembalian),
+                        emphasize = true,
+                        testTag = "receipt_money_change"
+                    )
                 }
             }
 
             if (pengaturanToko.footerStruk.isNotBlank()) {
                 Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = OutlineWarm)
+                HorizontalDivider(color = ReceiptDividerColor)
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = pengaturanToko.footerStruk,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondaryMocha,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                    color = ReceiptInkBlack,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -360,13 +407,13 @@ fun ReceiptPreviewCard(
 
             if (showIngredientsBreakdown) {
                 Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = OutlineWarm)
+                HorizontalDivider(color = ReceiptDividerColor)
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
                     text = "Rincian Pemotongan Bahan Baku & HPP",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = EspressoDark,
+                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.SansSerif),
+                    color = ReceiptInkBlack,
                     fontWeight = FontWeight.Bold
                 )
                 Spacer(modifier = Modifier.height(6.dp))
@@ -374,12 +421,12 @@ fun ReceiptPreviewCard(
                 if (aggregatedIngredients.isEmpty()) {
                     Text(
                         text = "Tidak ada bahan baku terhubung ke resep.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondaryMocha
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                        color = ReceiptInkBlack
                     )
                 } else {
                     Surface(
-                        color = WarmCreamSurface,
+                        color = ReceiptBadgeSurface,
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -393,21 +440,24 @@ fun ReceiptPreviewCard(
                                 ) {
                                     Text(
                                         text = "${ing.namaBahan} (-${CurrencyFormatter.formatStok(ing.jumlahTerpotong, ing.satuan)})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = EspressoDark,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                                        color = ReceiptInkBlack,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
                                         text = CurrencyFormatter.formatRupiah(ing.nilaiHpp),
-                                        fontFamily = JetBrainsMonoFamily,
-                                        fontSize = 12.sp,
-                                        color = TextSecondaryMocha
+                                        style = TextStyle(
+                                            fontFamily = FontFamily.SansSerif,
+                                            fontFeatureSettings = "tnum",
+                                            fontSize = 12.sp
+                                        ),
+                                        color = ReceiptInkBlack
                                     )
                                 }
                             }
                             HorizontalDivider(
                                 modifier = Modifier.padding(vertical = 6.dp),
-                                color = OutlineWarm
+                                color = ReceiptDividerColor
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -415,16 +465,19 @@ fun ReceiptPreviewCard(
                             ) {
                                 Text(
                                     text = "Total HPP Transaksi",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.SansSerif),
                                     fontWeight = FontWeight.Bold,
-                                    color = EspressoDark
+                                    color = ReceiptInkBlack
                                 )
                                 Text(
                                     text = CurrencyFormatter.formatRupiah(t.totalHpp),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = EspressoDark
+                                    style = TextStyle(
+                                        fontFamily = FontFamily.SansSerif,
+                                        fontFeatureSettings = "tnum",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = ReceiptInkBlack
                                 )
                             }
                             Row(
@@ -433,16 +486,19 @@ fun ReceiptPreviewCard(
                             ) {
                                 Text(
                                     text = if (t.isVoid) "Laba Kotor (VOID)" else "Laba Kotor Transaksi",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.SansSerif),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (t.isVoid) TerracottaRed else SageGreen
+                                    color = ReceiptInkBlack
                                 )
                                 Text(
                                     text = if (t.isVoid) "Rp 0" else CurrencyFormatter.formatRupiah(t.effectiveProfit()),
-                                    fontFamily = JetBrainsMonoFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = if (t.isVoid) TerracottaRed else SageGreen
+                                    style = TextStyle(
+                                        fontFamily = FontFamily.SansSerif,
+                                        fontFeatureSettings = "tnum",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    ),
+                                    color = ReceiptInkBlack
                                 )
                             }
                         }
@@ -453,16 +509,104 @@ fun ReceiptPreviewCard(
     }
 }
 
+internal data class CompactReceiptMetaLine(
+    val label: String,
+    val primaryValue: String,
+    val suffixValue: String = "",
+    val testTag: String
+)
+
+internal fun buildCompactReceiptMetaLines(t: Transaksi): List<CompactReceiptMetaLine> {
+    val kasir = t.namaKasir.ifBlank { "Pemilik" }
+    val tipeDisplay = if (t.tipePesanan.isNotBlank()) {
+        if (t.nomorMeja.isNotBlank()) "${t.tipePesanan} (Meja ${t.nomorMeja})" else t.tipePesanan
+    } else {
+        null
+    }
+    val pesananSummary = listOfNotNull(
+        tipeDisplay,
+        t.metodePembayaran.takeIf { it.isNotBlank() }
+    ).joinToString(" • ")
+
+    return buildList {
+        add(
+            CompactReceiptMetaLine(
+                label = "Kasir",
+                primaryValue = kasir,
+                suffixValue = CurrencyFormatter.formatDateTime(t.waktuTransaksi),
+                testTag = "receipt_meta_row_1"
+            )
+        )
+        add(
+            CompactReceiptMetaLine(
+                label = "Pesanan",
+                primaryValue = pesananSummary,
+                testTag = "receipt_meta_row_2"
+            )
+        )
+        if (t.namaPelanggan.isNotBlank()) {
+            add(
+                CompactReceiptMetaLine(
+                    label = "Pelanggan",
+                    primaryValue = t.namaPelanggan,
+                    testTag = "receipt_meta_row_3"
+                )
+            )
+        }
+    }
+}
+
 @Composable
-private fun ReceiptMetaRow(label: String, value: String) {
+private fun ReceiptCompactMetaRow(meta: CompactReceiptMetaLine) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+            .testTag(meta.testTag)
+            .padding(vertical = 1.5.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, style = MaterialTheme.typography.bodySmall, color = TextSecondaryMocha)
-        Text(text = value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, color = EspressoDark)
+        Text(
+            text = meta.label,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+            color = ReceiptInkBlack,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(68.dp)
+        )
+        Text(
+            text = ": ",
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+            color = ReceiptInkBlack,
+            maxLines = 1,
+            softWrap = false
+        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = meta.primaryValue,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                fontWeight = FontWeight.Medium,
+                color = ReceiptInkBlack,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = if (meta.suffixValue.isNotBlank()) {
+                    Modifier.weight(1f, fill = false)
+                } else {
+                    Modifier
+                }
+            )
+            if (meta.suffixValue.isNotBlank()) {
+                Text(
+                    text = " • ${meta.suffixValue}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.SansSerif),
+                    color = ReceiptInkBlack,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
 }
 
@@ -470,25 +614,59 @@ private fun ReceiptMetaRow(label: String, value: String) {
 private fun ReceiptMoneyRow(
     label: String,
     value: String,
-    bold: Boolean,
-    valueColor: Color = EspressoDark
+    isTotal: Boolean = false,
+    emphasize: Boolean = isTotal,
+    valueColor: Color = ReceiptInkBlack,
+    testTag: String? = null
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
+            .padding(vertical = if (isTotal) 2.dp else 1.5.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = label,
-            style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = if (bold) EspressoDark else TextSecondaryMocha
+            style = when {
+                isTotal -> MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                emphasize -> MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                else -> MaterialTheme.typography.bodySmall.copy(
+                    fontFamily = FontFamily.SansSerif,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = FontWeight.Normal
+                )
+            },
+            color = ReceiptInkBlack,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .weight(1f)
+                .alignByBaseline()
         )
         Text(
             text = value,
-            fontFamily = JetBrainsMonoFamily,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            fontSize = if (bold) 14.sp else 12.sp,
-            color = valueColor
+            style = TextStyle(
+                fontFamily = FontFamily.SansSerif,
+                fontFeatureSettings = "tnum",
+                fontWeight = if (isTotal || emphasize) FontWeight.Bold else FontWeight.Normal,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            ),
+            color = valueColor,
+            maxLines = 1,
+            modifier = Modifier.alignByBaseline()
         )
     }
 }

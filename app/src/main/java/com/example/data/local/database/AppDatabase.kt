@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
         Karyawan::class,
         ShiftKasir::class
     ],
-    version = 29,
+    version = 30,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -670,6 +670,25 @@ WiFi: Qilo_Guest / qilo1234',
             }
         }
 
+        internal val MIGRATION_29_30 = object : Migration(29, 30) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val hasKategori = db.query("PRAGMA table_info(bahan_baku)").use { cursor ->
+                    val nameIdx = cursor.getColumnIndex("name")
+                    var found = false
+                    while (cursor.moveToNext()) {
+                        if (nameIdx >= 0 && cursor.getString(nameIdx).equals("kategori", ignoreCase = true)) {
+                            found = true
+                            break
+                        }
+                    }
+                    found
+                }
+                if (!hasKategori) {
+                    db.execSQL("ALTER TABLE bahan_baku ADD COLUMN kategori TEXT NOT NULL DEFAULT 'Bahan Utama'")
+                }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -705,7 +724,8 @@ WiFi: Qilo_Guest / qilo1234',
                         MIGRATION_25_26,
                         MIGRATION_26_27,
                         MIGRATION_27_28,
-                        MIGRATION_28_29
+                        MIGRATION_28_29,
+                        MIGRATION_29_30
                     )
                     .fallbackToDestructiveMigration(true)
                     .fallbackToDestructiveMigrationOnDowngrade(true)
@@ -765,7 +785,8 @@ private suspend fun seedInitialData(db: AppDatabase) {
             satuan = "gram",
             stok = 5000.0,
             hargaModalPerSatuan = 20.0,
-            batasMinimum = 500.0
+            batasMinimum = 500.0,
+            kategori = com.example.data.local.entity.BahanKategori.BAHAN_UTAMA
         )
     )
     val oatId = bahanDao.insertBahan(
@@ -774,7 +795,8 @@ private suspend fun seedInitialData(db: AppDatabase) {
             satuan = "gram",
             stok = 2000.0,
             hargaModalPerSatuan = 45.0,
-            batasMinimum = 300.0
+            batasMinimum = 300.0,
+            kategori = com.example.data.local.entity.BahanKategori.BAHAN_UTAMA
         )
     )
     val matchaId = bahanDao.insertBahan(
@@ -783,7 +805,8 @@ private suspend fun seedInitialData(db: AppDatabase) {
             satuan = "gram",
             stok = 600.0,
             hargaModalPerSatuan = 350.0,
-            batasMinimum = 100.0
+            batasMinimum = 100.0,
+            kategori = com.example.data.local.entity.BahanKategori.BUBUK_MINUMAN
         )
     )
     val cup16Id = bahanDao.insertBahan(
@@ -792,7 +815,8 @@ private suspend fun seedInitialData(db: AppDatabase) {
             satuan = "pcs",
             stok = 120.0,
             hargaModalPerSatuan = 950.0,
-            batasMinimum = 20.0
+            batasMinimum = 20.0,
+            kategori = com.example.data.local.entity.BahanKategori.PENDUKUNG_DAN_CUP
         )
     )
     val esBatuId = bahanDao.insertBahan(
@@ -801,7 +825,8 @@ private suspend fun seedInitialData(db: AppDatabase) {
             satuan = "gram",
             stok = 6000.0,
             hargaModalPerSatuan = 5.0,
-            batasMinimum = 1000.0
+            batasMinimum = 1000.0,
+            kategori = com.example.data.local.entity.BahanKategori.BAHAN_UTAMA
         )
     )
 

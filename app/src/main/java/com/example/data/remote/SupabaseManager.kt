@@ -692,6 +692,8 @@ data class BahanBakuSyncDto(
     @SerialName("nama_kemasan") val namaKemasan: String? = null,
     @Serializable(with = FlexibleNullableDoubleSerializer::class)
     @SerialName("isi_per_kemasan") val isiPerKemasan: Double? = null,
+    @Serializable(with = FlexibleStringSerializer::class)
+    val kategori: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
 )
@@ -7699,6 +7701,7 @@ object SupabaseManager {
         pakaiKemasan = pakaiKemasan,
         namaKemasan = namaKemasan.trim().ifBlank { "Kemasan" },
         isiPerKemasan = if (pakaiKemasan && isiPerKemasan > 0.0) isiPerKemasan else 1.0,
+        kategori = com.example.data.local.entity.BahanKategori.normalize(kategori),
         updatedAt = updatedAt
     )
 

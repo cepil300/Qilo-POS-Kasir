@@ -23,10 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -90,6 +92,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.BahanBaku
+import com.example.data.local.entity.BahanKategori
 import com.example.data.local.entity.Menu
 import com.example.ui.components.CenteredMaxWidthContainer
 import com.example.ui.components.NegativeStockWarningCard
@@ -209,6 +212,7 @@ fun BahanScreen(
                             uiState = uiState,
                             onSubTabChange = viewModel::onSubTabChange,
                             onSearchChange = viewModel::onSearchQueryChange,
+                            onSelectKategoriFilter = viewModel::onSelectKategoriFilter,
                             onToggleLowStock = viewModel::onToggleOnlyLowStock,
                             onQuickRestock = { restockTargetId = it.id },
                             onEditBahan = { editTargetId = it.id },
@@ -260,6 +264,7 @@ fun BahanScreen(
                             uiState = uiState,
                             onSubTabChange = viewModel::onSubTabChange,
                             onSearchChange = viewModel::onSearchQueryChange,
+                            onSelectKategoriFilter = viewModel::onSelectKategoriFilter,
                             onToggleLowStock = viewModel::onToggleOnlyLowStock,
                             onQuickRestock = { restockTargetId = it.id },
                             onEditBahan = { editTargetId = it.id },
@@ -306,7 +311,7 @@ fun BahanScreen(
                 bahan = bahan,
                 existingBahanList = uiState.allBahan,
                 onDismiss = { editTargetId = null },
-                onConfirm = { nama, satuan, stok, modalPerSatuan, batasMinimum, pakaiKemasan, namaKemasan, isiPerKemasan ->
+                onConfirm = { nama, satuan, stok, modalPerSatuan, batasMinimum, pakaiKemasan, namaKemasan, isiPerKemasan, kategori ->
                     viewModel.updateBahan(
                         bahan = bahan,
                         nama = nama,
@@ -316,7 +321,8 @@ fun BahanScreen(
                         batasMinimum = batasMinimum,
                         pakaiKemasan = pakaiKemasan,
                         namaKemasan = namaKemasan,
-                        isiPerKemasan = isiPerKemasan
+                        isiPerKemasan = isiPerKemasan,
+                        kategori = kategori
                     )
                     editTargetId = null
                 }
@@ -553,7 +559,7 @@ private fun StokEditorialHeader(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun BahanFormPanel(
     uiState: BahanUiState,
@@ -706,6 +712,48 @@ private fun BahanFormPanel(
                                     .background(if (selected) MintContainer.copy(alpha = 0.5f) else Color.Transparent)
                                     .testTag("satuan_option_${unitValue}")
                             )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(if (isCompact) 4.dp else 6.dp)) {
+                Text(
+                    text = "Kategori Bahan",
+                    fontSize = if (isCompact) 11.5.sp else 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = InkMuted
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    BahanKategori.OPTIONS.forEach { kat ->
+                        val selected = BahanKategori.normalize(uiState.kategoriInput) == kat
+                        Surface(
+                            onClick = { viewModel.onKategoriInputChange(kat) },
+                            color = if (selected) MintContainer else NeutralChipSurface.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .heightIn(min = if (isCompact) 32.dp else 36.dp)
+                                .testTag("bahan_kategori_option_${BahanKategori.testTagSuffix(kat)}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompact) 10.dp else 12.dp,
+                                    vertical = if (isCompact) 6.dp else 8.dp
+                                )
+                            ) {
+                                Text(
+                                    text = kat,
+                                    fontSize = if (isCompact) 11.sp else 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) EmeraldDeep else InkMuted,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -974,6 +1022,7 @@ private fun BahanInventoryListPanel(
     uiState: BahanUiState,
     onSubTabChange: (StokSubTab) -> Unit,
     onSearchChange: (String) -> Unit,
+    onSelectKategoriFilter: (String) -> Unit,
     onToggleLowStock: (Boolean) -> Unit,
     onQuickRestock: (BahanBaku) -> Unit,
     onEditBahan: (BahanBaku) -> Unit,
@@ -1225,6 +1274,45 @@ private fun BahanInventoryListPanel(
                         .testTag("stok_search_input")
                 )
             }
+
+            if (!isProdukJadiTab) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("bahan_kategori_filter_row"),
+                    horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(BahanKategori.FILTER_OPTIONS, key = { it }) { kat ->
+                        val selected = uiState.selectedKategoriFilter.equals(kat, ignoreCase = true)
+                        Surface(
+                            onClick = { onSelectKategoriFilter(kat) },
+                            color = if (selected) MintContainer else NeutralChipSurface.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .heightIn(min = if (isCompact) 32.dp else 36.dp)
+                                .testTag("bahan_kategori_filter_${BahanKategori.testTagSuffix(kat)}")
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(
+                                    horizontal = if (isCompact) 11.dp else 13.dp,
+                                    vertical = if (isCompact) 6.dp else 7.dp
+                                )
+                            ) {
+                                Text(
+                                    text = kat,
+                                    fontSize = if (isCompact) 11.sp else 12.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (selected) EmeraldDeep else InkMuted,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         HorizontalDivider(color = subtleDivider)
 
@@ -1455,10 +1543,13 @@ private fun BahanInventoryListPanel(
         } else {
             if (uiState.filteredBahan.isEmpty()) {
                 EmptyStokPlaceholder(
-                    if (uiState.allBahan.isEmpty()) {
-                        "Belum ada bahan baku tercatat. Ketuk Input Stok untuk menambahkan."
-                    } else {
-                        "Tidak ada bahan baku yang cocok."
+                    when {
+                        uiState.allBahan.isEmpty() ->
+                            "Belum ada bahan baku tercatat. Ketuk Input Stok untuk menambahkan."
+                        uiState.searchQuery.isBlank() && uiState.selectedKategoriFilter != BahanKategori.SEMUA ->
+                            "Belum ada bahan baku di kategori ${uiState.selectedKategoriFilter}."
+                        else ->
+                            "Tidak ada bahan baku yang cocok."
                     }
                 )
             } else {
@@ -1593,17 +1684,38 @@ private fun QiloBahanStockCard(
                         }
                     }
 
-                    Text(
-                        text = if (isKaryawanMode) {
-                            "Min: ${CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan)}"
-                        } else {
-                            "Min ${CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan)} • Modal ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/${bahan.satuan}"
-                        },
-                        fontSize = if (isCompact) 10.5.sp else 11.5.sp,
-                        color = InkMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    val kategoriLabel = BahanKategori.normalize(bahan.kategori)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            color = NeutralChipSurface.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.testTag("bahan_item_kategori_${bahan.id}")
+                        ) {
+                            Text(
+                                text = kategoriLabel,
+                                fontSize = if (isCompact) 9.sp else 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = InkMuted,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = if (isKaryawanMode) {
+                                "Min: ${CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan)}"
+                            } else {
+                                "Min ${CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan)} • Modal ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/${bahan.satuan}"
+                            },
+                            fontSize = if (isCompact) 10.5.sp else 11.5.sp,
+                            color = InkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                     if (bahan.pakaiKemasan && bahan.isiPerKemasan > 1.0) {
                         val namaKemasanLabel = bahan.namaKemasan.ifBlank { "Kemasan" }
                         val stokDalamKemasan = bahan.stok / bahan.isiPerKemasan
@@ -2650,15 +2762,17 @@ private fun stokDialogFieldColors() = OutlinedTextFieldDefaults.colors(
     disabledSupportingTextColor = InkMuted
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EditBahanDialog(
     bahan: BahanBaku,
     existingBahanList: List<BahanBaku>,
     onDismiss: () -> Unit,
-    onConfirm: (String, String, Double, Double, Double, Boolean, String, Double) -> Unit
+    onConfirm: (String, String, Double, Double, Double, Boolean, String, Double, String) -> Unit
 ) {
     var namaText by remember(bahan.id) { mutableStateOf(bahan.nama) }
     var satuanSelected by remember(bahan.id) { mutableStateOf(bahan.satuan) }
+    var kategoriSelected by remember(bahan.id) { mutableStateOf(BahanKategori.normalize(bahan.kategori)) }
     var stokText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.stok)) }
     var modalText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.hargaModalPerSatuan)) }
     var batasMinText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.batasMinimum)) }
@@ -2746,6 +2860,40 @@ private fun EditBahanDialog(
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
                                         text = unitLabel,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) EmeraldDeep else InkMuted,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Kategori:", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = InkMuted)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        BahanKategori.OPTIONS.forEach { kat ->
+                            val selected = kategoriSelected == kat
+                            Surface(
+                                onClick = { kategoriSelected = kat },
+                                color = if (selected) MintContainer else NeutralChipSurface.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .testTag("dialog_edit_bahan_kategori_${BahanKategori.testTagSuffix(kat)}")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = kat,
                                         fontSize = 11.5.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) EmeraldDeep else InkMuted,
@@ -2880,7 +3028,8 @@ private fun EditBahanDialog(
                             batasMinVal,
                             pakaiKemasan,
                             namaKemasanText.trim().ifBlank { "Kemasan" },
-                            isiKemasanVal
+                            isiKemasanVal,
+                            kategoriSelected
                         )
                     }
                 },
