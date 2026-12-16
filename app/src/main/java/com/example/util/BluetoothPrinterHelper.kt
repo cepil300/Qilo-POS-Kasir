@@ -8,6 +8,8 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.example.data.local.entity.HoldOrder
@@ -19,7 +21,9 @@ import com.example.data.local.entity.resolvedNamaPemilik
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 
 enum class ThermalPrintTarget {
     CUSTOMER_RECEIPT,
@@ -92,6 +96,13 @@ object BluetoothPrinterHelper {
 
     private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     private const val PAPER_WIDTH_CHARS = 32
+    private const val PAPER_WIDTH_DOTS = 384
+    private const val LOGO_MAX_WIDTH_DOTS = 192
+    private const val LOGO_MAX_HEIGHT_DOTS = 128
+    private const val RASTER_BAND_HEIGHT_DOTS = 24
+    private const val SPP_CHUNK_SIZE = 256
+    private const val SPP_CHUNK_DELAY_MS = 25L
+    private const val SPP_DRAIN_DELAY_MS = 200L
     private val addOnPriceSuffixRegex = Regex("""\s*\(\s*\+?\s*Rp[\d.,\s]*\)""", RegexOption.IGNORE_CASE)
 
     fun hasBluetoothPermission(context: Context): Boolean {
@@ -473,8 +484,17 @@ object BluetoothPrinterHelper {
             socket.connect()
 
             socket.outputStream.use { out ->
-                out.write(payload)
-                out.flush()
+                var offset = 0
+                while (offset < payload.size) {
+                    val len = minOf(SPP_CHUNK_SIZE, payload.size - offset)
+                    out.write(payload, offset, len)
+                    out.flush()
+                    offset += len
+                    if (offset < payload.size) {
+                        Thread.sleep(SPP_CHUNK_DELAY_MS)
+                    }
+                }
+                Thread.sleep(SPP_DRAIN_DELAY_MS)
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -750,6 +770,7 @@ object BluetoothPrinterHelper {
         val storeName = pengaturan.namaToko.ifBlank { "Qilo" }
         out.write(byteArrayOf(0x1B, 0x40))
         out.write(byteArrayOf(0x1B, 0x61, 0x01))
+        writeLogoIfEnabled(out, pengaturan)
         out.write(byteArrayOf(0x1B, 0x45, 0x01))
         out.write(byteArrayOf(0x1D, 0x21, 0x01))
         out.write("$storeName\n".toByteArray(Charsets.UTF_8))
@@ -810,8 +831,9 @@ object BluetoothPrinterHelper {
 
         // ESC @ (Initialize printer)
         out.write(byteArrayOf(0x1B, 0x40))
-        // Align center + Bold + Double Height for Shop Header
+        // Align center + Logo (if enabled) + Bold + Double Height for Shop Header
         out.write(byteArrayOf(0x1B, 0x61, 0x01))
+        writeLogoIfEnabled(out, pengaturan)
         out.write(byteArrayOf(0x1B, 0x45, 0x01))
         out.write(byteArrayOf(0x1D, 0x21, 0x01))
         wrapParagraphs(storeName).forEach { line ->
@@ -1095,6 +1117,158 @@ object BluetoothPrinterHelper {
     private fun formatPct(value: Double): String {
         return if (value % 1.0 == 0.0) value.toInt().toString()
         else String.format(java.util.Locale.US, "%.1f", value)
+    }
+
+    private fun writeLogoIfEnabled(out: ByteArrayOutputStream, pengaturan: PengaturanToko) {
+        if (!pengaturan.tampilkanLogo || pengaturan.logoPath.isBlank()) return
+        val logoBytes = buildEscPosLogoRasterBytes(pengaturan.logoPath) ?: return
+        out.write(byteArrayOf(0x1B, 0x61, 0x01))
+        out.write(logoBytes)
+        out.write(byteArrayOf(0x0A))
+        out.write(byteArrayOf(0x1B, 0x61, 0x01))
+    }
+
+    internal fun buildEscPosLogoRasterBytes(logoPath: String): ByteArray? {
+        val decoded = decodeLogoBitmapForThermal(logoPath) ?: return null
+        return try {
+            encodeBitmapToEscPosRaster58mm(decoded)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            if (!decoded.isRecycled) {
+                decoded.recycle()
+            }
+        }
+    }
+
+    internal fun encodeBitmapToEscPosRaster58mm(
+        source: Bitmap,
+        maxLogoWidthDots: Int = LOGO_MAX_WIDTH_DOTS,
+        maxLogoHeightDots: Int = LOGO_MAX_HEIGHT_DOTS,
+        bandHeightDots: Int = RASTER_BAND_HEIGHT_DOTS
+    ): ByteArray {
+        val readableSource = if (source.config == Bitmap.Config.HARDWARE) {
+            source.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            source
+        }
+        try {
+            val srcW = readableSource.width.coerceAtLeast(1)
+            val srcH = readableSource.height.coerceAtLeast(1)
+            val srcPixels = IntArray(srcW * srcH)
+            readableSource.getPixels(srcPixels, 0, srcW, 0, 0, srcW, srcH)
+
+            val scale = minOf(
+                maxLogoWidthDots.toFloat() / srcW.toFloat(),
+                maxLogoHeightDots.toFloat() / srcH.toFloat(),
+                2.0f
+            )
+            val targetW = (srcW * scale).roundToInt().coerceIn(1, maxLogoWidthDots)
+            val targetH = (srcH * scale).roundToInt().coerceIn(1, maxLogoHeightDots)
+            // Keep raster tightly sized to logo width (<= 24 bytes / 192 dots) so
+            // 58mm printers with <384 dot printable width or small buffers never drop GS v 0;
+            // horizontal centering is handled by ESC a 1.
+            val widthBytes = ((targetW + 7) / 8).coerceAtLeast(1)
+            val paddedWidthDots = widthBytes * 8
+            val xOffset = (paddedWidthDots - targetW) / 2
+            val safeBandHeight = bandHeightDots.coerceIn(1, 24)
+            val bandCount = (targetH + safeBandHeight - 1) / safeBandHeight
+            val out = ByteArrayOutputStream(bandCount * 8 + widthBytes * targetH)
+
+            var bandStartY = 0
+            while (bandStartY < targetH) {
+                val currentBandH = minOf(safeBandHeight, targetH - bandStartY)
+                // GS v 0 m xL xH yL yH (Raster bit image, m=0 normal)
+                out.write(
+                    byteArrayOf(
+                        0x1D,
+                        0x76,
+                        0x30,
+                        0x00,
+                        (widthBytes and 0xFF).toByte(),
+                        ((widthBytes shr 8) and 0xFF).toByte(),
+                        (currentBandH and 0xFF).toByte(),
+                        ((currentBandH shr 8) and 0xFF).toByte()
+                    )
+                )
+
+                for (dy in bandStartY until (bandStartY + currentBandH)) {
+                    val syStart = ((dy.toFloat() / targetH.toFloat()) * srcH).toInt().coerceIn(0, srcH - 1)
+                    val syEnd = (((dy + 1).toFloat() / targetH.toFloat()) * srcH).toInt().coerceIn(syStart + 1, srcH)
+                    for (byteIdx in 0 until widthBytes) {
+                        val xStart = byteIdx * 8
+                        var slice = 0
+                        for (bit in 0 until 8) {
+                            val localX = (xStart + bit) - xOffset
+                            if (localX in 0 until targetW) {
+                                val sxStart = ((localX.toFloat() / targetW.toFloat()) * srcW).toInt().coerceIn(0, srcW - 1)
+                                val sxEnd = (((localX + 1).toFloat() / targetW.toFloat()) * srcW).toInt().coerceIn(sxStart + 1, srcW)
+
+                                var sumR = 0.0
+                                var sumG = 0.0
+                                var sumB = 0.0
+                                var count = 0
+                                for (sy in syStart until syEnd) {
+                                    val rowBase = sy * srcW
+                                    for (sx in sxStart until sxEnd) {
+                                        val argb = srcPixels[rowBase + sx]
+                                        val a = ((argb ushr 24) and 0xFF) / 255.0
+                                        val r = (argb ushr 16) and 0xFF
+                                        val g = (argb ushr 8) and 0xFF
+                                        val b = argb and 0xFF
+                                        // Alpha-composite onto white paper
+                                        sumR += r * a + 255.0 * (1.0 - a)
+                                        sumG += g * a + 255.0 * (1.0 - a)
+                                        sumB += b * a + 255.0 * (1.0 - a)
+                                        count++
+                                    }
+                                }
+                                if (count > 0) {
+                                    val luminance = (0.299 * (sumR / count)) +
+                                        (0.587 * (sumG / count)) +
+                                        (0.114 * (sumB / count))
+                                    if (luminance < 195.0) {
+                                        slice = slice or (1 shl (7 - bit))
+                                    }
+                                }
+                            }
+                        }
+                        out.write(slice)
+                    }
+                }
+                bandStartY += currentBandH
+            }
+            return out.toByteArray()
+        } finally {
+            if (readableSource !== source && !readableSource.isRecycled) {
+                readableSource.recycle()
+            }
+        }
+    }
+
+    private fun decodeLogoBitmapForThermal(logoPath: String): Bitmap? {
+        return try {
+            val normalizedPath = logoPath.removePrefix("file://").trim()
+            val file = File(normalizedPath)
+            if (!file.exists() || file.length() <= 0L) return null
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(normalizedPath, boundsOpts)
+            if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+            var sampleSize = 1
+            while (
+                boundsOpts.outWidth / sampleSize > PAPER_WIDTH_DOTS * 2 ||
+                boundsOpts.outHeight / sampleSize > LOGO_MAX_HEIGHT_DOTS * 2
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(normalizedPath, decodeOpts)
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun formatColumns(left: String, right: String): String {

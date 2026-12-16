@@ -194,7 +194,7 @@ fun HistoriScreen(
         val safeCopies = uiState.pengaturanToko.jumlahSalinanStruk.coerceIn(1, 5)
         scope.launch {
             val res = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(8_000L) {
+                withTimeoutOrNull(12_000L) {
                     BluetoothPrinterHelper.printConfiguredTarget58mm(
                         context = context,
                         target = ThermalPrintTarget.CUSTOMER_RECEIPT,

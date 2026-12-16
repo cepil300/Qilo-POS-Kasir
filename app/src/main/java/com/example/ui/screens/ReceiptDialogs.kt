@@ -861,7 +861,7 @@ fun ReceiptSuccessDialog(
         printingTarget = target
         scope.launch {
             val res = withContext(Dispatchers.IO) {
-                withTimeoutOrNull(8_000L) {
+                withTimeoutOrNull(12_000L) {
                     BluetoothPrinterHelper.printConfiguredTarget58mm(
                         context = context,
                         target = target,

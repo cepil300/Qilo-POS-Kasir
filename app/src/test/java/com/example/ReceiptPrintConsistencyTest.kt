@@ -1,6 +1,8 @@
 package com.example
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -32,6 +34,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
+import java.io.FileOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -255,5 +259,81 @@ class ReceiptPrintConsistencyTest {
         composeRule.onNodeWithTag("print_bluetooth_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Pilih Printer Thermal 58mm").assertIsDisplayed()
+    }
+
+    @Test
+    fun `58mm thermal receipt and test page emit GS v 0 raster logo when tampilkanLogo is true`() {
+        val (twd, pengaturan) = sampleReceipt()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val logoFile = File(context.cacheDir, "test_store_logo_dirawa.png")
+        try {
+            // Create dark-green 120x120 logo with transparent outer margin and white center square
+            val bmp = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(120 * 120) { idx ->
+                val x = idx % 120
+                val y = idx / 120
+                when {
+                    x in 40 until 80 && y in 40 until 80 -> Color.WHITE
+                    x in 10 until 110 && y in 10 until 110 -> Color.rgb(31, 75, 44)
+                    else -> Color.TRANSPARENT
+                }
+            }
+            bmp.setPixels(pixels, 0, 120, 0, 0, 120, 120)
+            FileOutputStream(logoFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            bmp.recycle()
+
+            val withLogoSettings = pengaturan.copy(
+                logoPath = logoFile.absolutePath,
+                tampilkanLogo = true
+            )
+            val receiptBytes = BluetoothPrinterHelper.buildEscPos58mmPayload(twd, withLogoSettings)
+            val testPageBytes = BluetoothPrinterHelper.buildTestPagePayload(withLogoSettings)
+            val withoutLogoBytes = BluetoothPrinterHelper.buildEscPos58mmPayload(
+                twd,
+                withLogoSettings.copy(tampilkanLogo = false)
+            )
+
+            // Banded GS v 0 m xL xH yL yH (128x128 logo -> 128 dots wide = 16 bytes, 24 rows per band)
+            val gsV0Header = byteArrayOf(0x1D, 0x76, 0x30, 0x00, 16, 0x00)
+            fun findAllSubArrays(haystack: ByteArray, needle: ByteArray): List<Int> {
+                val matches = mutableListOf<Int>()
+                outer@ for (i in 0..(haystack.size - needle.size)) {
+                    for (j in needle.indices) {
+                        if (haystack[i + j] != needle[j]) continue@outer
+                    }
+                    matches.add(i)
+                }
+                return matches
+            }
+
+            val receiptLogoMatches = findAllSubArrays(receiptBytes, gsV0Header)
+            val testLogoMatches = findAllSubArrays(testPageBytes, gsV0Header)
+            assertTrue("Expected banded GS v 0 raster logo in thermal receipt payload", receiptLogoMatches.size >= 2)
+            assertTrue("Expected banded GS v 0 raster logo in test page payload", testLogoMatches.size >= 2)
+            assertTrue("Expected no GS v 0 command when tampilkanLogo=false", findAllSubArrays(withoutLogoBytes, gsV0Header).isEmpty())
+
+            // Verify bands have height <= 24 and sum to 128 rows total
+            val totalRows = receiptLogoMatches.sumOf { idx ->
+                val yL = receiptBytes[idx + 6].toInt() and 0xFF
+                val yH = receiptBytes[idx + 7].toInt() and 0xFF
+                val bandH = yL or (yH shl 8)
+                assertTrue("Each GS v 0 band height must be <= 24 rows", bandH in 1..24)
+                bandH
+            }
+            assertEquals(128, totalRows)
+
+            // Verify middle band (band index 2 -> y = 48..71, where y=60 has transparent edge, dark border, and white center)
+            val midBandIdx = receiptLogoMatches[2]
+            val midBandDataStart = midBandIdx + 8
+            val row60Start = midBandDataStart + (60 - 48) * 16
+            // Far-left transparent edge (x=0..7) should be 0x00, dark green border (x ~ 16..23) non-zero, white center (x ~ 64..71) 0x00
+            assertEquals(0, receiptBytes[row60Start].toInt() and 0xFF)
+            assertTrue((receiptBytes[row60Start + 2].toInt() and 0xFF) != 0)
+            assertEquals(0, receiptBytes[row60Start + 8].toInt() and 0xFF)
+        } finally {
+            logoFile.delete()
+        }
     }
 }
