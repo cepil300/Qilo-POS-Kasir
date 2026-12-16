@@ -1,3 +1,7 @@
+## v1.0.40 (2026-12-16)
+
+- Fitur baru: Menambahkan unit normalization dan flexible serialization untuk ingredients
+
 ## v1.0.39 (2026-12-16)
 
 - Fitur baru: Support stok_minimum and batas_stok_menipis for bahan baku

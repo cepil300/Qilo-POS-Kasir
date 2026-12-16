@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.kopikasir.mkrvpw"
     minSdk = 24
     targetSdk = 36
-    versionCode = 40
-    versionName = "1.0.39"
+    versionCode = 41
+    versionName = "1.0.40"
 
     buildConfigField("String", "SUPABASE_URL", "\"https://rlroqjbuhqgiifszoutz.supabase.co\"")
     buildConfigField("String", "SUPABASE_ANON_KEY", "\"sb_publishable_oYhmkOP8FRqBgl71hy-aVg_sAaN7yXG\"")
