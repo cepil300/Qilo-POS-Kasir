@@ -1,3 +1,7 @@
+## v1.0.39 (2026-12-16)
+
+- Fitur baru: Support stok_minimum and batas_stok_menipis for bahan baku
+
 ## v1.0.38 (2026-12-14)
 
 - Fitur baru: Menambahkan cash rounding dan printer configuration features
