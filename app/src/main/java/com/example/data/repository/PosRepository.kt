@@ -2889,7 +2889,8 @@ class PosRepository(
         forceMasterOverwrite: Boolean,
         fetchSucceeded: Boolean,
         lastSyncTime: Long,
-        tombstones: List<SyncDeleteTombstone>
+        tombstones: List<SyncDeleteTombstone>,
+        allowCloudBatasMinimumWhenSynced: Boolean = false
     ): Map<String, Long> {
         val activeUserId = cachedCloudUserId
         val filteredRemote = remoteBahan.filterNot { remote ->
@@ -2924,6 +2925,7 @@ class PosRepository(
             } else {
                 remote.hargaModalSatuan.toDouble()
             }
+            val remoteBatasMinimum = remote.resolvedBatasMinimum()
             val matched = (if (remote.localId > 0L) localBahanById[remote.localId] else null)
                 ?: localBahanByName[cleanName.lowercase()]
             val localId = if (matched != null) {
@@ -2946,6 +2948,12 @@ class PosRepository(
                     hasUnsyncedLocalEdit -> remote.updatedAt > matched.updatedAt + 30_000L
                     else -> remote.updatedAt > matched.updatedAt
                 }
+                val canApplyCloudBatasMinimum = !isRemoteNewer &&
+                    !isPendingLocalPush &&
+                    (lastSyncTime > 0L || allowCloudBatasMinimumWhenSynced) &&
+                    remote.hasExplicitBatasMinimum() &&
+                    abs(matched.batasMinimum - remoteBatasMinimum) > 1e-6 &&
+                    (matched.updatedAt <= lastSyncTime || remote.updatedAt > matched.updatedAt || allowCloudBatasMinimumWhenSynced)
                 if (isRemoteNewer) {
                     val nameConflict = localBahanByName[cleanName.lowercase()]?.takeIf { it.id != matched.id }
                     val targetName = if (nameConflict == null) cleanName else matched.nama
@@ -2963,12 +2971,20 @@ class PosRepository(
                         satuan = remote.satuan.ifBlank { matched.satuan },
                         stok = remote.stok,
                         hargaModalPerSatuan = resolvedHargaModal,
-                        batasMinimum = remote.batasMinimum,
+                        batasMinimum = remoteBatasMinimum,
                         pakaiKemasan = resolvedPakaiKemasan,
                         namaKemasan = resolvedNamaKemasan,
                         isiPerKemasan = if (resolvedPakaiKemasan) resolvedIsiKemasan else 1.0,
                         kategori = resolvedKategori,
                         updatedAt = remote.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                    )
+                    bahanBakuDao.updateBahan(updated)
+                    localBahanById[updated.id] = updated
+                    localBahanByName[updated.nama.trim().lowercase()] = updated
+                } else if (canApplyCloudBatasMinimum) {
+                    val updated = matched.copy(
+                        batasMinimum = remoteBatasMinimum,
+                        updatedAt = maxOf(matched.updatedAt, remote.updatedAt)
                     )
                     bahanBakuDao.updateBahan(updated)
                     localBahanById[updated.id] = updated
@@ -2988,7 +3004,7 @@ class PosRepository(
                     satuan = remote.satuan.ifBlank { "gram" },
                     stok = remote.stok,
                     hargaModalPerSatuan = resolvedHargaModal,
-                    batasMinimum = remote.batasMinimum,
+                    batasMinimum = remoteBatasMinimum,
                     pakaiKemasan = resolvedPakaiKemasan,
                     namaKemasan = resolvedNamaKemasan,
                     isiPerKemasan = resolvedIsiKemasan,
@@ -3294,6 +3310,12 @@ class PosRepository(
             localId = local.id
         ) ?: 0L
         val effectiveLocalTs = maxOf(local.updatedAt, pendingTs)
+        val isOnlyBatasMinimumChanged = pendingTs == 0L &&
+            remote.hasExplicitBatasMinimum() &&
+            abs(local.batasMinimum - remote.resolvedBatasMinimum()) > 1e-6 &&
+            abs(local.stok - remote.stok) <= 1e-6 &&
+            (remote.updatedAt <= 0L || remote.updatedAt >= local.updatedAt)
+        if (isOnlyBatasMinimumChanged) return false
         if (remote.updatedAt <= 0L) return true
         if (effectiveLocalTs >= remote.updatedAt) return true
         return false
@@ -3324,7 +3346,8 @@ class PosRepository(
             forceMasterOverwrite = false,
             fetchSucceeded = false,
             lastSyncTime = pengaturan.lastSyncTime,
-            tombstones = tombstones
+            tombstones = tombstones,
+            allowCloudBatasMinimumWhenSynced = true
         )
         return true
     }

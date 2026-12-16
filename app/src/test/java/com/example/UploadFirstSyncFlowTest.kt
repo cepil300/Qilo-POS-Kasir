@@ -19,6 +19,7 @@ import com.example.util.DeviceIdentityManager
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
@@ -817,5 +818,189 @@ class UploadFirstSyncFlowTest {
         assertEquals(18.0, db.menuDao().getMenuById(menuId)!!.stokLangsung, 1e-6)
         assertEquals(650.0, db.bahanBakuDao().getBahanById(bahan.id)!!.stok, 1e-6)
     }
+
+    @Test
+    fun `bahanBaku toSyncDto sends stok_minimum and decodes stok_minimum with batas_stok_menipis fallback`() {
+        val now = 1_798_600_000_000L
+        val bahan = BahanBaku(
+            id = 5L,
+            nama = "Susu Full Cream",
+            satuan = "ml",
+            stok = 2000.0,
+            hargaModalPerSatuan = 22.0,
+            batasMinimum = 350.0,
+            updatedAt = now
+        )
+        val dto = with(SupabaseManager) {
+            bahan.toSyncDto(userId = "user-bahan-sync", remoteId = "rem-bahan-5")
+        }
+        val rawObj = json.encodeToJsonElement(dto).jsonObject
+        val transformed = SupabaseManager.transformRowForTable(
+            table = "bahan_baku",
+            rawRow = rawObj,
+            excludedCols = emptySet(),
+            isoCols = emptySet(),
+            intCols = emptySet(),
+            nowMillis = now
+        )
+
+        assertEquals(350.0, transformed["stok_minimum"]!!.jsonPrimitive.doubleOrNull!!, 1e-6)
+        assertEquals(350.0, transformed["batas_minimum"]!!.jsonPrimitive.doubleOrNull!!, 1e-6)
+        assertFalse(transformed.containsKey("batas_stok_menipis"))
+
+        val intStokMinJson = """
+            {
+              "id": "rem-bahan-5",
+              "user_id": "user-bahan-sync",
+              "nama": "Susu Full Cream",
+              "satuan": "ml",
+              "stok": 2000,
+              "stok_minimum": 420,
+              "batas_minimum": 150.0,
+              "updated_at": "2026-12-01T10:00:00Z"
+            }
+        """.trimIndent()
+        val decodedInt = json.decodeFromString<BahanBakuSyncDto>(intStokMinJson)
+        assertEquals(420.0, decodedInt.resolvedBatasMinimum(), 1e-6)
+        assertTrue(decodedInt.hasExplicitBatasMinimum())
+
+        val doubleStokMinJson = """
+            {
+              "id": "rem-bahan-5",
+              "user_id": "user-bahan-sync",
+              "nama": "Susu Full Cream",
+              "satuan": "ml",
+              "stok": 2000.5,
+              "stok_minimum": 275.5,
+              "batas_stok_menipis": 999,
+              "updated_at": 1798600001000
+            }
+        """.trimIndent()
+        val decodedDouble = json.decodeFromString<BahanBakuSyncDto>(doubleStokMinJson)
+        assertEquals(275.5, decodedDouble.resolvedBatasMinimum(), 1e-6)
+
+        val zeroStokMinJson = """
+            {
+              "id": "rem-bahan-5",
+              "user_id": "user-bahan-sync",
+              "nama": "Susu Full Cream",
+              "satuan": "ml",
+              "stok": 2000,
+              "stok_minimum": 0,
+              "batas_minimum": 150.0
+            }
+        """.trimIndent()
+        val decodedZero = json.decodeFromString<BahanBakuSyncDto>(zeroStokMinJson)
+        assertEquals(0.0, decodedZero.resolvedBatasMinimum(), 1e-6)
+        assertTrue(decodedZero.hasExplicitBatasMinimum())
+
+        val fallbackMenipisJson = """
+            {
+              "id": "rem-bahan-5",
+              "user_id": "user-bahan-sync",
+              "nama": "Susu Full Cream",
+              "satuan": "ml",
+              "stok": 2000,
+              "stok_minimum": null,
+              "batas_stok_menipis": 180.25,
+              "batas_minimum": 150.0
+            }
+        """.trimIndent()
+        val sanitizedFallback = SupabaseManager.stripJsonNulls(json.parseToJsonElement(fallbackMenipisJson).jsonObject)
+        val decodedFallback = json.decodeFromJsonElement<BahanBakuSyncDto>(sanitizedFallback)
+        assertEquals(180.25, decodedFallback.resolvedBatasMinimum(), 1e-6)
+        assertTrue(decodedFallback.hasExplicitBatasMinimum())
+    }
+
+    @Test
+    fun `mergePulledCloudUpdates and realtime update Room batasMinimum when only stok_minimum changes on Web`() = runTest {
+        val baseTime = 1_798_700_000_000L
+        val userId = "user-web-stok-min"
+        repository.savePengaturan(
+            PengaturanToko(
+                id = 1,
+                userId = userId,
+                autoSyncEnabled = false,
+                lastSyncTime = baseTime,
+                updatedAt = baseTime
+            )
+        )
+
+        val bahan = repository.tambahAtauRestockBahan(
+            nama = "Gula Cair",
+            satuan = "ml",
+            jumlahStok = 1000.0,
+            totalHargaBeli = 25_000.0,
+            batasMinimum = 150.0
+        )
+        // Simulate already synced with updatedAt == baseTime
+        val syncedLocal = bahan.copy(updatedAt = baseTime)
+        db.bahanBakuDao().updateBahan(syncedLocal)
+        repository.clearBahanPendingPush(bahan.id, baseTime, userId)
+
+        // 1. Web Dashboard updates ONLY stok_minimum WITHOUT bumping updated_at (same timestamp)
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = emptyList(),
+            remoteBahan = listOf(
+                BahanBakuSyncDto(
+                    id = "remote-gula-cair",
+                    userId = userId,
+                    localId = bahan.id,
+                    nama = "Gula Cair",
+                    satuan = "ml",
+                    stok = 1000.0,
+                    hargaModalPerSatuan = 25.0,
+                    stokMinimum = 320.0,
+                    batasMinimum = 150.0,
+                    updatedAt = baseTime
+                )
+            ),
+            fetchStatus = CloudFetchStatus(bahanSucceeded = true)
+        )
+        assertEquals(320.0, db.bahanBakuDao().getBahanById(bahan.id)!!.batasMinimum, 1e-6)
+
+        // 2. Web Dashboard updates ONLY stok_minimum WITH bumped updated_at
+        repository.mergePulledCloudUpdates(
+            remoteProfile = null,
+            remoteMenus = emptyList(),
+            remoteBahan = listOf(
+                BahanBakuSyncDto(
+                    id = "remote-gula-cair",
+                    userId = userId,
+                    localId = bahan.id,
+                    nama = "Gula Cair",
+                    satuan = "ml",
+                    stok = 1000.0,
+                    hargaModalPerSatuan = 25.0,
+                    stokMinimum = 450.0,
+                    batasMinimum = 150.0,
+                    updatedAt = baseTime + 5_000L
+                )
+            ),
+            fetchStatus = CloudFetchStatus(bahanSucceeded = true)
+        )
+        assertEquals(450.0, db.bahanBakuDao().getBahanById(bahan.id)!!.batasMinimum, 1e-6)
+
+        // 3. Realtime update changing ONLY batas_stok_menipis fallback without updated_at bump
+        val appliedRealtime = repository.handleRealtimeBahanUpdate(
+            BahanBakuSyncDto(
+                id = "remote-gula-cair",
+                userId = userId,
+                localId = bahan.id,
+                nama = "Gula Cair",
+                satuan = "ml",
+                stok = 1000.0,
+                hargaModalPerSatuan = 25.0,
+                stokMinimum = null,
+                batasStokMenipis = 500.0,
+                batasMinimum = 150.0,
+                updatedAt = 0L
+            )
+        )
+        assertTrue(appliedRealtime)
+        assertEquals(500.0, db.bahanBakuDao().getBahanById(bahan.id)!!.batasMinimum, 1e-6)
+    }
 }
+
 

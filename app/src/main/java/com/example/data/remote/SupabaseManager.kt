@@ -705,6 +705,10 @@ data class BahanBakuSyncDto(
     @SerialName("harga_modal_satuan") val hargaModalSatuan: Long = 0L,
     @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("harga_modal_per_satuan") val hargaModalPerSatuan: Double = 0.0,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
+    @SerialName("stok_minimum") val stokMinimum: Double? = null,
+    @Serializable(with = FlexibleNullableDoubleSerializer::class)
+    @SerialName("batas_stok_menipis") val batasStokMenipis: Double? = null,
     @Serializable(with = FlexibleDoubleSerializer::class)
     @SerialName("batas_minimum") val batasMinimum: Double = 150.0,
     @Serializable(with = FlexibleNullableBooleanSerializer::class)
@@ -717,7 +721,13 @@ data class BahanBakuSyncDto(
     val kategori: String = "",
     @Serializable(with = FlexibleEpochMillisSerializer::class)
     @SerialName("updated_at") val updatedAt: Long = 0L
-)
+) {
+    fun hasExplicitBatasMinimum(): Boolean =
+        stokMinimum != null || batasStokMenipis != null
+
+    fun resolvedBatasMinimum(): Double =
+        (stokMinimum ?: batasStokMenipis ?: batasMinimum).coerceAtLeast(0.0)
+}
 
 @Serializable
 data class TransaksiSyncDto(
@@ -5719,12 +5729,28 @@ object SupabaseManager {
             )
             val isPendingAny = PendingSyncStore.isPending(userId, PendingSyncStore.TABLE_BAHAN, local.id)
             val isCheckoutDeltaOnly = local.id in checkoutDeltaOnlyBahanIds && !requiresFullPush && remote != null
-            val shouldPush = (local.id !in rpcAdjustedBahanIds) && (
+            val hasUnsyncedLocalEdit = isPendingAny ||
+                requiresFullPush ||
+                (latestPengaturan.lastSyncTime > 0L && local.updatedAt > latestPengaturan.lastSyncTime)
+            val hasContentDiff = remote == null ||
+                !remote.nama.trim().equals(local.nama.trim(), ignoreCase = false) ||
+                !remote.satuan.trim().equals(local.satuan.trim(), ignoreCase = false) ||
+                abs(remote.stok - local.stok) > 1e-6 ||
+                abs(remote.resolvedBatasMinimum() - local.batasMinimum) > 1e-6
+            val cloudHasExplicitThresholdWithoutTimestamp = remote != null &&
+                !hasUnsyncedLocalEdit &&
+                remote.updatedAt == 0L &&
+                remote.hasExplicitBatasMinimum() &&
+                abs(remote.resolvedBatasMinimum() - local.batasMinimum) > 1e-6
+            val shouldPush = (local.id !in rpcAdjustedBahanIds) && !cloudHasExplicitThresholdWithoutTimestamp && (
                 requiresFullPush ||
                     remote == null ||
                     remote.updatedAt == 0L ||
                     (isPendingAny && !isCheckoutDeltaOnly) ||
-                    (!isCheckoutDeltaOnly && local.updatedAt > remote.updatedAt)
+                    (!isCheckoutDeltaOnly && (
+                        local.updatedAt > remote.updatedAt ||
+                            (hasUnsyncedLocalEdit && hasContentDiff && remote.updatedAt <= local.updatedAt + 30_000L)
+                        ))
                 )
             if (shouldPush) {
                 local to local.toSyncDto(userId = userId, remoteId = resolvedRemoteId)
@@ -7727,6 +7753,7 @@ object SupabaseManager {
         stok = stok,
         hargaModalSatuan = hargaModalPerSatuan.roundToLong(),
         hargaModalPerSatuan = hargaModalPerSatuan,
+        stokMinimum = batasMinimum,
         batasMinimum = batasMinimum,
         pakaiKemasan = pakaiKemasan,
         namaKemasan = namaKemasan.trim().ifBlank { "Kemasan" },

@@ -1222,5 +1222,87 @@ class SupabaseSyncResilienceTest {
         )
         assertEquals("POS-0042", pulledPosAlias.resolvedNomorStruk())
     }
-}
 
+    @Test
+    fun bahanBakuSyncDto_resolvesStokMinimumAndBatasStokMenipisAndPushesStokMinimum() {
+        val fromWebInt = json.decodeFromString<BahanBakuSyncDto>(
+            """
+            {
+              "id": "bh-1",
+              "user_id": "u-1",
+              "nama": "Biji Kopi",
+              "satuan": "gram",
+              "stok": 1000,
+              "stok_minimum": 250,
+              "batas_minimum": 150.0,
+              "updated_at": "2026-12-01T10:00:00Z"
+            }
+            """.trimIndent()
+        )
+        assertEquals(250.0, fromWebInt.resolvedBatasMinimum(), 1e-6)
+        assertTrue(fromWebInt.hasExplicitBatasMinimum())
+
+        val fromWebDouble = json.decodeFromString<BahanBakuSyncDto>(
+            """
+            {
+              "id": "bh-2",
+              "user_id": "u-1",
+              "nama": "Susu Oat",
+              "satuan": "ml",
+              "stok": 1200.5,
+              "stok_minimum": 175.75,
+              "batas_stok_menipis": 900
+            }
+            """.trimIndent()
+        )
+        assertEquals(175.75, fromWebDouble.resolvedBatasMinimum(), 1e-6)
+
+        val fromFallback = json.decodeFromString<BahanBakuSyncDto>(
+            """
+            {
+              "id": "bh-3",
+              "user_id": "u-1",
+              "nama": "Gula Aren",
+              "satuan": "gram",
+              "stok": 800,
+              "stok_minimum": null,
+              "batas_stok_menipis": 200
+            }
+            """.trimIndent()
+        )
+        assertEquals(200.0, fromFallback.resolvedBatasMinimum(), 1e-6)
+        assertTrue(fromFallback.hasExplicitBatasMinimum())
+
+        val local = BahanBaku(
+            id = 9L,
+            nama = "Sirup Caramel",
+            satuan = "ml",
+            stok = 1500.0,
+            hargaModalPerSatuan = 40.0,
+            batasMinimum = 325.0,
+            updatedAt = 1_796_200_000_000L
+        )
+        val pushDto = with(SupabaseManager) {
+            local.toSyncDto(userId = "u-1", remoteId = "bh-9")
+        }
+        val rawPushObj = json.encodeToJsonElement(pushDto).jsonObject
+        val excluded = mutableSetOf<String>()
+        val isoCols = mutableSetOf<String>()
+        val intCols = mutableSetOf<String>()
+
+        assertTrue(
+            SupabaseManager.adaptSchemaStateFromError(
+                "bahan_baku",
+                rawPushObj,
+                "Could not find the 'batas_minimum' column of 'bahan_baku' in the schema cache",
+                excluded,
+                isoCols,
+                intCols
+            )
+        )
+        val adaptedRow = SupabaseManager.transformRowForTable("bahan_baku", rawPushObj, excluded, isoCols, intCols)
+        assertNull(adaptedRow["batas_minimum"])
+        assertNull(adaptedRow["batas_stok_menipis"])
+        assertEquals("325.0", adaptedRow["stok_minimum"]?.jsonPrimitive?.content)
+    }
+}
