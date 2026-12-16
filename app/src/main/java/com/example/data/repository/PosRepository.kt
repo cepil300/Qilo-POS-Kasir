@@ -154,6 +154,9 @@ class PosRepository(
     private var suppressStartupSyncUntilMs: Long = 0L
 
     @Volatile
+    internal var menuAvailabilityPushOverrideForTest: (suspend (userId: String, menu: Menu) -> Boolean)? = null
+
+    @Volatile
     internal var checkoutPushOverrideForTest: (
         suspend (
             userId: String,
@@ -1417,14 +1420,28 @@ class PosRepository(
                 needsFullRowUpsert = true
             )
         }
-        if (isAutoSyncEligible(pengaturan)) {
-            syncScope.launch {
-                SupabaseManager.pushMenuStock(
-                    userId = pengaturan.userId,
-                    menuList = listOf(updatedMenu),
-                    repository = this@PosRepository
-                )
+        val shouldPushImmediately = isCloudLinkedUserId(pengaturan.userId) &&
+            isDeviceOnline() &&
+            (menuAvailabilityPushOverrideForTest != null || SupabaseManager.isConfigured())
+        if (shouldPushImmediately) {
+            val job = syncScope.launch {
+                val overridePush = menuAvailabilityPushOverrideForTest
+                if (overridePush != null) {
+                    val pushed = runCatching { overridePush(pengaturan.userId, updatedMenu) }.getOrDefault(false)
+                    if (pushed) {
+                        clearMenuPendingPush(updatedMenu.id, updatedMenu.updatedAt, pengaturan.userId)
+                    }
+                } else {
+                    SupabaseManager.pushMenuAvailability(
+                        userId = pengaturan.userId,
+                        menu = updatedMenu,
+                        repository = this@PosRepository
+                    )
+                }
             }
+            backgroundSyncJobs.add(job)
+            lastBackgroundSyncJobForTest = job
+            job.invokeOnCompletion { backgroundSyncJobs.remove(job) }
         }
         return updatedMenu
     }
@@ -3041,7 +3058,8 @@ class PosRepository(
         forceMasterOverwrite: Boolean,
         fetchSucceeded: Boolean,
         lastSyncTime: Long,
-        tombstones: List<SyncDeleteTombstone>
+        tombstones: List<SyncDeleteTombstone>,
+        allowCloudAvailabilityWhenSynced: Boolean = false
     ): Pair<Map<String, Long>, Set<Long>> {
         val activeUserId = cachedCloudUserId
         val filteredRemote = remoteMenus.filterNot { remote ->
@@ -3175,6 +3193,12 @@ class PosRepository(
                     abs(matched.stokLangsung - remoteStokLangsung) > 1e-6 ||
                     abs(matched.stokMinimumLangsung - remoteStokMinLangsung) > 1e-6 ||
                     matched.hppLangsung != targetHpp
+                val hasAvailabilityDiff = matched.isAvailable != remote.isAvailable
+                val canApplyCloudAvailability = !isRemoteNewer &&
+                    !isPendingLocalPush &&
+                    hasAvailabilityDiff &&
+                    (lastSyncTime > 0L || allowCloudAvailabilityWhenSynced) &&
+                    (matched.updatedAt <= lastSyncTime || remote.updatedAt > matched.updatedAt || allowCloudAvailabilityWhenSynced)
                 val needsCloudIdAdopt = !matched.cloudId.equals(targetCloudId, ignoreCase = false)
 
                 if (isRemoteNewer && (hasContentDiff || needsCloudIdAdopt)) {
@@ -3191,6 +3215,17 @@ class PosRepository(
                         stokMinimumLangsung = remoteStokMinLangsung,
                         hppLangsung = targetHpp,
                         updatedAt = resolvedUpdatedAt
+                    )
+                    menuDao.updateMenu(updatedEntity)
+                    localMenuById[updatedEntity.id] = updatedEntity
+                    localMenuByCloudId[targetCloudId.lowercase()] = updatedEntity
+                    localMenuByName[cleanName.lowercase()] = updatedEntity
+                    updatedOrInsertedMenuIds.add(matched.id)
+                } else if (canApplyCloudAvailability) {
+                    val updatedEntity = matched.copy(
+                        cloudId = targetCloudId,
+                        isAvailable = remote.isAvailable,
+                        updatedAt = maxOf(matched.updatedAt, remote.updatedAt)
                     )
                     menuDao.updateMenu(updatedEntity)
                     localMenuById[updatedEntity.id] = updatedEntity
@@ -3251,6 +3286,13 @@ class PosRepository(
             cloudId = local.cloudId
         ) ?: 0L
         val effectiveLocalTs = maxOf(local.updatedAt, pendingTs)
+        val isAvailabilityOnlyChanged = pendingTs == 0L &&
+            local.isAvailable != remote.isAvailable &&
+            abs(local.stokLangsung - remote.resolvedStokLangsung()) <= 1e-6 &&
+            local.hargaJual == remote.hargaJual &&
+            local.nama.trim().equals(remote.nama.trim(), ignoreCase = true) &&
+            (remote.updatedAt <= 0L || remote.updatedAt >= local.updatedAt)
+        if (isAvailabilityOnlyChanged) return false
         if (remote.updatedAt <= 0L) return true
         if (effectiveLocalTs >= remote.updatedAt) return true
         return false
@@ -3301,7 +3343,8 @@ class PosRepository(
             forceMasterOverwrite = false,
             fetchSucceeded = false,
             lastSyncTime = pengaturan.lastSyncTime,
-            tombstones = tombstones
+            tombstones = tombstones,
+            allowCloudAvailabilityWhenSynced = true
         )
         return true
     }

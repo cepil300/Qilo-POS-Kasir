@@ -112,6 +112,7 @@ private data class MenuCatalogSnapshot(
 class MenuViewModel(private val repository: PosRepository) : ViewModel() {
 
     private val formDraft = MutableStateFlow(MenuFormDraft())
+    private val togglingAvailabilityIds = mutableSetOf<Long>()
 
     init {
         viewModelScope.launch {
@@ -625,12 +626,18 @@ class MenuViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun toggleMenuAvailability(menuWithResep: MenuWithResep) {
+        val menuId = menuWithResep.menu.id
+        if (!togglingAvailabilityIds.add(menuId)) return
         val targetAvailable = !menuWithResep.menu.isAvailable
         viewModelScope.launch {
-            repository.toggleMenuAvailability(
-                menuId = menuWithResep.menu.id,
-                isAvailable = targetAvailable
-            )
+            try {
+                repository.toggleMenuAvailability(
+                    menuId = menuId,
+                    isAvailable = targetAvailable
+                )
+            } finally {
+                togglingAvailabilityIds.remove(menuId)
+            }
         }
     }
 

@@ -3279,8 +3279,9 @@ object SupabaseManager {
                             } ?: return@onEach
                             val recordUserId = record["user_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                             if (recordUserId.isNotBlank() && recordUserId != cleanUserId) return@onEach
+                            val sanitized = stripJsonNulls(record)
                             val dto = runCatchingCancellable {
-                                jsonFormat.decodeFromJsonElement<MenuSyncDto>(record)
+                                jsonFormat.decodeFromJsonElement<MenuSyncDto>(sanitized)
                             }.getOrNull() ?: return@onEach
                             repository.handleRealtimeMenuUpdate(dto)
                         }.launchIn(this)
@@ -3295,8 +3296,9 @@ object SupabaseManager {
                             } ?: return@onEach
                             val recordUserId = record["user_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
                             if (recordUserId.isNotBlank() && recordUserId != cleanUserId) return@onEach
+                            val sanitized = stripJsonNulls(record)
                             val dto = runCatchingCancellable {
-                                jsonFormat.decodeFromJsonElement<BahanBakuSyncDto>(record)
+                                jsonFormat.decodeFromJsonElement<BahanBakuSyncDto>(sanitized)
                             }.getOrNull() ?: return@onEach
                             repository.handleRealtimeBahanUpdate(dto)
                         }.launchIn(this)
@@ -4315,6 +4317,171 @@ object SupabaseManager {
                 }
             } finally {
                 menuList.forEach { repository.endMenuUpload(it.id) }
+            }
+        }
+    }
+
+    internal fun buildMenuAvailabilityPatch(
+        isAvailable: Boolean,
+        updatedAtMillis: Long,
+        isoCols: Set<String> = emptySet(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): JsonObject {
+        val rawPatch = buildJsonObject {
+            put("is_available", isAvailable)
+            put("updated_at", updatedAtMillis.takeIf { it > 0L } ?: nowMillis)
+        }
+        return transformRowForTable(
+            table = "menus",
+            rawRow = rawPatch,
+            excludedCols = emptySet(),
+            isoCols = isoCols,
+            intCols = emptySet(),
+            nowMillis = nowMillis
+        )
+    }
+
+    suspend fun pushMenuAvailability(
+        userId: String,
+        menu: Menu,
+        repository: PosRepository
+    ): Boolean {
+        val cleanUserId = userId.trim()
+        if (menu.id <= 0L || !isConfigured() || cleanUserId.isBlank() || cleanUserId.startsWith("local-skip")) {
+            return false
+        }
+        return withContext(Dispatchers.IO) {
+            repository.beginMenuUpload(menu.id)
+            try {
+                syncMutex.withLock {
+                    runCatchingCancellable {
+                        val supabase = requireClient()
+                        ensureActiveSessionForSync(supabase, cleanUserId)
+
+                        val localCloud = menu.cloudId.trim()
+                        val cachedRemoteId = resolveRemoteId("menus", cleanUserId, menu.id, menu.nama)
+                        val candidateRemoteId = localCloud.ifBlank { cachedRemoteId }
+
+                        var matchedRemoteRow: JsonObject? = null
+                        if (!isRemoteRowConfirmedInSession(cleanUserId, "menus", candidateRemoteId)) {
+                            val existingRows = runCatchingCancellable {
+                                supabase.postgrest.from("menus")
+                                    .select { filter { eq("user_id", cleanUserId) } }
+                                    .decodeList<JsonObject>()
+                            }.getOrDefault(emptyList())
+                            matchedRemoteRow = existingRows.firstOrNull { remote ->
+                                val rId = remote["id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                val rCloudId = remote["cloud_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                val rLocalId = remote["local_id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                                val rNama = remote["nama"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                (localCloud.isNotBlank() &&
+                                    (rId.equals(localCloud, ignoreCase = true) ||
+                                        rCloudId.equals(localCloud, ignoreCase = true))) ||
+                                    (cachedRemoteId.isNotBlank() &&
+                                        (rId.equals(cachedRemoteId, ignoreCase = true) ||
+                                            rCloudId.equals(cachedRemoteId, ignoreCase = true))) ||
+                                    (menu.id > 0L && rLocalId == menu.id) ||
+                                    (menu.nama.isNotBlank() && rNama.equals(menu.nama.trim(), ignoreCase = true))
+                            }
+                        }
+
+                        val confirmedRemoteId = matchedRemoteRow?.get("id")?.jsonPrimitive?.contentOrNull?.trim()
+                            ?.takeIf { it.isNotBlank() }
+                            ?: if (isRemoteRowConfirmedInSession(cleanUserId, "menus", candidateRemoteId)) candidateRemoteId else ""
+
+                        val updatedMillis = menu.updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        if (confirmedRemoteId.isNotBlank()) {
+                            val (excluded, isoCols, intCols) = getTableSchemaSets("menus")
+                            val remoteIdPrim = matchedRemoteRow?.get("id")?.jsonPrimitive
+                            val numericRemoteId = if (remoteIdPrim != null && !remoteIdPrim.isString) {
+                                remoteIdPrim.contentOrNull?.toLongOrNull()
+                            } else {
+                                null
+                            }
+
+                            var attempts = 0
+                            while (attempts < 12) {
+                                attempts++
+                                val patch = buildMenuAvailabilityPatch(
+                                    isAvailable = menu.isAvailable,
+                                    updatedAtMillis = updatedMillis,
+                                    isoCols = isoCols,
+                                    nowMillis = updatedMillis
+                                )
+                                val updateRes = runCatchingCancellable {
+                                    if (numericRemoteId != null) {
+                                        supabase.postgrest.from("menus").update(patch) {
+                                            filter {
+                                                eq("id", numericRemoteId)
+                                                eq("user_id", cleanUserId)
+                                            }
+                                        }
+                                    } else {
+                                        supabase.postgrest.from("menus").update(patch) {
+                                            filter {
+                                                eq("id", confirmedRemoteId)
+                                                eq("user_id", cleanUserId)
+                                            }
+                                        }
+                                    }
+                                }
+                                if (updateRes.isSuccess) {
+                                    saveTableSchemaSets("menus", excluded, isoCols, intCols)
+                                    break
+                                }
+                                val err = updateRes.exceptionOrNull()!!
+                                if (adaptSchemaStateFromError("menus", patch, err.message.orEmpty(), excluded, isoCols, intCols)) {
+                                    saveTableSchemaSets("menus", excluded, isoCols, intCols)
+                                    continue
+                                }
+                                throw err
+                            }
+
+                            if (localCloud.isBlank()) {
+                                repository.updateMenuCloudId(menu.id, confirmedRemoteId)
+                            }
+                            cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, confirmedRemoteId)
+                            markRemoteRowConfirmed(cleanUserId, "menus", confirmedRemoteId)
+                            repository.clearMenuPendingPush(menu.id, menu.updatedAt)
+                            true
+                        } else {
+                            // Menu belum ada di Supabase: lakukan upsert penuh agar kolom is_available & updated_at ikut tersimpan.
+                            val remoteId = localCloud.ifBlank { cachedRemoteId }
+                            if (localCloud.isBlank() && remoteId.isNotBlank()) {
+                                repository.updateMenuCloudId(menu.id, remoteId)
+                            }
+                            cacheRemoteId("menus", cleanUserId, menu.id, menu.nama, remoteId)
+                            val mwr = repository.getAllMenusWithResepOnce().firstOrNull { it.menu.id == menu.id }
+                            val computedHpp = if (menu.isProdukJadi) {
+                                menu.hppLangsung
+                            } else {
+                                mwr?.resepList?.sumOf { it.resep.jumlahPakai * it.bahan.hargaModalPerSatuan }?.roundToLong() ?: 0L
+                            }
+                            val normalizedMenu = if (localCloud.isBlank()) menu.copy(cloudId = remoteId) else menu
+                            val dto = normalizedMenu.toSyncDto(
+                                userId = cleanUserId,
+                                remoteId = remoteId,
+                                effectiveHpp = computedHpp
+                            )
+                            val upsertRes = upsertSchemaResilientIsolated(
+                                supabase = supabase,
+                                table = "menus",
+                                items = listOf(dto),
+                                onConflict = "id"
+                            )
+                            if (upsertRes.errors.isNotEmpty() && upsertRes.succeededIndices.isEmpty()) {
+                                throw IllegalStateException(formatAggregatedSyncError(upsertRes.errors))
+                            }
+                            markRemoteRowConfirmed(cleanUserId, "menus", remoteId)
+                            repository.clearMenuPendingPush(menu.id, menu.updatedAt)
+                            true
+                        }
+                    }.onFailure { err ->
+                        com.example.util.StartupCrashLogger.logException(null, "PushMenuAvailability", err)
+                    }.getOrDefault(false)
+                }
+            } finally {
+                repository.endMenuUpload(menu.id)
             }
         }
     }

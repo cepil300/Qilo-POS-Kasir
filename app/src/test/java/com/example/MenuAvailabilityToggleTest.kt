@@ -128,6 +128,13 @@ class MenuAvailabilityToggleTest {
         context.deleteDatabase(dbName)
     }
 
+    private fun awaitCondition(condition: () -> Boolean) {
+        repeat(120) {
+            if (condition()) return
+            Thread.sleep(25L)
+        }
+    }
+
     @Test
     fun `menu toggle flips availability, sorts OFF menus to bottom, and preserves state on edit`() = runTest {
         val bahan = repo.tambahAtauRestockBahan("Biji Kopi", "gram", 1000.0, 100000.0)
@@ -147,42 +154,54 @@ class MenuAvailabilityToggleTest {
         )
 
         val menuVm = MenuViewModel(repo)
-        val collectJob = launch { menuVm.uiState.collect {} }
-        advanceUntilIdle()
+        val collectJob = launch(testDispatcher) { menuVm.uiState.collect {} }
+        try {
+            awaitCondition { menuVm.uiState.value.menuList.size == 2 }
+            advanceUntilIdle()
 
-        // Initially alphabetical within Kopi: Americano, Caffe Latte (both ON)
-        assertEquals(listOf("Americano", "Caffe Latte"), menuVm.uiState.value.menuList.map { it.menu.nama })
-        assertTrue(menuVm.uiState.value.menuList.all { it.menu.isAvailable })
+            // Initially alphabetical within Kopi: Americano, Caffe Latte (both ON)
+            assertEquals(listOf("Americano", "Caffe Latte"), menuVm.uiState.value.menuList.map { it.menu.nama })
+            assertTrue(menuVm.uiState.value.menuList.all { it.menu.isAvailable })
 
-        // Toggle Americano OFF -> should drop below Caffe Latte
-        val americanoMwr = menuVm.uiState.value.menuList.first { it.menu.id == americanoId }
-        menuVm.toggleMenuAvailability(americanoMwr)
-        advanceUntilIdle()
+            // Toggle Americano OFF -> should drop below Caffe Latte
+            val americanoMwr = menuVm.uiState.value.menuList.first { it.menu.id == americanoId }
+            menuVm.toggleMenuAvailability(americanoMwr)
+            awaitCondition {
+                menuVm.uiState.value.menuList.firstOrNull { it.menu.id == americanoId }?.menu?.isAvailable == false
+            }
+            advanceUntilIdle()
 
-        assertEquals(listOf("Caffe Latte", "Americano"), menuVm.uiState.value.menuList.map { it.menu.nama })
-        assertTrue(menuVm.uiState.value.menuList.first { it.menu.id == latteId }.menu.isAvailable)
-        assertFalse(menuVm.uiState.value.menuList.first { it.menu.id == americanoId }.menu.isAvailable)
+            assertEquals(listOf("Caffe Latte", "Americano"), menuVm.uiState.value.menuList.map { it.menu.nama })
+            assertTrue(menuVm.uiState.value.menuList.first { it.menu.id == latteId }.menu.isAvailable)
+            assertFalse(menuVm.uiState.value.menuList.first { it.menu.id == americanoId }.menu.isAvailable)
 
-        // Editing Americano should preserve isAvailable = false
-        repo.saveMenuWithResep(
-            menuId = americanoId,
-            nama = "Americano Hot",
-            kategori = "Kopi",
-            hargaJual = 19000L,
-            komposisi = listOf(bahan.id to 18.0)
-        )
-        advanceUntilIdle()
-        val updatedAmericano = menuVm.uiState.value.menuList.first { it.menu.id == americanoId }
-        assertFalse(updatedAmericano.menu.isAvailable)
-        assertEquals(listOf("Caffe Latte", "Americano Hot"), menuVm.uiState.value.menuList.map { it.menu.nama })
+            // Editing Americano should preserve isAvailable = false
+            repo.saveMenuWithResep(
+                menuId = americanoId,
+                nama = "Americano Hot",
+                kategori = "Kopi",
+                hargaJual = 19000L,
+                komposisi = listOf(bahan.id to 18.0)
+            )
+            awaitCondition {
+                menuVm.uiState.value.menuList.firstOrNull { it.menu.id == americanoId }?.menu?.nama == "Americano Hot"
+            }
+            advanceUntilIdle()
+            val updatedAmericano = menuVm.uiState.value.menuList.first { it.menu.id == americanoId }
+            assertFalse(updatedAmericano.menu.isAvailable)
+            assertEquals(listOf("Caffe Latte", "Americano Hot"), menuVm.uiState.value.menuList.map { it.menu.nama })
 
-        // Toggle Americano Hot back ON -> returns to alphabetical position at top
-        menuVm.toggleMenuAvailability(updatedAmericano)
-        advanceUntilIdle()
-        assertTrue(menuVm.uiState.value.menuList.first { it.menu.id == americanoId }.menu.isAvailable)
-        assertEquals(listOf("Americano Hot", "Caffe Latte"), menuVm.uiState.value.menuList.map { it.menu.nama })
-
-        collectJob.cancel()
+            // Toggle Americano Hot back ON -> returns to alphabetical position at top
+            menuVm.toggleMenuAvailability(updatedAmericano)
+            awaitCondition {
+                menuVm.uiState.value.menuList.firstOrNull { it.menu.id == americanoId }?.menu?.isAvailable == true
+            }
+            advanceUntilIdle()
+            assertTrue(menuVm.uiState.value.menuList.first { it.menu.id == americanoId }.menu.isAvailable)
+            assertEquals(listOf("Americano Hot", "Caffe Latte"), menuVm.uiState.value.menuList.map { it.menu.nama })
+        } finally {
+            collectJob.cancel()
+        }
     }
 
     @Test
@@ -210,54 +229,58 @@ class MenuAvailabilityToggleTest {
         repo.toggleMenuAvailability(offMenuId, false)
 
         val kasirVm = KasirViewModel(repo)
-        val collectJob = launch { kasirVm.uiState.collect {} }
-        advanceUntilIdle()
+        val collectJob = launch(testDispatcher) { kasirVm.uiState.collect {} }
+        try {
+            awaitCondition { kasirVm.uiState.value.allMenus.size == 2 && kasirVm.uiState.value.menuCards.isNotEmpty() }
+            advanceUntilIdle()
 
-        val displayedNames = kasirVm.uiState.value.menuCards.map { it.menuWithResep.menu.nama }
-        assertEquals(listOf("Matcha Latte"), displayedNames)
-        assertFalse(kasirVm.uiState.value.categories.contains("Minuman"))
+            val displayedNames = kasirVm.uiState.value.menuCards.map { it.menuWithResep.menu.nama }
+            assertEquals(listOf("Matcha Latte"), displayedNames)
+            assertFalse(kasirVm.uiState.value.categories.contains("Minuman"))
 
-        val offMenuWithResep = kasirVm.uiState.value.allMenus.first { it.menu.id == offMenuId }
-        val (canAdd, reason) = kasirVm.canAddWithAddOns(offMenuWithResep, emptyList(), 1)
-        assertFalse(canAdd)
-        assertTrue(reason?.contains("tidak dijual") == true)
+            val offMenuWithResep = kasirVm.uiState.value.allMenus.first { it.menu.id == offMenuId }
+            val (canAdd, reason) = kasirVm.canAddWithAddOns(offMenuWithResep, emptyList(), 1)
+            assertFalse(canAdd)
+            assertTrue(reason?.contains("tidak dijual") == true)
 
-        // Resuming a hold order containing an OFF menu flags it as unavailable
-        val holdDrafts = listOf(
-            HoldOrderItemDraft(
-                menuId = offMenuId,
-                namaMenu = "Air Mineral",
-                hargaMenu = 6000L,
-                addOnIds = emptyList(),
-                addOnsSummary = "",
-                hargaTambahanAddOn = 0L,
-                catatan = "",
-                qty = 2
-            ),
-            HoldOrderItemDraft(
-                menuId = onMenuId,
-                namaMenu = "Matcha Latte",
-                hargaMenu = 26000L,
-                addOnIds = emptyList(),
-                addOnsSummary = "",
-                hargaTambahanAddOn = 0L,
-                catatan = "",
-                qty = 1
+            // Resuming a hold order containing an OFF menu flags it as unavailable
+            val holdDrafts = listOf(
+                HoldOrderItemDraft(
+                    menuId = offMenuId,
+                    namaMenu = "Air Mineral",
+                    hargaMenu = 6000L,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 2
+                ),
+                HoldOrderItemDraft(
+                    menuId = onMenuId,
+                    namaMenu = "Matcha Latte",
+                    hargaMenu = 26000L,
+                    addOnIds = emptyList(),
+                    addOnsSummary = "",
+                    hargaTambahanAddOn = 0L,
+                    catatan = "",
+                    qty = 1
+                )
             )
-        )
-        kasirVm.resumeHoldOrder(
-            HoldOrder(
-                id = 99L,
-                namaPelangganAtauMeja = "Test",
-                itemsJson = HoldOrderItemDraft.toJson(holdDrafts),
-                totalEstimasi = 38000L
+            kasirVm.resumeHoldOrder(
+                HoldOrder(
+                    id = 99L,
+                    namaPelangganAtauMeja = "Test",
+                    itemsJson = HoldOrderItemDraft.toJson(holdDrafts),
+                    totalEstimasi = 38000L
+                )
             )
-        )
-        advanceUntilIdle()
-        assertEquals(listOf("Matcha Latte"), kasirVm.uiState.value.cartItems.map { it.menuWithResep.menu.nama })
-        assertTrue(kasirVm.uiState.value.holdResumeOutOfStockItems.any { it.contains("Air Mineral") })
-
-        collectJob.cancel()
+            awaitCondition { kasirVm.uiState.value.cartItems.isNotEmpty() }
+            advanceUntilIdle()
+            assertEquals(listOf("Matcha Latte"), kasirVm.uiState.value.cartItems.map { it.menuWithResep.menu.nama })
+            assertTrue(kasirVm.uiState.value.holdResumeOutOfStockItems.any { it.contains("Air Mineral") })
+        } finally {
+            collectJob.cancel()
+        }
     }
 
     @Test
