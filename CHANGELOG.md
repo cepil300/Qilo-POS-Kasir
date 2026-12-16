@@ -1,3 +1,7 @@
+## v1.0.42 (2026-12-16)
+
+- Fitur baru: Menambahkan direct thermal printing dan fallback picker
+
 ## v1.0.41 (2026-12-16)
 
 - Perbaikan: Sanitize realtime json payloads dan prevent concurrent toggle races
