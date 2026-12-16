@@ -1,3 +1,7 @@
+## v1.0.43 (2026-12-16)
+
+- Perbaikan: Increase bluetooth print timeout dan menambahkan raster logo constants
+
 ## v1.0.42 (2026-12-16)
 
 - Fitur baru: Menambahkan direct thermal printing dan fallback picker
