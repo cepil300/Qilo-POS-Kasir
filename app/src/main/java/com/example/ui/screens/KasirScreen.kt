@@ -166,9 +166,11 @@ import com.example.ui.viewmodel.MenuCardUi
 import com.example.ui.viewmodel.OrderType
 import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
+import com.example.util.ThermalPrintTarget
 import com.example.util.rememberCachedResourcePainter
 import com.example.util.rememberIsOnline
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToLong
@@ -180,6 +182,7 @@ fun KasirScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val isRefreshingHoldOrders by viewModel.isRefreshingHoldOrders.collectAsStateWithLifecycle()
 
@@ -188,6 +191,8 @@ fun KasirScreen(
     var showHoldInputDialog by rememberSaveable { mutableStateOf(false) }
     var showCartSheet by rememberSaveable { mutableStateOf(false) }
     var kitchenPrintHoldOrderId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isDirectPrintingHoldTicket by remember { mutableStateOf(false) }
+    var pendingDirectPrintHold by remember { mutableStateOf<HoldOrder?>(null) }
     var isGridView by rememberSaveable { mutableStateOf(uiState.pengaturanToko.defaultKasirGrid) }
     val selectedMenuForAddOn = remember(selectedMenuIdForAddOn, uiState.menuCards) {
         selectedMenuIdForAddOn?.let { targetId ->
@@ -264,6 +269,80 @@ fun KasirScreen(
         } else {
             kitchenPrintHoldOrderId = pendingHold.id
         }
+    }
+
+    fun launchDirectPrintHoldTicket(hold: HoldOrder) {
+        if (isDirectPrintingHoldTicket) return
+        isDirectPrintingHoldTicket = true
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(8_000L) {
+                    BluetoothPrinterHelper.printConfiguredTarget58mm(
+                        context = context,
+                        target = ThermalPrintTarget.KITCHEN_TICKET,
+                        pengaturan = uiState.pengaturanToko,
+                        holdOrder = hold
+                    )
+                }
+            }
+            isDirectPrintingHoldTicket = false
+            when {
+                res == null -> {
+                    Toast.makeText(
+                        context,
+                        "Koneksi printer timeout. Silakan pilih printer.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    kitchenPrintHoldOrderId = hold.id
+                }
+                res.isSuccess -> {
+                    val printerName = res.getOrNull()?.name ?: "printer dapur"
+                    Toast.makeText(
+                        context,
+                        "Tiket Dapur berhasil dicetak ke $printerName.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                else -> {
+                    val err = res.exceptionOrNull()
+                    if (err !is BluetoothPrinterHelper.PrinterNotConfiguredException) {
+                        Toast.makeText(
+                            context,
+                            err?.message ?: "Gagal mencetak Tiket Dapur ke printer tersimpan.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    kitchenPrintHoldOrderId = hold.id
+                }
+            }
+        }
+    }
+
+    val holdPrintPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val hold = pendingDirectPrintHold
+        pendingDirectPrintHold = null
+        if (hold == null) return@rememberLauncherForActivityResult
+        val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
+        if (granted) {
+            launchDirectPrintHoldTicket(hold)
+        } else {
+            kitchenPrintHoldOrderId = hold.id
+        }
+    }
+
+    fun handlePrintHoldKitchenTicket(hold: HoldOrder) {
+        if (BluetoothPrinterHelper.shouldShowPrinterPicker(ThermalPrintTarget.KITCHEN_TICKET, uiState.pengaturanToko)) {
+            kitchenPrintHoldOrderId = hold.id
+            return
+        }
+        if (!BluetoothPrinterHelper.hasBluetoothPermission(context)) {
+            pendingDirectPrintHold = hold
+            holdPrintPermissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+            return
+        }
+        launchDirectPrintHoldTicket(hold)
     }
 
     val isKasirInteractive = !uiState.isPaymentScreenOpen
@@ -525,7 +604,7 @@ fun KasirScreen(
                 viewModel.dismissHoldListDialog()
             },
             onPrintKitchenTicket = { hold ->
-                kitchenPrintHoldOrderId = hold.id
+                handlePrintHoldKitchenTicket(hold)
             },
             onDelete = { hold ->
                 viewModel.deleteHoldOrder(hold)

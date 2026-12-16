@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -73,6 +76,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -124,8 +128,14 @@ import com.example.ui.viewmodel.HistoriUiState
 import com.example.ui.viewmodel.HistoriViewModel
 import com.example.ui.viewmodel.LaporanMainTab
 import com.example.ui.viewmodel.PeriodeFilter
+import com.example.util.BluetoothPrinterHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PdfReceiptGenerator
+import com.example.util.ThermalPrintTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private sealed interface OwnerPinActionRequest {
     data object OpenKasKecil : OwnerPinActionRequest
@@ -140,10 +150,13 @@ fun HistoriScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var showKasKecilDialog by rememberSaveable { mutableStateOf(false) }
     var showDateRangeDialog by rememberSaveable { mutableStateOf(false) }
     var printerDialogTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var isDirectPrintingReceipt by remember { mutableStateOf(false) }
+    var pendingDirectPrintTx by remember { mutableStateOf<TransaksiWithDetails?>(null) }
     var voidDialogTargetId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showPortraitReceiptSheet by rememberSaveable { mutableStateOf(false) }
     var pendingOwnerPinActionType by rememberSaveable { mutableStateOf<String?>(null) }
@@ -173,6 +186,82 @@ fun HistoriScreen(
             }
             else -> null
         }
+    }
+
+    fun launchDirectPrintReceipt(twd: TransaksiWithDetails) {
+        if (isDirectPrintingReceipt) return
+        isDirectPrintingReceipt = true
+        val safeCopies = uiState.pengaturanToko.jumlahSalinanStruk.coerceIn(1, 5)
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(8_000L) {
+                    BluetoothPrinterHelper.printConfiguredTarget58mm(
+                        context = context,
+                        target = ThermalPrintTarget.CUSTOMER_RECEIPT,
+                        pengaturan = uiState.pengaturanToko,
+                        transaksiWithDetails = twd,
+                        copies = safeCopies
+                    )
+                }
+            }
+            isDirectPrintingReceipt = false
+            when {
+                res == null -> {
+                    Toast.makeText(
+                        context,
+                        "Koneksi printer timeout. Silakan pilih printer.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    printerDialogTargetId = twd.transaksi.id
+                }
+                res.isSuccess -> {
+                    val printerName = res.getOrNull()?.name ?: "printer default"
+                    Toast.makeText(
+                        context,
+                        "Struk (${safeCopies}x) berhasil dicetak ke $printerName",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                else -> {
+                    val err = res.exceptionOrNull()
+                    if (err !is BluetoothPrinterHelper.PrinterNotConfiguredException) {
+                        Toast.makeText(
+                            context,
+                            err?.message ?: "Gagal mencetak ke printer tersimpan.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    printerDialogTargetId = twd.transaksi.id
+                }
+            }
+        }
+    }
+
+    val directPrintPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val target = pendingDirectPrintTx
+        pendingDirectPrintTx = null
+        if (target == null) return@rememberLauncherForActivityResult
+        val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
+        if (granted) {
+            launchDirectPrintReceipt(target)
+        } else {
+            printerDialogTargetId = target.transaksi.id
+        }
+    }
+
+    fun handleDirectPrintReceipt(twd: TransaksiWithDetails) {
+        if (BluetoothPrinterHelper.shouldShowPrinterPicker(ThermalPrintTarget.CUSTOMER_RECEIPT, uiState.pengaturanToko)) {
+            printerDialogTargetId = twd.transaksi.id
+            return
+        }
+        if (!BluetoothPrinterHelper.hasBluetoothPermission(context)) {
+            pendingDirectPrintTx = twd
+            directPrintPermissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+            return
+        }
+        launchDirectPrintReceipt(twd)
     }
 
     fun requestVoidTransaksi(twd: TransaksiWithDetails) {
@@ -288,7 +377,7 @@ fun HistoriScreen(
                                     ).show()
                                 }
                             },
-                            onPrintThermal = { twd -> printerDialogTargetId = twd.transaksi.id },
+                            onPrintThermal = ::handleDirectPrintReceipt,
                             onVoidTransaksi = ::requestVoidTransaksi
                         )
                     }
@@ -368,12 +457,21 @@ fun HistoriScreen(
                                 Text("Bagikan", style = MaterialTheme.typography.labelMedium)
                             }
                             Button(
-                                onClick = { printerDialogTargetId = selected.transaksi.id },
+                                onClick = { handleDirectPrintReceipt(selected) },
+                                enabled = !isDirectPrintingReceipt,
                                 colors = ButtonDefaults.buttonColors(containerColor = SageGreen),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                                 modifier = Modifier.height(36.dp)
                             ) {
-                                Icon(Icons.Filled.Print, contentDescription = "Cetak 58mm", modifier = Modifier.size(16.dp))
+                                if (isDirectPrintingReceipt) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Icon(Icons.Filled.Print, contentDescription = "Cetak 58mm", modifier = Modifier.size(16.dp))
+                                }
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text("Cetak", style = MaterialTheme.typography.labelMedium)
                             }

@@ -849,8 +849,91 @@ fun ReceiptSuccessDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showPrinterPicker by rememberSaveable { mutableStateOf(false) }
     var printerPickerTarget by rememberSaveable { mutableStateOf(ThermalPrintTarget.CUSTOMER_RECEIPT) }
+    var printingTarget by remember { mutableStateOf<ThermalPrintTarget?>(null) }
+    var pendingPermissionTarget by remember { mutableStateOf<ThermalPrintTarget?>(null) }
+    val safeCopies = pengaturanToko.jumlahSalinanStruk.coerceIn(1, 5)
+
+    fun launchDirectPrint(target: ThermalPrintTarget) {
+        if (printingTarget != null) return
+        printingTarget = target
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                withTimeoutOrNull(8_000L) {
+                    BluetoothPrinterHelper.printConfiguredTarget58mm(
+                        context = context,
+                        target = target,
+                        pengaturan = pengaturanToko,
+                        transaksiWithDetails = transaksiWithDetails,
+                        copies = safeCopies
+                    )
+                }
+            }
+            printingTarget = null
+            when {
+                res == null -> {
+                    Toast.makeText(
+                        context,
+                        "Koneksi printer timeout. Silakan pilih printer.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    printerPickerTarget = target
+                    showPrinterPicker = true
+                }
+                res.isSuccess -> {
+                    val printerName = res.getOrNull()?.name ?: "printer default"
+                    val msg = if (target == ThermalPrintTarget.KITCHEN_TICKET) {
+                        "Tiket Dapur berhasil dicetak ke $printerName"
+                    } else {
+                        "Struk (${safeCopies}x) berhasil dicetak ke $printerName"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
+                else -> {
+                    val err = res.exceptionOrNull()
+                    if (err !is BluetoothPrinterHelper.PrinterNotConfiguredException) {
+                        Toast.makeText(
+                            context,
+                            err?.message ?: "Gagal mencetak ke printer tersimpan.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    printerPickerTarget = target
+                    showPrinterPicker = true
+                }
+            }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        val target = pendingPermissionTarget ?: ThermalPrintTarget.CUSTOMER_RECEIPT
+        pendingPermissionTarget = null
+        val granted = result.values.any { it } || BluetoothPrinterHelper.hasBluetoothPermission(context)
+        if (granted) {
+            launchDirectPrint(target)
+        } else {
+            printerPickerTarget = target
+            showPrinterPicker = true
+        }
+    }
+
+    fun handleManualThermalPrint(target: ThermalPrintTarget) {
+        if (BluetoothPrinterHelper.shouldShowPrinterPicker(target, pengaturanToko)) {
+            printerPickerTarget = target
+            showPrinterPicker = true
+            return
+        }
+        if (!BluetoothPrinterHelper.hasBluetoothPermission(context)) {
+            pendingPermissionTarget = target
+            permissionLauncher.launch(BluetoothPrinterHelper.requiredPermissions())
+            return
+        }
+        launchDirectPrint(target)
+    }
 
     LaunchedEffect(
         transaksiWithDetails.transaksi.id,
@@ -973,17 +1056,22 @@ fun ReceiptSuccessDialog(
                     }
 
                     OutlinedButton(
-                        onClick = {
-                            printerPickerTarget = ThermalPrintTarget.KITCHEN_TICKET
-                            showPrinterPicker = true
-                        },
+                        onClick = { handleManualThermalPrint(ThermalPrintTarget.KITCHEN_TICKET) },
+                        enabled = printingTarget == null,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .testTag("print_kitchen_ticket_button")
                     ) {
-                        Icon(Icons.Filled.Print, contentDescription = "Cetak Tiket Dapur", modifier = Modifier.size(17.dp))
+                        if (printingTarget == ThermalPrintTarget.KITCHEN_TICKET) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Filled.Print, contentDescription = "Cetak Tiket Dapur", modifier = Modifier.size(17.dp))
+                        }
                         Spacer(modifier = Modifier.width(5.dp))
                         Text("Tiket Dapur", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -995,12 +1083,9 @@ fun ReceiptSuccessDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val safeCopies = pengaturanToko.jumlahSalinanStruk.coerceIn(1, 5)
                     Button(
-                        onClick = {
-                            printerPickerTarget = ThermalPrintTarget.CUSTOMER_RECEIPT
-                            showPrinterPicker = true
-                        },
+                        onClick = { handleManualThermalPrint(ThermalPrintTarget.CUSTOMER_RECEIPT) },
+                        enabled = printingTarget == null,
                         colors = ButtonDefaults.buttonColors(containerColor = CaramelAccent),
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         modifier = Modifier
@@ -1008,7 +1093,15 @@ fun ReceiptSuccessDialog(
                             .height(48.dp)
                             .testTag("print_bluetooth_button")
                     ) {
-                        Icon(Icons.Filled.Print, contentDescription = "Cetak Thermal", modifier = Modifier.size(17.dp))
+                        if (printingTarget == ThermalPrintTarget.CUSTOMER_RECEIPT) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = Color.White,
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(Icons.Filled.Print, contentDescription = "Cetak Thermal", modifier = Modifier.size(17.dp))
+                        }
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = if (safeCopies > 1) "Cetak (${safeCopies}x)" else "Cetak 58mm",

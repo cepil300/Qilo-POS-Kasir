@@ -251,12 +251,95 @@ object BluetoothPrinterHelper {
         return kitchen.isNotBlank() && !kitchen.equals(cashier, ignoreCase = true)
     }
 
+    class PrinterNotConfiguredException(message: String) : IllegalStateException(message)
+
     fun preferredPrinterAddressFor(
         target: ThermalPrintTarget,
         pengaturan: PengaturanToko
     ): String = when (target) {
         ThermalPrintTarget.CUSTOMER_RECEIPT -> resolveCashierPrinterAddress(pengaturan)
         ThermalPrintTarget.KITCHEN_TICKET -> resolveKitchenPrinterAddress(pengaturan)
+    }
+
+    fun shouldShowPrinterPicker(
+        target: ThermalPrintTarget,
+        pengaturan: PengaturanToko,
+        isZReport: Boolean = false
+    ): Boolean {
+        val address = if (isZReport) {
+            resolveCashierPrinterAddress(pengaturan)
+        } else {
+            preferredPrinterAddressFor(target, pengaturan)
+        }
+        return address.isBlank()
+    }
+
+    @SuppressLint("MissingPermission")
+    suspend fun printConfiguredTarget58mm(
+        context: Context,
+        target: ThermalPrintTarget,
+        pengaturan: PengaturanToko,
+        transaksiWithDetails: TransaksiWithDetails? = null,
+        holdOrder: HoldOrder? = null,
+        zReport: ZReportData? = null,
+        copies: Int = pengaturan.jumlahSalinanStruk.coerceIn(1, 5)
+    ): Result<PairedPrinterDevice> {
+        val isZReportOnly = zReport != null && transaksiWithDetails == null && holdOrder == null
+        val targetAddress = if (isZReportOnly) {
+            resolveCashierPrinterAddress(pengaturan)
+        } else {
+            preferredPrinterAddressFor(target, pengaturan)
+        }
+        if (targetAddress.isBlank()) {
+            return Result.failure(
+                PrinterNotConfiguredException("Printer belum diatur di menu Pengaturan.")
+            )
+        }
+        val paired = getPairedPrinters(context).getOrElse { err ->
+            return Result.failure(err)
+        }
+        val printer = paired.firstOrNull {
+            it.address.equals(targetAddress, ignoreCase = true)
+        } ?: return Result.failure(
+            IllegalStateException("Printer tersimpan ($targetAddress) tidak ditemukan di perangkat ter-pairing.")
+        )
+        val printRes = when {
+            isZReportOnly && zReport != null -> {
+                printZReport58mm(
+                    context = context,
+                    printer = printer,
+                    report = zReport,
+                    pengaturan = pengaturan
+                )
+            }
+            holdOrder != null -> {
+                printKitchenTicket58mm(
+                    context = context,
+                    printer = printer,
+                    holdOrder = holdOrder,
+                    pengaturan = pengaturan
+                )
+            }
+            transaksiWithDetails != null && target == ThermalPrintTarget.KITCHEN_TICKET -> {
+                printKitchenTicket58mm(
+                    context = context,
+                    printer = printer,
+                    transaksiWithDetails = transaksiWithDetails,
+                    pengaturan = pengaturan
+                )
+            }
+            transaksiWithDetails != null -> {
+                printReceipt58mm(
+                    context = context,
+                    printer = printer,
+                    transaksiWithDetails = transaksiWithDetails,
+                    pengaturan = pengaturan,
+                    copies = copies
+                )
+            }
+            else -> Result.failure(IllegalStateException("Data cetak tidak tersedia."))
+        }
+        return printRes.map { printer }
     }
 
     fun planAutoCheckoutPrintRoute(pengaturan: PengaturanToko): AutoCheckoutPrintRoute {
@@ -731,58 +814,101 @@ object BluetoothPrinterHelper {
         out.write(byteArrayOf(0x1B, 0x61, 0x01))
         out.write(byteArrayOf(0x1B, 0x45, 0x01))
         out.write(byteArrayOf(0x1D, 0x21, 0x01))
-        out.write("$storeName\n".toByteArray(Charsets.UTF_8))
+        wrapParagraphs(storeName).forEach { line ->
+            out.write("$line\n".toByteArray(Charsets.UTF_8))
+        }
 
-        // Normal size & bold off
+        // Normal size & bold off for subtitle, address, phone
         out.write(byteArrayOf(0x1D, 0x21, 0x00))
         out.write(byteArrayOf(0x1B, 0x45, 0x00))
         if (pengaturan.headerTambahan.isNotBlank()) {
-            out.write("${pengaturan.headerTambahan}\n".toByteArray(Charsets.UTF_8))
+            wrapParagraphs(pengaturan.headerTambahan).forEach { line ->
+                out.write("$line\n".toByteArray(Charsets.UTF_8))
+            }
         }
         if (pengaturan.alamatDanTelepon.isNotBlank()) {
-            out.write("${pengaturan.alamatDanTelepon}\n".toByteArray(Charsets.UTF_8))
+            wrapParagraphs(pengaturan.alamatDanTelepon).forEach { line ->
+                out.write("$line\n".toByteArray(Charsets.UTF_8))
+            }
         }
         if (pengaturan.nomorHp.isNotBlank()) {
-            out.write("${pengaturan.nomorHp}\n".toByteArray(Charsets.UTF_8))
+            wrapParagraphs(pengaturan.nomorHp).forEach { line ->
+                out.write("$line\n".toByteArray(Charsets.UTF_8))
+            }
+        }
+        // Centered bold nomorStruk right below store info (matching ReceiptPreviewCard)
+        out.write(byteArrayOf(0x1B, 0x45, 0x01))
+        out.write("${t.nomorStruk}\n".toByteArray(Charsets.UTF_8))
+        out.write(byteArrayOf(0x1B, 0x45, 0x00))
+
+        if (t.isVoid) {
+            out.write(byteArrayOf(0x1B, 0x45, 0x01))
+            out.write("*** TRANSAKSI VOID ***\n".toByteArray(Charsets.UTF_8))
+            out.write(byteArrayOf(0x1B, 0x45, 0x00))
+            if (t.alasanVoid.isNotBlank()) {
+                val by = t.voidOleh.ifBlank { "Pemilik" }
+                wrapParagraphs("Oleh $by - Alasan: ${t.alasanVoid}").forEach { line ->
+                    out.write("$line\n".toByteArray(Charsets.UTF_8))
+                }
+            }
         }
         out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
 
-        // Align left
+        // Align left for metadata matching ReceiptPreviewCard (Kasir, Waktu, Pesanan, Pelanggan)
         out.write(byteArrayOf(0x1B, 0x61, 0x00))
-        if (t.isVoid) {
-            out.write("*** TRANSAKSI VOID ***\n".toByteArray(Charsets.UTF_8))
-            if (t.alasanVoid.isNotBlank()) {
-                out.write("Alasan : ${t.alasanVoid}\n".toByteArray(Charsets.UTF_8))
-            }
+        val kasirName = t.namaKasir.ifBlank { "Pemilik" }
+        wrapKeyValuePrefix("Kasir  : ", kasirName).forEach { line ->
+            out.write("$line\n".toByteArray(Charsets.UTF_8))
         }
-        out.write("Struk  : ${t.nomorStruk}\n".toByteArray(Charsets.UTF_8))
-        out.write("Waktu  : ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}\n".toByteArray(Charsets.UTF_8))
-        out.write("Kasir  : ${t.namaKasir.ifBlank { "Pemilik" }}\n".toByteArray(Charsets.UTF_8))
+        wrapKeyValuePrefix(
+            "Waktu  : ",
+            CurrencyFormatter.formatDateTime(t.waktuTransaksi)
+        ).forEach { line ->
+            out.write("$line\n".toByteArray(Charsets.UTF_8))
+        }
         val tipeStr = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
             "${t.tipePesanan} (Meja ${t.nomorMeja})"
         } else {
             t.tipePesanan.ifBlank { "Dine-In" }
         }
-        out.write("Tipe   : $tipeStr\n".toByteArray(Charsets.UTF_8))
-        if (t.namaPelanggan.isNotBlank()) {
-            out.write("Pemesan: ${t.namaPelanggan}\n".toByteArray(Charsets.UTF_8))
+        val pesananLine = listOfNotNull(
+            tipeStr.takeIf { it.isNotBlank() },
+            t.metodePembayaran.takeIf { it.isNotBlank() }
+        ).joinToString(" - ")
+        wrapKeyValuePrefix("Pesanan: ", pesananLine).forEach { line ->
+            out.write("$line\n".toByteArray(Charsets.UTF_8))
         }
-        out.write("Bayar  : ${t.metodePembayaran}\n".toByteArray(Charsets.UTF_8))
+        if (t.namaPelanggan.isNotBlank()) {
+            wrapKeyValuePrefix("Pelanggan: ", t.namaPelanggan).forEach { line ->
+                out.write("$line\n".toByteArray(Charsets.UTF_8))
+            }
+        }
         out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
 
-        // Items
+        // Items matching ReceiptPreviewCard: bold "Qtyx NamaMenu" + right subtotal, add-ons, notes, "  @ Rp unit"
         twd.details.forEach { d ->
-            out.write("${d.namaMenu}\n".toByteArray(Charsets.UTF_8))
+            val unitPrice = d.hargaSatuanMenu + d.hargaTambahanAddOn
+            val right = CurrencyFormatter.formatRupiah(d.subtotalItem)
+            out.write(byteArrayOf(0x1B, 0x45, 0x01))
+            writeColumnsWithWrap(
+                out = out,
+                leftText = "${d.qty}x ${d.namaMenu}",
+                rightText = right,
+                continuationIndent = "   "
+            )
+            out.write(byteArrayOf(0x1B, 0x45, 0x00))
+
             if (d.addOnsSummary.isNotBlank()) {
-                out.write("  + ${d.addOnsSummary}\n".toByteArray(Charsets.UTF_8))
+                wrapKeyValuePrefix("  + ", d.addOnsSummary).forEach { line ->
+                    out.write("$line\n".toByteArray(Charsets.UTF_8))
+                }
             }
             if (d.catatan.isNotBlank()) {
-                out.write("  Catatan: ${d.catatan}\n".toByteArray(Charsets.UTF_8))
+                wrapKeyValuePrefix("  Catatan: ", d.catatan).forEach { line ->
+                    out.write("$line\n".toByteArray(Charsets.UTF_8))
+                }
             }
-            val unitPrice = d.hargaSatuanMenu + d.hargaTambahanAddOn
-            val left = "${d.qty} x ${CurrencyFormatter.formatRupiah(unitPrice)}"
-            val right = CurrencyFormatter.formatRupiah(d.subtotalItem)
-            out.write("${formatColumns(left, right)}\n".toByteArray(Charsets.UTF_8))
+            out.write("  @ ${CurrencyFormatter.formatRupiah(unitPrice)}\n".toByteArray(Charsets.UTF_8))
         }
 
         out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
@@ -795,41 +921,180 @@ object BluetoothPrinterHelper {
             }
             out.write("${formatColumns(diskonLabel, "-${CurrencyFormatter.formatRupiah(t.diskonRupiah)}")}\n".toByteArray(Charsets.UTF_8))
             if (t.keteranganDiskon.isNotBlank()) {
-                out.write("  Ket: ${t.keteranganDiskon}\n".toByteArray(Charsets.UTF_8))
+                wrapKeyValuePrefix("  Ket: ", t.keteranganDiskon).forEach { line ->
+                    out.write("$line\n".toByteArray(Charsets.UTF_8))
+                }
             }
         }
         if (t.serviceChargeRupiah > 0L) {
-            out.write("${formatColumns("Service", CurrencyFormatter.formatRupiah(t.serviceChargeRupiah))}\n".toByteArray(Charsets.UTF_8))
+            val svcLabel = if (t.serviceChargePersen > 0.0) {
+                "Service (${formatPct(t.serviceChargePersen)}%)"
+            } else {
+                "Service"
+            }
+            out.write("${formatColumns(svcLabel, CurrencyFormatter.formatRupiah(t.serviceChargeRupiah))}\n".toByteArray(Charsets.UTF_8))
         }
         if (t.pajakRupiah > 0L) {
-            out.write("${formatColumns("Pajak", CurrencyFormatter.formatRupiah(t.pajakRupiah))}\n".toByteArray(Charsets.UTF_8))
+            val taxLabel = if (t.pajakPersen > 0.0) {
+                "Pajak (${formatPct(t.pajakPersen)}%)"
+            } else {
+                "Pajak"
+            }
+            out.write("${formatColumns(taxLabel, CurrencyFormatter.formatRupiah(t.pajakRupiah))}\n".toByteArray(Charsets.UTF_8))
         }
         if (t.pembulatanRupiah != 0L) {
-            out.write("${formatColumns("Pembulatan", CashRoundingHelper.formatSignedRupiah(t.pembulatanRupiah))}\n".toByteArray(Charsets.UTF_8))
+            out.write("${formatColumns("Pembulatan Tunai", CashRoundingHelper.formatSignedRupiah(t.pembulatanRupiah))}\n".toByteArray(Charsets.UTF_8))
         }
         out.write(byteArrayOf(0x1B, 0x45, 0x01))
-        out.write("${formatColumns("TOTAL", CurrencyFormatter.formatRupiah(t.totalBayar))}\n".toByteArray(Charsets.UTF_8))
+        val totalLabel = if (t.isVoid) "TOTAL (VOID)" else "TOTAL BAYAR"
+        out.write("${formatColumns(totalLabel, CurrencyFormatter.formatRupiah(t.totalBayar))}\n".toByteArray(Charsets.UTF_8))
         out.write(byteArrayOf(0x1B, 0x45, 0x00))
 
         if (t.nominalTunai > 0L && t.nominalQris > 0L) {
             out.write("${formatColumns("Bayar Tunai", CurrencyFormatter.formatRupiah(t.nominalTunai))}\n".toByteArray(Charsets.UTF_8))
             out.write("${formatColumns("Bayar QRIS", CurrencyFormatter.formatRupiah(t.nominalQris))}\n".toByteArray(Charsets.UTF_8))
         } else {
-            out.write("${formatColumns(t.metodePembayaran, CurrencyFormatter.formatRupiah(t.uangDiterima))}\n".toByteArray(Charsets.UTF_8))
+            out.write("${formatColumns("Diterima (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima))}\n".toByteArray(Charsets.UTF_8))
             if (t.metodePembayaran == "Tunai") {
                 out.write("${formatColumns("Kembalian", CurrencyFormatter.formatRupiah(t.kembalian))}\n".toByteArray(Charsets.UTF_8))
             }
         }
-        out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
 
-        // Center footer
-        out.write(byteArrayOf(0x1B, 0x61, 0x01))
-        val footer = pengaturan.footerStruk.ifBlank { "Terima kasih atas kunjungan Anda!" }
-        out.write("$footer\n\n\n\n".toByteArray(Charsets.UTF_8))
+        if (pengaturan.footerStruk.isNotBlank()) {
+            out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
+            out.write(byteArrayOf(0x1B, 0x61, 0x01))
+            wrapParagraphs(pengaturan.footerStruk).forEach { line ->
+                out.write("$line\n".toByteArray(Charsets.UTF_8))
+            }
+        } else {
+            out.write(("${"-".repeat(PAPER_WIDTH_CHARS)}\n").toByteArray(Charsets.UTF_8))
+        }
 
+        out.write("\n\n\n".toByteArray(Charsets.UTF_8))
         // Partial cut command (ignored safely if printer has no auto-cutter)
         out.write(byteArrayOf(0x1D, 0x56, 0x42, 0x00))
         return out.toByteArray()
+    }
+
+    private fun writeColumnsWithWrap(
+        out: ByteArrayOutputStream,
+        leftText: String,
+        rightText: String,
+        continuationIndent: String = "   "
+    ) {
+        if (leftText.length + 1 + rightText.length <= PAPER_WIDTH_CHARS) {
+            out.write("${formatColumns(leftText, rightText)}\n".toByteArray(Charsets.UTF_8))
+            return
+        }
+        val maxLastLineWidth = (PAPER_WIDTH_CHARS - rightText.length - 1).coerceAtLeast(12)
+        val lines = wrapLines(leftText, maxWidth = maxLastLineWidth, continuationIndent = continuationIndent)
+        if (lines.isEmpty()) {
+            out.write("${formatColumns("", rightText)}\n".toByteArray(Charsets.UTF_8))
+            return
+        }
+        for (i in 0 until lines.lastIndex) {
+            out.write("${lines[i]}\n".toByteArray(Charsets.UTF_8))
+        }
+        val lastLine = lines.last()
+        if (lastLine.length + 1 + rightText.length <= PAPER_WIDTH_CHARS) {
+            out.write("${formatColumns(lastLine, rightText)}\n".toByteArray(Charsets.UTF_8))
+        } else {
+            out.write("$lastLine\n".toByteArray(Charsets.UTF_8))
+            out.write("${formatColumns("", rightText)}\n".toByteArray(Charsets.UTF_8))
+        }
+    }
+
+    private fun wrapKeyValuePrefix(
+        prefix: String,
+        value: String,
+        maxWidth: Int = PAPER_WIDTH_CHARS
+    ): List<String> {
+        val cleanValue = value.trim()
+        if (cleanValue.isEmpty()) return listOf(prefix.trimEnd())
+        if (prefix.length + cleanValue.length <= maxWidth) {
+            return listOf(prefix + cleanValue)
+        }
+        val indent = " ".repeat(prefix.length)
+        val availableWidth = (maxWidth - prefix.length).coerceAtLeast(8)
+        val wrapped = wrapLines(cleanValue, maxWidth = availableWidth, continuationIndent = "")
+        return wrapped.mapIndexed { index, line ->
+            if (index == 0) prefix + line else indent + line
+        }
+    }
+
+    private fun wrapParagraphs(
+        text: String,
+        maxWidth: Int = PAPER_WIDTH_CHARS,
+        continuationIndent: String = ""
+    ): List<String> {
+        return text.lines().flatMap { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) emptyList() else wrapLines(trimmed, maxWidth, continuationIndent)
+        }
+    }
+
+    private fun wrapLines(
+        text: String,
+        maxWidth: Int = PAPER_WIDTH_CHARS,
+        continuationIndent: String = ""
+    ): List<String> {
+        val leadingSpacesCount = text.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) 0 else it }
+        val leadingIndent = text.substring(0, leadingSpacesCount)
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val result = mutableListOf<String>()
+        val words = trimmed.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        var current = StringBuilder(leadingIndent)
+        var isFirstLine = true
+
+        for (word in words) {
+            val baseIndent = if (isFirstLine) leadingIndent else continuationIndent
+            val needsSpace = current.length > baseIndent.length
+            val candidateLength = current.length + (if (needsSpace) 1 else 0) + word.length
+            if (needsSpace && candidateLength > maxWidth) {
+                result.add(current.toString())
+                isFirstLine = false
+                current = StringBuilder(continuationIndent)
+                appendWordWithSplit(word, maxWidth, continuationIndent, result, current)
+            } else if (!needsSpace && current.length + word.length > maxWidth) {
+                appendWordWithSplit(word, maxWidth, continuationIndent, result, current)
+                isFirstLine = false
+            } else {
+                if (needsSpace) current.append(' ')
+                current.append(word)
+            }
+        }
+        if (current.isNotEmpty()) {
+            result.add(current.toString())
+        }
+        return result
+    }
+
+    private fun appendWordWithSplit(
+        word: String,
+        maxWidth: Int,
+        continuationIndent: String,
+        result: MutableList<String>,
+        current: StringBuilder
+    ) {
+        var idx = 0
+        while (idx < word.length) {
+            val remainingSpace = (maxWidth - current.length).coerceAtLeast(1)
+            val end = (idx + remainingSpace).coerceAtMost(word.length)
+            current.append(word.substring(idx, end))
+            if (end < word.length) {
+                result.add(current.toString())
+                current.clear()
+                current.append(continuationIndent)
+            }
+            idx = end
+        }
+    }
+
+    private fun formatPct(value: Double): String {
+        return if (value % 1.0 == 0.0) value.toInt().toString()
+        else String.format(java.util.Locale.US, "%.1f", value)
     }
 
     private fun formatColumns(left: String, right: String): String {

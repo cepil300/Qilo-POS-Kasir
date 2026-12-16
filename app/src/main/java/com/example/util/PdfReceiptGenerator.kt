@@ -114,6 +114,7 @@ object PdfReceiptGenerator {
         if (pengaturan.nomorHp.isNotBlank()) {
             y += layoutHeight(pengaturan.nomorHp, subCenterPaint(), CONTENT_WIDTH) + 2f
         }
+        y += 22f // nomorStruk pill badge below header
         y += 14f // divider
 
         val t = twd.transaksi
@@ -123,8 +124,7 @@ object PdfReceiptGenerator {
                 y += layoutHeight("Alasan Void: ${t.alasanVoid}", smallGrayPaint(), CONTENT_WIDTH) + 4f
             }
         }
-        y += 15f // nomor struk
-        y += 15f // waktu & kasir
+        y += 15f // kasir & waktu
         y += 15f // tipe pesanan & metode bayar
         if (t.namaPelanggan.isNotBlank()) y += 15f // pelanggan
         y += 14f // divider
@@ -231,11 +231,29 @@ object PdfReceiptGenerator {
             ) + 2f
         }
 
-        y += 6f
+        val t = twd.transaksi
+        y += 4f
+        val badgeText = t.nomorStruk
+        val badgeTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.BLACK
+            textSize = 9.5f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val badgeW = (badgeTextPaint.measureText(badgeText) + 18f).coerceAtMost(CONTENT_WIDTH)
+        val badgeLeft = (PAGE_WIDTH - badgeW) / 2f
+        val badgeRect = RectF(badgeLeft, y, badgeLeft + badgeW, y + 18f)
+        val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#EFECE6")
+            style = Paint.Style.FILL
+        }
+        canvas.drawRoundRect(badgeRect, 5f, 5f, badgeBgPaint)
+        canvas.drawText(badgeText, PAGE_WIDTH / 2f, y + 12.5f, badgeTextPaint)
+        y += 24f
+
         drawDashedDivider(canvas, y)
         y += 12f
 
-        val t = twd.transaksi
         if (t.isVoid) {
             val voidPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.BLACK
@@ -263,7 +281,6 @@ object PdfReceiptGenerator {
                 ) + 4f
             }
         }
-        y += drawKeyValueRow(canvas, "No. Struk", t.nomorStruk, y, bold = true)
         val kasir = t.namaKasir.ifBlank { "Pemilik" }
         y += drawLeftMetaRow(canvas, "Kasir", "$kasir • ${CurrencyFormatter.formatDateTime(t.waktuTransaksi)}", y)
         val tipeDisplay = if (t.tipePesanan == "Dine-In" && t.nomorMeja.isNotBlank()) {
@@ -384,13 +401,14 @@ object PdfReceiptGenerator {
             )
         }
         y += 3f
-        y += drawTotalRow(canvas, "TOTAL AKHIR", CurrencyFormatter.formatRupiah(t.totalBayar), y)
+        val totalLabel = if (t.isVoid) "TOTAL (VOID)" else "TOTAL BAYAR"
+        y += drawTotalRow(canvas, totalLabel, CurrencyFormatter.formatRupiah(t.totalBayar), y)
         y += 2f
         if (t.nominalTunai > 0L && t.nominalQris > 0L) {
             y += drawKeyValueRow(canvas, "Bayar Tunai", CurrencyFormatter.formatRupiah(t.nominalTunai), y)
             y += drawKeyValueRow(canvas, "Bayar QRIS", CurrencyFormatter.formatRupiah(t.nominalQris), y)
         } else {
-            y += drawKeyValueRow(canvas, "Bayar (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), y)
+            y += drawKeyValueRow(canvas, "Diterima (${t.metodePembayaran})", CurrencyFormatter.formatRupiah(t.uangDiterima), y)
             if (t.metodePembayaran == "Tunai") {
                 y += drawKeyValueRow(canvas, "Kembalian", CurrencyFormatter.formatRupiah(t.kembalian), y, bold = true)
             }
