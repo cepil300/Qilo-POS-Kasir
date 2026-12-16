@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.BahanKategori
+import com.example.data.local.entity.BahanSatuan
 import com.example.data.local.entity.Menu
 import com.example.ui.components.CenteredMaxWidthContainer
 import com.example.ui.components.NegativeStockWarningCard
@@ -570,7 +571,8 @@ private fun BahanFormPanel(
     val fieldColors = stokDialogFieldColors()
     val fieldShape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp)
     val subtleDivider = InkDark.copy(alpha = 0.08f)
-    val unitOptions = remember { listOf("gram", "ml", "kg", "pcs") }
+    val unitOptions = remember { BahanSatuan.OPTIONS }
+    val activeSatuan = BahanSatuan.normalize(uiState.satuanInput)
     var satuanDropdownExpanded by rememberSaveable { mutableStateOf(false) }
     val duplicateExisting = uiState.duplicateExisting
 
@@ -665,7 +667,7 @@ private fun BahanFormPanel(
                     modifier = Modifier.width(if (isCompact) 114.dp else 136.dp)
                 ) {
                     QiloCompactTextField(
-                        value = uiState.satuanInput,
+                        value = activeSatuan,
                         onValueChange = {},
                         isCompact = isCompact,
                         readOnly = true,
@@ -694,7 +696,7 @@ private fun BahanFormPanel(
                         containerColor = CanvasWhite
                     ) {
                         unitOptions.forEach { unitValue ->
-                            val selected = uiState.satuanInput.equals(unitValue, ignoreCase = true)
+                            val selected = activeSatuan.equals(unitValue, ignoreCase = true)
                             DropdownMenuItem(
                                 text = {
                                     Text(
@@ -828,12 +830,12 @@ private fun BahanFormPanel(
                     value = uiState.isiPerKemasanInput,
                     onValueChange = viewModel::onIsiPerKemasanChange,
                     isCompact = isCompact,
-                    label = { Text("Isi / $namaKemasanDisplay (${uiState.satuanInput})") },
+                    label = { Text("Isi / $namaKemasanDisplay ($activeSatuan)") },
                     placeholder = {
                         Text(
-                            when (uiState.satuanInput.lowercase()) {
-                                "ml", "gram" -> "1000"
-                                "kg" -> "5"
+                            when (activeSatuan) {
+                                BahanSatuan.ML, BahanSatuan.GRAM -> "1000"
+                                BahanSatuan.KG, BahanSatuan.LITER -> "5"
                                 else -> "12"
                             }
                         )
@@ -865,12 +867,12 @@ private fun BahanFormPanel(
                     value = uiState.jumlahStokInput,
                     onValueChange = viewModel::onJumlahStokChange,
                     isCompact = isCompact,
-                    label = { Text("Stok Awal (${uiState.satuanInput})") },
+                    label = { Text("Stok Awal ($activeSatuan)") },
                     placeholder = {
                         Text(
-                            when (uiState.satuanInput.lowercase()) {
-                                "gram", "ml" -> "1000"
-                                "kg" -> "5"
+                            when (activeSatuan) {
+                                BahanSatuan.GRAM, BahanSatuan.ML -> "1000"
+                                BahanSatuan.KG, BahanSatuan.LITER -> "5"
                                 else -> "50"
                             }
                         )
@@ -904,12 +906,12 @@ private fun BahanFormPanel(
                 value = uiState.batasMinimumInput,
                 onValueChange = viewModel::onBatasMinimumChange,
                 isCompact = isCompact,
-                label = { Text("Batas Stok Menipis (${uiState.satuanInput})") },
+                label = { Text("Batas Stok Menipis ($activeSatuan)") },
                 placeholder = {
                     Text(
-                        when (uiState.satuanInput.lowercase()) {
-                            "gram", "ml" -> "200"
-                            "kg" -> "1"
+                        when (activeSatuan) {
+                            BahanSatuan.GRAM, BahanSatuan.ML -> "200"
+                            BahanSatuan.KG, BahanSatuan.LITER -> "1"
                             else -> "5"
                         }
                     )
@@ -1703,11 +1705,12 @@ private fun QiloBahanStockCard(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
+                        val displaySatuan = BahanSatuan.normalize(bahan.satuan)
                         Text(
                             text = if (isKaryawanMode) {
-                                "Min: ${CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan)}"
+                                "Min: ${CurrencyFormatter.formatStok(bahan.batasMinimum, displaySatuan)}"
                             } else {
-                                "Min ${CurrencyFormatter.formatStok(bahan.batasMinimum, bahan.satuan)} • Modal ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/${bahan.satuan}"
+                                "Min ${CurrencyFormatter.formatStok(bahan.batasMinimum, displaySatuan)} • Modal ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/$displaySatuan"
                             },
                             fontSize = if (isCompact) 10.5.sp else 11.5.sp,
                             color = InkMuted,
@@ -2203,8 +2206,9 @@ private fun QuickRestockDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val displaySatuan = BahanSatuan.normalize(bahan.satuan)
                 Text(
-                    text = "Stok saat ini: ${CurrencyFormatter.formatStok(bahan.stok, bahan.satuan)} • Modal: ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/${bahan.satuan}",
+                    text = "Stok saat ini: ${CurrencyFormatter.formatStok(bahan.stok, displaySatuan)} • Modal: ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)}/$displaySatuan",
                     fontSize = 12.5.sp,
                     color = InkMuted
                 )
@@ -2336,20 +2340,21 @@ private fun QuickRestockDialog(
                             modifier = Modifier.padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            val displaySatuan = BahanSatuan.normalize(bahan.satuan)
                             Text(
-                                text = "Masuk: +${CurrencyFormatter.formatStok(totalStokMasuk, bahan.satuan)} (${CurrencyFormatter.formatRupiah(modalMasukPerSatuan)}/${bahan.satuan})",
+                                text = "Masuk: +${CurrencyFormatter.formatStok(totalStokMasuk, displaySatuan)} (${CurrencyFormatter.formatRupiah(modalMasukPerSatuan)}/$displaySatuan)",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = EmeraldDeep
                             )
                             Text(
-                                text = "Stok: ${CurrencyFormatter.formatStok(bahan.stok, bahan.satuan)} → ${CurrencyFormatter.formatStok(stokBaru, bahan.satuan)}",
+                                text = "Stok: ${CurrencyFormatter.formatStok(bahan.stok, displaySatuan)} → ${CurrencyFormatter.formatStok(stokBaru, displaySatuan)}",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = InkDark
                             )
                             Text(
-                                text = "Modal (WAC): ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)} → ${CurrencyFormatter.formatRupiah(hargaModalBaru)}/${bahan.satuan}",
+                                text = "Modal (WAC): ${CurrencyFormatter.formatRupiah(bahan.hargaModalPerSatuan)} → ${CurrencyFormatter.formatRupiah(hargaModalBaru)}/$displaySatuan",
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = EmeraldDeep
@@ -2771,7 +2776,7 @@ private fun EditBahanDialog(
     onConfirm: (String, String, Double, Double, Double, Boolean, String, Double, String) -> Unit
 ) {
     var namaText by remember(bahan.id) { mutableStateOf(bahan.nama) }
-    var satuanSelected by remember(bahan.id) { mutableStateOf(bahan.satuan) }
+    var satuanSelected by remember(bahan.id) { mutableStateOf(BahanSatuan.normalize(bahan.satuan)) }
     var kategoriSelected by remember(bahan.id) { mutableStateOf(BahanKategori.normalize(bahan.kategori)) }
     var stokText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.stok)) }
     var modalText by remember(bahan.id) { mutableStateOf(formatQtyInput(bahan.hargaModalPerSatuan)) }
@@ -2838,29 +2843,28 @@ private fun EditBahanDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Satuan:", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = InkMuted)
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        listOf(
-                            "gram" to "GRAM",
-                            "ml" to "ML",
-                            "kg" to "KG",
-                            "pcs" to "PCS"
-                        ).forEach { (unitValue, unitLabel) ->
+                        BahanSatuan.OPTIONS.forEach { unitValue ->
                             val selected = satuanSelected.equals(unitValue, ignoreCase = true)
                             Surface(
                                 onClick = { satuanSelected = unitValue },
                                 color = if (selected) MintContainer else NeutralChipSurface.copy(alpha = 0.6f),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(50),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 40.dp)
+                                    .heightIn(min = 36.dp)
+                                    .testTag("dialog_edit_bahan_satuan_$unitValue")
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
                                     Text(
-                                        text = unitLabel,
-                                        fontSize = 11.5.sp,
+                                        text = unitValue,
+                                        fontSize = 12.sp,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         color = if (selected) EmeraldDeep else InkMuted,
                                         maxLines = 1
@@ -3022,7 +3026,7 @@ private fun EditBahanDialog(
                     if (stokVal != null && modalVal != null && batasMinVal != null && isiKemasanVal != null) {
                         onConfirm(
                             cleanNama,
-                            satuanSelected,
+                            BahanSatuan.normalize(satuanSelected),
                             stokVal,
                             modalVal,
                             batasMinVal,

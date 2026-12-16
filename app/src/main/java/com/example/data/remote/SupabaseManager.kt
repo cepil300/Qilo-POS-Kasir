@@ -167,6 +167,20 @@ internal object FlexibleStringSerializer : KSerializer<String> {
     }
 }
 
+internal object FlexibleBahanSatuanSerializer : KSerializer<String> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("FlexibleBahanSatuan", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: String) {
+        encoder.encodeString(com.example.data.local.entity.BahanSatuan.normalize(value))
+    }
+
+    override fun deserialize(decoder: Decoder): String {
+        val raw = FlexibleStringSerializer.deserialize(decoder)
+        return com.example.data.local.entity.BahanSatuan.normalize(raw)
+    }
+}
+
 internal object FlexibleNullableStringSerializer : KSerializer<String?> {
     override val descriptor: SerialDescriptor =
         PrimitiveSerialDescriptor("FlexibleNullableString", PrimitiveKind.STRING)
@@ -697,8 +711,8 @@ data class BahanBakuSyncDto(
     @SerialName("local_id") val localId: Long = 0L,
     @Serializable(with = FlexibleStringSerializer::class)
     val nama: String = "",
-    @Serializable(with = FlexibleStringSerializer::class)
-    val satuan: String = "gram",
+    @Serializable(with = FlexibleBahanSatuanSerializer::class)
+    val satuan: String = com.example.data.local.entity.BahanSatuan.DEFAULT,
     @Serializable(with = FlexibleDoubleSerializer::class)
     val stok: Double = 0.0,
     @Serializable(with = FlexibleRoundLongSerializer::class)
@@ -727,6 +741,10 @@ data class BahanBakuSyncDto(
 
     fun resolvedBatasMinimum(): Double =
         (stokMinimum ?: batasStokMenipis ?: batasMinimum).coerceAtLeast(0.0)
+
+    fun resolvedSatuan(
+        fallback: String = com.example.data.local.entity.BahanSatuan.DEFAULT
+    ): String = com.example.data.local.entity.BahanSatuan.normalize(satuan, fallback = fallback)
 }
 
 @Serializable
@@ -5732,16 +5750,18 @@ object SupabaseManager {
             val hasUnsyncedLocalEdit = isPendingAny ||
                 requiresFullPush ||
                 (latestPengaturan.lastSyncTime > 0L && local.updatedAt > latestPengaturan.lastSyncTime)
+            val localSatuanNormalized = com.example.data.local.entity.BahanSatuan.normalize(local.satuan)
+            val remoteSatuanNormalized = remote?.resolvedSatuan(fallback = localSatuanNormalized)
             val hasContentDiff = remote == null ||
                 !remote.nama.trim().equals(local.nama.trim(), ignoreCase = false) ||
-                !remote.satuan.trim().equals(local.satuan.trim(), ignoreCase = false) ||
+                !remoteSatuanNormalized.equals(localSatuanNormalized, ignoreCase = false) ||
                 abs(remote.stok - local.stok) > 1e-6 ||
                 abs(remote.resolvedBatasMinimum() - local.batasMinimum) > 1e-6
             val cloudHasExplicitThresholdWithoutTimestamp = remote != null &&
                 !hasUnsyncedLocalEdit &&
                 remote.updatedAt == 0L &&
-                remote.hasExplicitBatasMinimum() &&
-                abs(remote.resolvedBatasMinimum() - local.batasMinimum) > 1e-6
+                ((remote.hasExplicitBatasMinimum() && abs(remote.resolvedBatasMinimum() - local.batasMinimum) > 1e-6) ||
+                    (remote.satuan.isNotBlank() && !remoteSatuanNormalized.equals(localSatuanNormalized, ignoreCase = false)))
             val shouldPush = (local.id !in rpcAdjustedBahanIds) && !cloudHasExplicitThresholdWithoutTimestamp && (
                 requiresFullPush ||
                     remote == null ||
@@ -7749,7 +7769,7 @@ object SupabaseManager {
         userId = userId,
         localId = id,
         nama = nama,
-        satuan = satuan,
+        satuan = com.example.data.local.entity.BahanSatuan.normalize(satuan),
         stok = stok,
         hargaModalSatuan = hargaModalPerSatuan.roundToLong(),
         hargaModalPerSatuan = hargaModalPerSatuan,

@@ -35,7 +35,8 @@ object CurrencyFormatter {
     }
 
     fun formatStok(stok: Double, satuan: String): String {
-        return "${formatNumber(stok)} $satuan"
+        val normalizedSatuan = com.example.data.local.entity.BahanSatuan.normalize(satuan)
+        return "${formatNumber(stok)} $normalizedSatuan"
     }
 
     fun formatDateTime(timestamp: Long): String {

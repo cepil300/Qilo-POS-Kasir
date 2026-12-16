@@ -34,6 +34,7 @@ internal object BahanBakuDaoTxHelper {
     ): BahanBaku {
         validateRestockInput(jumlahStokBaru, totalHargaBeliBaru)
         val cleanNama = nama.trim()
+        val normalizedSatuan = com.example.data.local.entity.BahanSatuan.normalize(satuan)
         val existing = dao.getBahanByNamaIgnoreCase(cleanNama)
         val now = System.currentTimeMillis()
         val cleanNamaKemasan = namaKemasan.trim().ifBlank { "Kemasan" }
@@ -48,13 +49,13 @@ internal object BahanBakuDaoTxHelper {
             val resolvedIsiLog = if (pakaiKemasan) safeIsiPerKemasan else null
             val resolvedCatatan = catatan?.trim()?.takeIf { it.isNotBlank() }
                 ?: if (pakaiKemasan && resolvedQtyKemasan != null) {
-                    "Input awal ${formatPackagingNumber(resolvedQtyKemasan)} $cleanNamaKemasan (@ ${formatPackagingNumber(safeIsiPerKemasan)} $satuan)"
+                    "Input awal ${formatPackagingNumber(resolvedQtyKemasan)} $cleanNamaKemasan (@ ${formatPackagingNumber(safeIsiPerKemasan)} $normalizedSatuan)"
                 } else {
-                    "Input awal ${formatPackagingNumber(jumlahStokBaru)} $satuan"
+                    "Input awal ${formatPackagingNumber(jumlahStokBaru)} $normalizedSatuan"
                 }
             val newBahan = buildNewBahan(
                 cleanNama = cleanNama,
-                satuan = satuan,
+                satuan = normalizedSatuan,
                 jumlahStokBaru = jumlahStokBaru,
                 totalHargaBeliBaru = totalHargaBeliBaru,
                 batasMinimum = batasMinimum,
@@ -69,7 +70,7 @@ internal object BahanBakuDaoTxHelper {
                 buildInputStokLog(
                     id = id,
                     cleanNama = cleanNama,
-                    satuan = satuan,
+                    satuan = normalizedSatuan,
                     jumlahStokBaru = jumlahStokBaru,
                     totalHargaBeliBaru = totalHargaBeliBaru,
                     qtyKemasan = resolvedQtyKemasan,

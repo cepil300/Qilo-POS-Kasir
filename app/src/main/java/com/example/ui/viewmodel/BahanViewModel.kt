@@ -6,6 +6,7 @@ import com.example.data.local.dao.OpnameBahanEntry
 import com.example.data.local.dao.OpnameProdukEntry
 import com.example.data.local.entity.BahanBaku
 import com.example.data.local.entity.BahanKategori
+import com.example.data.local.entity.BahanSatuan
 import com.example.data.local.entity.Menu
 import com.example.data.local.entity.PengaturanToko
 import com.example.data.local.entity.hasOwnerPin
@@ -31,7 +32,7 @@ enum class StokSubTab(val label: String) {
 data class BahanUiState(
     val activeSubTab: StokSubTab = StokSubTab.BAHAN_BAKU,
     val namaInput: String = "",
-    val satuanInput: String = "gram",
+    val satuanInput: String = BahanSatuan.DEFAULT,
     val kategoriInput: String = BahanKategori.DEFAULT,
     val jumlahStokInput: String = "",
     val pakaiKemasanInput: Boolean = false,
@@ -134,7 +135,7 @@ data class BahanUiState(
 private data class BahanDraft(
     val activeSubTab: StokSubTab = StokSubTab.BAHAN_BAKU,
     val namaInput: String = "",
-    val satuanInput: String = "gram",
+    val satuanInput: String = BahanSatuan.DEFAULT,
     val kategoriInput: String = BahanKategori.DEFAULT,
     val jumlahStokInput: String = "",
     val pakaiKemasanInput: Boolean = false,
@@ -250,7 +251,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
     }
 
     fun onSatuanChange(satuan: String) {
-        draft.update { it.copy(satuanInput = satuan) }
+        draft.update { it.copy(satuanInput = BahanSatuan.normalize(satuan)) }
     }
 
     fun onKategoriInputChange(kategori: String) {
@@ -361,7 +362,7 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             try {
                 repository.tambahAtauRestockBahan(
                     nama = nama,
-                    satuan = state.satuanInput,
+                    satuan = BahanSatuan.normalize(state.satuanInput),
                     jumlahStok = totalStokMasuk,
                     totalHargaBeli = state.totalHargaParsed,
                     batasMinimum = state.batasMinimumParsed,
@@ -429,7 +430,8 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
                     catatan = catatan
                 )
                 draft.update {
-                    it.copy(feedbackMessage = "Restock '${bahan.nama}' berhasil (+$jumlahTambah ${bahan.satuan}).")
+                    val unitLabel = BahanSatuan.normalize(bahan.satuan)
+                    it.copy(feedbackMessage = "Restock '${bahan.nama}' berhasil (+$jumlahTambah $unitLabel).")
                 }
             } catch (e: Exception) {
                 draft.update { it.copy(feedbackMessage = e.message ?: "Gagal melakukan restock.") }
@@ -446,7 +448,8 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
             try {
                 repository.catatWasteBahan(bahan.id, jumlahRusak, alasan)
                 draft.update {
-                    it.copy(feedbackMessage = "Waste '${bahan.nama}' (-$jumlahRusak ${bahan.satuan}) dicatat.")
+                    val unitLabel = BahanSatuan.normalize(bahan.satuan)
+                    it.copy(feedbackMessage = "Waste '${bahan.nama}' (-$jumlahRusak $unitLabel) dicatat.")
                 }
             } catch (e: Exception) {
                 draft.update { it.copy(feedbackMessage = e.message ?: "Gagal mencatat waste.") }
@@ -504,13 +507,14 @@ class BahanViewModel(private val repository: PosRepository) : ViewModel() {
         }
         val cleanNamaKemasan = namaKemasan.trim().ifBlank { "Kemasan" }
         val resolvedIsi = if (pakaiKemasan) isiPerKemasan else 1.0
+        val normalizedSatuan = BahanSatuan.normalize(satuan)
         val normalizedKategori = BahanKategori.normalize(kategori)
         viewModelScope.launch {
             try {
                 repository.updateBahan(
                     bahan.copy(
                         nama = cleanNama,
-                        satuan = satuan,
+                        satuan = normalizedSatuan,
                         stok = stok,
                         hargaModalPerSatuan = hargaModalPerSatuan,
                         batasMinimum = batasMinimum,

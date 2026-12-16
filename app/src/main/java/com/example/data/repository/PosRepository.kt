@@ -450,7 +450,7 @@ class PosRepository(
         val existedBefore = bahanBakuDao.getBahanByNamaIgnoreCase(nama.trim()) != null
         val savedBahan = bahanBakuDao.tambahAtauRestockBahan(
             nama = nama,
-            satuan = satuan,
+            satuan = com.example.data.local.entity.BahanSatuan.normalize(satuan),
             jumlahStokBaru = jumlahStok,
             totalHargaBeliBaru = totalHargaBeli,
             batasMinimum = batasMinimum,
@@ -590,6 +590,7 @@ class PosRepository(
 
     suspend fun updateBahan(bahan: BahanBaku) {
         val updated = bahan.copy(
+            satuan = com.example.data.local.entity.BahanSatuan.normalize(bahan.satuan),
             kategori = com.example.data.local.entity.BahanKategori.normalize(bahan.kategori),
             updatedAt = System.currentTimeMillis()
         )
@@ -2948,11 +2949,19 @@ class PosRepository(
                     hasUnsyncedLocalEdit -> remote.updatedAt > matched.updatedAt + 30_000L
                     else -> remote.updatedAt > matched.updatedAt
                 }
-                val canApplyCloudBatasMinimum = !isRemoteNewer &&
+                val normalizedMatchedSatuan = com.example.data.local.entity.BahanSatuan.normalize(matched.satuan)
+                val resolvedRemoteSatuan = if (remote.satuan.isBlank()) {
+                    normalizedMatchedSatuan
+                } else {
+                    remote.resolvedSatuan(fallback = normalizedMatchedSatuan)
+                }
+                val hasBatasMinDiff = remote.hasExplicitBatasMinimum() &&
+                    abs(matched.batasMinimum - remoteBatasMinimum) > 1e-6
+                val hasSatuanDiff = resolvedRemoteSatuan != matched.satuan
+                val canApplyCloudMetadata = !isRemoteNewer &&
                     !isPendingLocalPush &&
                     (lastSyncTime > 0L || allowCloudBatasMinimumWhenSynced) &&
-                    remote.hasExplicitBatasMinimum() &&
-                    abs(matched.batasMinimum - remoteBatasMinimum) > 1e-6 &&
+                    (hasBatasMinDiff || hasSatuanDiff) &&
                     (matched.updatedAt <= lastSyncTime || remote.updatedAt > matched.updatedAt || allowCloudBatasMinimumWhenSynced)
                 if (isRemoteNewer) {
                     val nameConflict = localBahanByName[cleanName.lowercase()]?.takeIf { it.id != matched.id }
@@ -2968,7 +2977,7 @@ class PosRepository(
                     )
                     val updated = matched.copy(
                         nama = targetName,
-                        satuan = remote.satuan.ifBlank { matched.satuan },
+                        satuan = resolvedRemoteSatuan,
                         stok = remote.stok,
                         hargaModalPerSatuan = resolvedHargaModal,
                         batasMinimum = remoteBatasMinimum,
@@ -2981,9 +2990,10 @@ class PosRepository(
                     bahanBakuDao.updateBahan(updated)
                     localBahanById[updated.id] = updated
                     localBahanByName[updated.nama.trim().lowercase()] = updated
-                } else if (canApplyCloudBatasMinimum) {
+                } else if (canApplyCloudMetadata) {
                     val updated = matched.copy(
-                        batasMinimum = remoteBatasMinimum,
+                        satuan = if (hasSatuanDiff) resolvedRemoteSatuan else matched.satuan,
+                        batasMinimum = if (hasBatasMinDiff) remoteBatasMinimum else matched.batasMinimum,
                         updatedAt = maxOf(matched.updatedAt, remote.updatedAt)
                     )
                     bahanBakuDao.updateBahan(updated)
@@ -3001,7 +3011,7 @@ class PosRepository(
                 }
                 val newEntity = BahanBaku(
                     nama = cleanName,
-                    satuan = remote.satuan.ifBlank { "gram" },
+                    satuan = remote.resolvedSatuan(),
                     stok = remote.stok,
                     hargaModalPerSatuan = resolvedHargaModal,
                     batasMinimum = remoteBatasMinimum,
@@ -3310,12 +3320,20 @@ class PosRepository(
             localId = local.id
         ) ?: 0L
         val effectiveLocalTs = maxOf(local.updatedAt, pendingTs)
-        val isOnlyBatasMinimumChanged = pendingTs == 0L &&
-            remote.hasExplicitBatasMinimum() &&
-            abs(local.batasMinimum - remote.resolvedBatasMinimum()) > 1e-6 &&
+        val normalizedLocalSatuan = com.example.data.local.entity.BahanSatuan.normalize(local.satuan)
+        val resolvedRemoteSatuan = if (remote.satuan.isBlank()) {
+            normalizedLocalSatuan
+        } else {
+            remote.resolvedSatuan(fallback = normalizedLocalSatuan)
+        }
+        val isSatuanChanged = resolvedRemoteSatuan != local.satuan
+        val isBatasMinimumChanged = remote.hasExplicitBatasMinimum() &&
+            abs(local.batasMinimum - remote.resolvedBatasMinimum()) > 1e-6
+        val isOnlyMetadataChanged = pendingTs == 0L &&
+            (isSatuanChanged || isBatasMinimumChanged) &&
             abs(local.stok - remote.stok) <= 1e-6 &&
             (remote.updatedAt <= 0L || remote.updatedAt >= local.updatedAt)
-        if (isOnlyBatasMinimumChanged) return false
+        if (isOnlyMetadataChanged) return false
         if (remote.updatedAt <= 0L) return true
         if (effectiveLocalTs >= remote.updatedAt) return true
         return false
