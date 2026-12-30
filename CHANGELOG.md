@@ -1,3 +1,7 @@
+## v1.0.44 (2026-12-30)
+
+- Fitur baru: Menambahkan web-managed metadata columns ke MenuSyncDto
+
 ## v1.0.43 (2026-12-16)
 
 - Perbaikan: Increase bluetooth print timeout dan menambahkan raster logo constants
