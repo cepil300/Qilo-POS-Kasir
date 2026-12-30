@@ -662,7 +662,17 @@ data class MenuSyncDto(
     @Serializable(with = FlexibleNullableBooleanSerializer::class)
     @SerialName("pakai_resep") val pakaiResep: Boolean? = null,
     @Serializable(with = FlexibleRoundNullableLongSerializer::class)
-    @SerialName("harga_modal") val hargaModal: Long? = null
+    @SerialName("harga_modal") val hargaModal: Long? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    @SerialName("gambar_url") val gambarUrl: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    val badge: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    val deskripsi: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    @SerialName("catatan_rasa") val catatanRasa: String? = null,
+    @Serializable(with = FlexibleNullableStringSerializer::class)
+    val penyajian: String? = null
 ) {
     fun resolvedCloudId(): String = cloudId.trim().ifBlank { id.trim() }
 
@@ -1291,6 +1301,13 @@ object SupabaseManager {
         "waktu_simpan",
         "last_backup_at"
     )
+    private val webManagedMenuColumns = setOf(
+        "gambar_url",
+        "badge",
+        "deskripsi",
+        "catatan_rasa",
+        "penyajian"
+    )
 
     private data class RemoteIdReverseRef(
         val localId: Long = 0L,
@@ -1474,6 +1491,7 @@ object SupabaseManager {
 
         for ((key, element) in rawRow) {
             if (key in excludedCols) continue
+            if (table == "menus" && key in webManagedMenuColumns) continue
             if (element is JsonNull) continue
             val prim = element as? JsonPrimitive
 

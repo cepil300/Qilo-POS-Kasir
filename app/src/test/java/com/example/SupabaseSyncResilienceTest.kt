@@ -1305,4 +1305,141 @@ class SupabaseSyncResilienceTest {
         assertNull(adaptedRow["batas_stok_menipis"])
         assertEquals("325.0", adaptedRow["stok_minimum"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun menuSyncDto_acceptsOptionalWebMetadataColumnsWithoutOverwritingOnPush() {
+        val defaultJson = Json { ignoreUnknownKeys = true }
+
+        val fullJson = """
+            {
+              "id": "menu-web-1",
+              "user_id": "u-1",
+              "nama": "Es Kopi Aren",
+              "kategori": "Kopi",
+              "harga_jual": 22000,
+              "is_active": true,
+              "is_available": true,
+              "stok_langsung": 12.0,
+              "gambar_url": "https://cdn.example.com/kopi-aren.jpg",
+              "badge": "Best Seller",
+              "deskripsi": "Espresso house blend dengan gula aren asli",
+              "catatan_rasa": "Nutty, Caramel, Creamy",
+              "penyajian": "Dingin",
+              "updated_at": "2026-12-30T10:00:00Z"
+            }
+        """.trimIndent()
+        val decodedFull = json.decodeFromString<MenuSyncDto>(fullJson)
+        assertEquals("https://cdn.example.com/kopi-aren.jpg", decodedFull.gambarUrl)
+        assertEquals("Best Seller", decodedFull.badge)
+        assertEquals("Espresso house blend dengan gula aren asli", decodedFull.deskripsi)
+        assertEquals("Nutty, Caramel, Creamy", decodedFull.catatanRasa)
+        assertEquals("Dingin", decodedFull.penyajian)
+
+        val decodedFullDefault = defaultJson.decodeFromString<MenuSyncDto>(fullJson)
+        assertEquals("Best Seller", decodedFullDefault.badge)
+
+        val nullJson = """
+            {
+              "id": "menu-web-2",
+              "user_id": "u-1",
+              "nama": "Americano",
+              "harga_jual": 18000,
+              "gambar_url": null,
+              "badge": null,
+              "deskripsi": null,
+              "catatan_rasa": null,
+              "penyajian": null
+            }
+        """.trimIndent()
+        val decodedNull = json.decodeFromString<MenuSyncDto>(nullJson)
+        assertNull(decodedNull.gambarUrl)
+        assertNull(decodedNull.badge)
+        assertNull(decodedNull.deskripsi)
+        assertNull(decodedNull.catatanRasa)
+        assertNull(decodedNull.penyajian)
+
+        val decodedNullDefault = defaultJson.decodeFromString<MenuSyncDto>(nullJson)
+        assertNull(decodedNullDefault.gambarUrl)
+        assertNull(decodedNullDefault.penyajian)
+
+        val decodedNullResilient = SupabaseManager.decodeRowsResilient(
+            table = "menus",
+            rawRows = listOf(json.parseToJsonElement(nullJson).jsonObject),
+            deserializer = MenuSyncDto.serializer()
+        ).single()
+        assertNull(decodedNullResilient.gambarUrl)
+        assertNull(decodedNullResilient.catatanRasa)
+
+        val legacyJson = """
+            {
+              "id": "menu-legacy-1",
+              "user_id": "u-1",
+              "nama": "Teh Tarik",
+              "harga_jual": 15000
+            }
+        """.trimIndent()
+        val decodedLegacy = json.decodeFromString<MenuSyncDto>(legacyJson)
+        assertNull(decodedLegacy.gambarUrl)
+        assertNull(decodedLegacy.badge)
+        assertNull(decodedLegacy.deskripsi)
+        assertNull(decodedLegacy.catatanRasa)
+        assertNull(decodedLegacy.penyajian)
+
+        val localMenu = Menu(
+            id = 7L,
+            nama = "Es Kopi Aren",
+            kategori = "Kopi",
+            hargaJual = 24000L,
+            stokLangsung = 8.0,
+            isProdukJadi = true,
+            updatedAt = 1_798_624_800_000L
+        )
+        val pushDto = with(SupabaseManager) {
+            localMenu.toSyncDto(userId = "u-1", remoteId = "menu-web-1", effectiveHpp = 9000L)
+        }
+        assertNull(pushDto.gambarUrl)
+        assertNull(pushDto.badge)
+        assertNull(pushDto.deskripsi)
+        assertNull(pushDto.catatanRasa)
+        assertNull(pushDto.penyajian)
+
+        val protectedKeys = listOf("gambar_url", "badge", "deskripsi", "catatan_rasa", "penyajian")
+
+        // Outgoing row from Menu.toSyncDto (even with encodeDefaults = true) must omit all 5 columns
+        val rawPushObj = json.encodeToJsonElement(pushDto).jsonObject
+        val transformedPush = SupabaseManager.transformRowForTable(
+            table = "menus",
+            rawRow = rawPushObj,
+            excludedCols = emptySet(),
+            isoCols = emptySet(),
+            intCols = emptySet()
+        )
+        protectedKeys.forEach { key ->
+            assertFalse("Outgoing menus push must not contain '$key'", key in transformedPush)
+        }
+        assertEquals("24000", transformedPush["harga_jual"]?.jsonPrimitive?.content)
+        assertEquals("8.0", transformedPush["stok_langsung"]?.jsonPrimitive?.content)
+
+        // Even if a MenuSyncDto carries non-null web metadata, transformRowForTable must never emit them for menus
+        val transformedFromCloudDto = SupabaseManager.transformRowForTable(
+            table = "menus",
+            rawRow = json.encodeToJsonElement(decodedFull).jsonObject,
+            excludedCols = emptySet(),
+            isoCols = emptySet(),
+            intCols = emptySet()
+        )
+        protectedKeys.forEach { key ->
+            assertFalse("Outgoing menus upsert must omit web-managed '$key'", key in transformedFromCloudDto)
+        }
+
+        // Availability patch must also omit all 5 columns
+        val availabilityPatch = SupabaseManager.buildMenuAvailabilityPatch(
+            isAvailable = false,
+            updatedAtMillis = 1_798_624_800_000L
+        )
+        protectedKeys.forEach { key ->
+            assertFalse("Availability patch must not contain '$key'", key in availabilityPatch)
+        }
+    }
 }
+
